@@ -1,17 +1,25 @@
-import {setTimeout,clearTimeout} from 'node:timers';
 import {jsonObject} from './json-value';
 import {App,Modal,Notice,TFile,setIcon} from 'obsidian';
-import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {processSupervisor} from './ipc/process-supervisor';
 import {CalendarInfo,CalendarEvent,dayKey,dateFromKey,monthDays,eventsOnDay,defaultEventTimes,localDateTime,eventTime,eventValidation,eventDateLabel,allDayBounds} from './calendar-model';
 export {CalendarInfo as Calendar} from './calendar-model';
-export function calendarCall<T=unknown>(helper:string,request:Record<string,unknown>):Promise<T>{return new Promise((resolve,reject)=>{
- const child=spawn(helper,[],{shell:false,stdio:'pipe'});let out='',err='',settled=false;
- const finish=(error?:Error,value?:T)=>{if(settled)return;settled=true;clearTimeout(timer);if(error)reject(error);else resolve(value!);};
- const timer=setTimeout(()=>{finish(new Error('캘린더 응답을 기다리고 있습니다. macOS 접근 허용 창을 확인한 뒤 다시 시도해 주세요.'));child.kill();},90000);
- child.on('error',e=>finish(e));child.stdin.on('error',e=>finish(e));child.stdout.on('data',(chunk:Buffer)=>{out+=chunk.toString();if(out.length>5_000_000){finish(new Error('일정 데이터가 너무 큽니다. 캘린더를 하나씩 선택해 주세요.'));child.kill();}});child.stderr.on('data',(chunk:Buffer)=>{err=(err+chunk.toString()).slice(-1000);});
- child.on('close',()=>{try{const result=jsonObject(out);if(typeof result.error==='string')finish(new Error(result.error));else finish(undefined,result as T);}catch{finish(new Error(err||'캘린더 응답을 읽을 수 없습니다. 다시 불러와 주세요.'));}});child.stdin.end(JSON.stringify(request)+'\n');
-});}
+export async function calendarCall<T=unknown>(helper:string,request:Record<string,unknown>):Promise<T>{
+ const res=await processSupervisor.run({
+  command:helper,
+  args:[],
+  stdin:JSON.stringify(request)+'\n',
+  timeoutMs:90000,
+  maxStdoutBytes:5_000_000,
+  maxStderrBytes:1000,
+  timeoutMessage:'캘린더 응답을 기다리고 있습니다. macOS 접근 허용 창을 확인한 뒤 다시 시도해 주세요.',
+  overflowMessage:'일정 데이터가 너무 큽니다. 캘린더를 하나씩 선택해 주세요.'
+ });
+ let result:Record<string,unknown>;
+ try{result=jsonObject(res.stdout);}catch{throw new Error(res.stderr||'캘린더 응답을 읽을 수 없습니다. 다시 불러와 주세요.');}
+ if(typeof result.error==='string')throw new Error(result.error);
+ return result as T;
+}
 interface CalendarOptions {helper:string;calendarId:string;saveCalendar:(id:string)=>Promise<void>;}
 const dayLabel=(date:Date)=>date.toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'long'});
 function iconButton(parent:HTMLElement,icon:string,label:string,action:()=>void){const b=parent.createEl('button',{cls:'lm-icon-button',attr:{'aria-label':label,title:label}});setIcon(b,icon);b.addEventListener('click',action);return b;}

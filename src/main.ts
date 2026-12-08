@@ -13,9 +13,8 @@ import {CorrectionCandidates} from './correction-candidates';
 import {Transaction} from '@codemirror/state';
 import {noteClock,timeNoteDocument,timedNotes} from './note-timing';
 import {MarkdownView,FileSystemAdapter,Notice,Plugin,Setting,TFile,Modal,normalizePath,setIcon,editorInfoField,TFolder} from 'obsidian';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {existsSync} from 'node:fs';
+import {processSupervisor} from './ipc/process-supervisor';
 import {join,isAbsolute,dirname,basename} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {mkdir,writeFile,readFile,rename,copyFile,readdir,unlink} from 'node:fs/promises';
@@ -211,7 +210,8 @@ export default class LocalMeeting extends Plugin {
     if(!existsSync(recording)){
       if(this.bridge)throw new Error('녹음 파일을 준비 중입니다. 잠시 후 다시 열어 주세요.');
       new Notice('이전 회의의 전체 녹음 파일을 준비합니다.');
-      await promisify(execFile)(this.settings.python,[this.supportFile('worker/recording.py'),'--session',path],{timeout:90000,maxBuffer:65536});
+      const rec=await processSupervisor.run({command:this.settings.python,args:[this.supportFile('worker/recording.py'),'--session',path],timeoutMs:90000,maxStdoutBytes:65536});
+      if(rec.code!==0)throw new Error(rec.stderr||'전체 녹음 파일을 준비하지 못했습니다.');
     }
     const shell=desktopShell();shell.showItemInFolder(recording);
   }
@@ -311,7 +311,7 @@ export default class LocalMeeting extends Plugin {
     const audioHelper=this.supportFile('native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio');
     const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:{pid:number;name:string}[]=[];
     if(!inputWav&&this.settings.pendingStartDirectory){await this.openPendingStart();return;}
-    if(!inputWav&&audioAvailable)try{const {stdout}=await promisify(execFile)(audioHelper,['--list'],{timeout:5000,maxBuffer:65536});const data:unknown=JSON.parse(stdout);if(Array.isArray(data))audioOptions=data.filter((v:unknown):v is {pid:number;name:string}=>isObject(v)&&typeof v.pid==='number'&&Number.isSafeInteger(v.pid)&&v.pid>0&&typeof v.name==='string').slice(0,100);}catch{/* Missing optional metadata is handled by the caller. */}
+    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:5000,maxStdoutBytes:65536});if(code===0){const data:unknown=JSON.parse(stdout);if(Array.isArray(data))audioOptions=data.filter((v:unknown):v is {pid:number;name:string}=>isObject(v)&&typeof v.pid==='number'&&Number.isSafeInteger(v.pid)&&v.pid>0&&typeof v.name==='string').slice(0,100);}}catch{/* Missing optional metadata is handled by the caller. */}
     const participantLimit=inputWav?{count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable);
     if(!participantLimit)return;
     if(participantLimit.audio!=='microphone'&&this.settings.device.trim())throw new Error('시스템 오디오는 현재 기본 마이크에서만 지원합니다. 설정의 입력 장치 번호를 비워 주세요.');
@@ -651,7 +651,7 @@ export default class LocalMeeting extends Plugin {
     const m=this.meeting;if(!m||this.bridge||this.summaryBusy)throw new Error('회의와 후처리가 끝난 뒤 실행하세요.');if(!m.segments.some(s=>s.id===id))throw new Error('발언이 없습니다.');
     const session=m.id;this.summaryBusy=true;this.refresh();
     const outputRelative='postprocess/manual-rescan/'+randomUUID(),output=join(m.directory,outputRelative);const target=m.segments.find(s=>s.id===id)!,request=join(m.directory,'retranscription-request-'+randomUUID()+'.json');
-    try{await this.writes;await writeFile(request,JSON.stringify({id,start:target.start,end:target.end,text:target.text,rawText:target.rawText}),{mode:0o600});const {stdout}=await promisify(execFile)(this.settings.python,['-u',this.supportFile('worker/retranscribe.py'),'--session',m.directory,'--model',this.settings.model,'--id',id,'--request',request,'--output-root',output],{timeout:180000,maxBuffer:8000000,env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1'}});const result=JSON.parse(stdout) as {errors?:Record<string,string>;items?:Record<string,unknown>};if(result.errors?.[id]||!result.items?.[id])throw new Error('재전사 후보를 만들지 못했습니다. 원음과 교정은 보존됩니다.');if(this.meeting?.id!==session)return;delete target.retranscription;m.retranscriptionFiles=[...(m.retranscriptionFiles??[]),outputRelative+'/retranscription.json'];await this.loadRetranscriptions();await this.saveMeeting();new Notice('재전사 후보를 만들었습니다. 원문과 화자 지정은 유지됩니다.');}finally{await unlink(request).catch(()=>{});this.summaryBusy=false;this.refresh(true);}
+    try{await this.writes;await writeFile(request,JSON.stringify({id,start:target.start,end:target.end,text:target.text,rawText:target.rawText}),{mode:0o600});const {code,stdout,stderr}=await processSupervisor.run({command:this.settings.python,args:['-u',this.supportFile('worker/retranscribe.py'),'--session',m.directory,'--model',this.settings.model,'--id',id,'--request',request,'--output-root',output],timeoutMs:180000,maxStdoutBytes:8000000,env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1'}});if(code!==0)throw new Error(stderr||'재전사 후보를 만들지 못했습니다. 원음과 교정은 보존됩니다.');const result=JSON.parse(stdout) as {errors?:Record<string,string>;items?:Record<string,unknown>};if(result.errors?.[id]||!result.items?.[id])throw new Error('재전사 후보를 만들지 못했습니다. 원음과 교정은 보존됩니다.');if(this.meeting?.id!==session)return;delete target.retranscription;m.retranscriptionFiles=[...(m.retranscriptionFiles??[]),outputRelative+'/retranscription.json'];await this.loadRetranscriptions();await this.saveMeeting();new Notice('재전사 후보를 만들었습니다. 원문과 화자 지정은 유지됩니다.');}finally{await unlink(request).catch(()=>{});this.summaryBusy=false;this.refresh(true);}
   }
   async openRetranscriptionCandidates(){await this.loadRetranscriptions();const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const modal=new Modal(this.app);modal.setTitle('종료 후 재전사 후보');try{const data=await this.retranscriptionData();if(!Object.keys(data.items).length)modal.contentEl.createEl('p',{text:'생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.'});for(const [id,value] of Object.entries(data.items??{})){const c=value,row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${c.reason}`});row.createEl('p',{text:'기존 인식: '+c.sourceText});row.createEl('p',{text:'동일 구간 재전사: '+c.text});if(c.contextText)row.createEl('p',{text:'전후 음성을 포함한 참고 후보 (인접 발언 포함): '+c.contextText});row.createEl('p',{text:m.segments.some(s=>s.id===id&&s.start===c.start&&s.end===c.end)?'발언 검토에서 후보를 확인·편집해 적용할 수 있습니다.':'최종 화자 분석으로 나뉜 원본 구간입니다. 각 발언을 직접 검토해 주세요.',cls:'lm-hint'});}if(data.pending?.length)modal.contentEl.createEl('p',{text:`이번 처리 한도를 넘긴 후보 ${data.pending.length}개는 보류됐습니다.`});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;modal.contentEl.createEl('p',{text:'생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.'});}modal.open();}
   private async reviewWrite(action:()=>Promise<void>){const next=this.writes.then(action);this.writes=next.catch(e=>this.showError(String(e)));await next;}
@@ -786,5 +786,5 @@ export default class LocalMeeting extends Plugin {
   }
 
   stop(){if(this.bridge&&!this.closing){this.closing=true;this.state='녹음 종료 요청 / 남은 전사 처리';this.bridge.stop();this.refresh();}}
-  onunload(){this.postprocessQueue?.dispose();this.summaryAudio?.dispose();this.editors?.dispose();window.clearTimeout(this.persistTimer);clearTimeout(this.checkpointTimer);this.bridge?.dispose();this.auth?.cancel();this.overlay?.remove();}
+  onunload(){this.postprocessQueue?.dispose();this.summaryAudio?.dispose();this.editors?.dispose();window.clearTimeout(this.persistTimer);clearTimeout(this.checkpointTimer);this.bridge?.dispose();processSupervisor.disposeAll();this.auth?.cancel();this.overlay?.remove();}
 }

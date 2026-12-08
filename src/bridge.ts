@@ -1,6 +1,7 @@
-import {spawn,ChildProcessWithoutNullStreams} from 'node:child_process';
+import {ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {parseEvent,WorkerEvent} from './model';
+import {processSupervisor,terminateProcess} from './ipc/process-supervisor';
 export class WorkerBridge {
   private child?:ChildProcessWithoutNullStreams;
   private aborted=false;
@@ -20,7 +21,7 @@ export class WorkerBridge {
       if(!/^\d+$/.test(device)) throw new Error('입력 장치 번호는 숫자여야 합니다.');
       args.push('--device',device.trim());
     }
-    const child=spawn(python,args,{shell:false,env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'},stdio:'pipe'});
+    const child=processSupervisor.spawn(python,args,{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'});
     this.child=child;
     let diagnostic='',lastError='';
     child.stderr.on('data',(data:Buffer)=>{diagnostic=(diagnostic+data.toString()).slice(-4000);});
@@ -37,6 +38,6 @@ export class WorkerBridge {
   stop(){const input=this.child?.stdin;if(input?.writable&&!input.destroyed&&!input.writableEnded)input.write(JSON.stringify({type:'stop'})+'\n');}
   retry(){const input=this.child?.stdin;if(input?.writable&&!input.destroyed&&!input.writableEnded)input.write(JSON.stringify({type:'retry'})+'\n');}
   command(command:Record<string,unknown>){const input=this.child?.stdin;if(input?.writable&&!input.destroyed&&!input.writableEnded)input.write(JSON.stringify(command)+'\n');}
-  abort(){this.aborted=true;this.stop();this.child?.stdin.end();this.child?.kill('SIGTERM');}
-  dispose(){this.stop(); this.child?.stdin.end();}
+  abort(graceMs=3000){this.aborted=true;this.stop();if(this.child)terminateProcess(this.child,graceMs);}
+  dispose(graceMs=5000){this.stop();if(this.child)terminateProcess(this.child,graceMs);}
 }
