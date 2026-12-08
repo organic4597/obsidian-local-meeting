@@ -41,8 +41,13 @@ def finalize(root,args,emit):
         data=stages.run('diarization',{'audio':audio,'model':model,'count':count,'mode':mode,'voiceProfiles':config.get('voiceProfiles')},diarize)
         result=dict(data['event'])
         if data.get('features'):result['voiceFeaturesArtifact']=data['features']
-        if getattr(args,'aligner_model',None) and config.get('workflow')=='text-then-community':
-            from post_alignment import align
-            result['alignments']=stages.run('alignment',{'audio':audio,'transcript':digest_file(root/'transcript.json'),'turns':result['turns'],'model':fingerprint(args.aligner_model,'alignment')},lambda out,previous:align(root,args.aligner_model,emit,result['turns'],out,previous),lambda values:all(not v.get('reviewRequired') for v in values.values()))
+        native_path=root/'native-alignment.json'
+        if config.get('workflow')=='text-then-community':
+            if native_path.exists():
+                from post_alignment import native_align
+                result['alignments']=stages.run('alignment',{'audio':audio,'transcript':digest_file(root/'transcript.json'),'turns':result['turns'],'native':digest_file(native_path)},lambda out,previous:native_align(root,result['turns']) or {},lambda values:all(not v.get('reviewRequired') for v in values.values()))
+            elif getattr(args,'aligner_model',None):
+                from post_alignment import align
+                result['alignments']=stages.run('alignment',{'audio':audio,'transcript':digest_file(root/'transcript.json'),'turns':result['turns'],'model':fingerprint(args.aligner_model,'alignment')},lambda out,previous:align(root,args.aligner_model,emit,result['turns'],out,previous),lambda values:all(not v.get('reviewRequired') for v in values.values()))
         result['applicationId']=hashlib.sha256(json.dumps({'passId':result['passId'],'alignments':result.get('alignments')},sort_keys=True).encode()).hexdigest()
         emit(result)

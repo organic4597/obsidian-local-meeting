@@ -66,8 +66,15 @@ def start_parent_watch(initial_ppid=None,interval=0.5,on_orphan=None):
     abort=on_orphan or (lambda:os._exit(1))
     def watch_stdin():
         try:
-            stream=getattr(sys.stdin,'buffer',sys.stdin)
-            while stream.read(1):pass
+            fd=sys.stdin.fileno()
+        except Exception:
+            fd=None
+        try:
+            if fd is not None:
+                while os.read(fd,1):pass
+            else:
+                stream=getattr(sys.stdin,'buffer',sys.stdin)
+                while stream.read(1):pass
         except Exception:pass
         abort()
     def watch_ppid():

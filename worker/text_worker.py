@@ -14,7 +14,9 @@ def run(args,emit):
     root=Path(args.session).resolve();store=Store(root);store.recover();revisions=RevisionStore(store)
     config_path=root/'pipeline.json';config=json.loads(config_path.read_text())
     dictionary=config.get('dictionary',snapshot([]));dictionary=snapshot([validate_term(t) for t in dictionary.get('terms',[])],dictionary.get('project',''),root.name,dictionary.get('enabled',True))
-    config={**config,'workflow':'text-then-community','geometry':{'silenceSeconds':.9,'maxPhraseSeconds':20,'quietDbfs':-50},'asrGuardVersion':1,'dictionaryPromptHints':False,'asrModel':Path(args.model).name,'sourceHash':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()};write_atomic(config_path,config)
+    transcript_mode=config.get('transcriptMode','clean')
+    if transcript_mode not in ('clean','verbatim'):transcript_mode='clean'
+    config={**config,'workflow':'text-then-community','geometry':{'silenceSeconds':.9,'maxPhraseSeconds':20,'quietDbfs':-50},'asrGuardVersion':1,'dictionaryPromptHints':False,'transcriptMode':transcript_mode,'asrModel':Path(args.model).name,'sourceHash':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()};write_atomic(config_path,config)
     if args.resume:
         from recording import ensure_recording
         ensure_recording(root)
@@ -30,7 +32,11 @@ def run(args,emit):
     else:cap=Capture(root,audio.put,device=args.device,seconds=1 if streaming else args.chunk_seconds)
     hints=PauseHistory(root)
     realtime=getattr(args,'realtime_input',False);stopped=args.resume or bool(args.input_wav) and not realtime;session=None;failed=False;times=[];fed=set();cursor=committed_cursor(saved,revisions.get('cursor',0));pending_dictionary=None;live=None
-    if config.get('liveSpeakers') and not done and not args.resume and (not args.input_wav or realtime):
+    native_align_path=root/'native-alignment.json'
+    try:native_alignments=json.loads(native_align_path.read_text()).get('segments',{}) if native_align_path.exists() else {}
+    except (OSError,ValueError,AttributeError):native_alignments={}
+    diarization_enabled=config.get('diarizationEnabled',True) is not False
+    if diarization_enabled and config.get('liveSpeakers') and not done and not args.resume and (not args.input_wav or realtime):
         from live_speakers import LiveSpeakers
         try:live=LiveSpeakers(args,root)
         except (OSError,ValueError):emit({'type':'status',**store.status(),'state':'화자 분석 준비 실패 · 텍스트 전사 계속'})
@@ -68,11 +74,12 @@ def run(args,emit):
             threading.Thread(target=clocks,daemon=True).start()
             emit({'type':'status',**store.status(),'state':'STT 모델 로딩 중 / 오디오 저장 중','diagnostics':cap.diagnostics})
             with contextlib.redirect_stdout(sys.stderr):
-                from mlx_qwen3_asr import Session
-                session=Session(model=str(Path(args.model).resolve()))
+                from asr_backend import load_asr_backend
+                session=load_asr_backend(str(Path(args.model).resolve()),transcript_mode=transcript_mode)
+            config={**config,'asrModelType':session.model_type,'nativeWordTimestamps':session.supports_native_word_timestamps};write_atomic(config_path,config)
             from pcm import read_pcm,slice_recording
             context=''
-            if streaming and not all(hasattr(session,k) for k in ('init_streaming','feed_audio','finish_streaming')):raise RuntimeError('설치된 STT 라이브러리에 스트리밍 API가 없습니다. 실행 환경을 업데이트해 주세요.')
+            if streaming and not session.supports_streaming:raise RuntimeError('설치된 STT 라이브러리에 스트리밍 API가 없습니다. 실행 환경을 업데이트해 주세요.')
             emit({'type':'ready','session':root.name})
             while True:
                 while not inbox.empty():
@@ -121,30 +128,49 @@ def run(args,emit):
                             from asr_guard import audible
                             if phrase is None and not audible(slice_recording(root,rows,a,b)):
                                 cursor=max(consumed,b);revisions.set('cursor',cursor);did_work=True;continue
+                            native_words=[]
                             if streaming:
-                                from streaming_phrase import StreamingPhrase
-                                if phrase is None:phrase=StreamingPhrase(session,a,context)
+                                from streaming_phrase import GrowingPhrase,StreamingPhrase
+                                if phrase is None:
+                                    phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode) if session.model_type=='cohere_asr_v2' else StreamingPhrase(session.session,a,context)
                                 a=phrase.start
-                                target=max(phrase.until,b if closed else min(b,phrase.until+1.))
-                                if not closed and target-phrase.until<1.-1e-5:break
+                                step=phrase.step_seconds()
+                                target=max(phrase.until,b if closed else min(b,phrase.until+step))
+                                if not closed and target-phrase.until<step-1e-5:break
                                 with contextlib.redirect_stdout(sys.stderr):
-                                    raw=phrase.feed(slice_recording(root,rows,phrase.until,target),target) if target>phrase.until+1e-5 else phrase.state.text.strip()
-                                    if closed:raw=phrase.finish()
+                                    if target>phrase.until+1e-5:
+                                        raw=phrase.feed(slice_recording(root,rows,phrase.until,target),target)
+                                    else:
+                                        raw=phrase.last_text
+                                    if closed:
+                                        raw=phrase.finish()
+                                        native_words=list(getattr(phrase,'last_words',[]) or [])
                                 b=target
                             else:
                                 pcm=slice_recording(root,rows,a,b)
-                                with contextlib.redirect_stdout(sys.stderr):result=session.transcribe((pcm,16000),language='Korean',context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))))
+                                with contextlib.redirect_stdout(sys.stderr):
+                                    result=session.transcribe((pcm,16000),language='ko',context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
                                 raw=result.text.strip()
+                                native_words=list(getattr(result,'words',[]) or [])
                             from asr_guard import audible,hint_echo
                             rejected='dictionary-echo' if hint_echo(raw,dictionary) else 'near-silence' if not audible(slice_recording(root,rows,a,b)) else ''
                             suppressed=raw if rejected else ''
-                            if rejected:raw=''
+                            if rejected:raw='';native_words=[]
                             text,changes=postprocess(raw,dictionary);times.append({'seconds':b-a,'processingSeconds':round(time.monotonic()-began,4),'provisional':not closed})
                             speaker='pending'
                             if live and turns:
                                 from live_speakers import speaker_at
                                 speaker=speaker_at(turns,round(a*1000),round(b*1000))
-                            s={'id':f'u_{round(a*16000):012d}','start':round(a*1000),'end':round(b*1000),'text':text,'rawText':raw,'speaker':speaker,'speakerState':'overlap' if speaker=='overlap' else 'unknown','reviewReasons':['실시간 잠정 화자 · 종료 후 재분석'] if live else [],'asrSuppression':rejected,'suppressedRawText':suppressed,'streamRewrites':phrase.rewrites if phrase else 0,'textState':'stable' if closed else 'provisional','dictionaryRevision':dictionary['revision'],'suggestions':changes}
+                            seg_id=f'u_{round(a*16000):012d}'
+                            if closed and session.supports_native_word_timestamps and text.strip():
+                                from post_alignment import offsets as map_word_offsets
+                                try:
+                                    mapped=map_word_offsets(text,native_words,round(a*1000),round(b*1000)) if native_words else []
+                                    native_alignments[seg_id]={'text':text,'words':mapped} if mapped else {'text':text,'words':[],'reviewRequired':True}
+                                except ValueError:
+                                    native_alignments[seg_id]={'text':text,'words':[],'reviewRequired':True}
+                                write_atomic(native_align_path,{'schemaVersion':1,'model':Path(args.model).name,'modelType':session.model_type,'segments':native_alignments})
+                            s={'id':seg_id,'start':round(a*1000),'end':round(b*1000),'text':text,'rawText':raw,'speaker':speaker,'speakerState':'overlap' if speaker=='overlap' else 'unknown','reviewReasons':['실시간 잠정 화자 · 종료 후 재분석'] if live else [],'asrSuppression':rejected,'suppressedRawText':suppressed,'streamRewrites':phrase.rewrites if phrase else 0,'textState':'stable' if closed else 'provisional','dictionaryRevision':dictionary['revision'],'suggestions':changes}
                             value=revisions.put(s)
                             if value:emit({'type':'segment','session':root.name,'segment':value})
                             if not closed:did_work=True;continue
@@ -197,7 +223,7 @@ def run(args,emit):
                 import mlx.core as mx
                 mx.clear_cache()
             except Exception:pass
-    if not failed and not getattr(args,'capture_only',False):
+    if not failed and diarization_enabled and not getattr(args,'capture_only',False):
         try:
             from community_pipeline import finalize
             finalize(root,args,emit)
