@@ -8,8 +8,12 @@ export const previewExtension=StateField.define<PreviewFrame|null>({
  provide:field=>showPanel.from(field,frame=>frame?previewPanel:null)
 });
 function previewPanel(view:EditorView):Panel{
- const doc=view.dom.ownerDocument,root=doc.createElement('section'),header=root.appendChild(doc.createElement('div')),body=root.appendChild(doc.createElement('div')),follow=header.appendChild(doc.createElement('button')),label=header.appendChild(doc.createElement('span'));
- root.setAttribute('aria-label','실시간 회의 전사');header.className='lm-preview-label';body.className='lm-preview-text';body.tabIndex=0;body.setAttribute('role','log');body.setAttribute('aria-live','off');body.setAttribute('aria-label','실시간 전사 내용 · 스크롤로 이전 발언 보기');follow.type='button';follow.className='lm-preview-follow';follow.textContent='최신 발언 따라가기';let following=true;
+ const root=createEl('section',{attr:{'aria-label':'실시간 회의 전사'}});
+ const header=root.createDiv({cls:'lm-preview-label'});
+ const body=root.createDiv({cls:'lm-preview-text',attr:{tabindex:'0',role:'log','aria-live':'off','aria-label':'실시간 전사 내용 · 스크롤로 이전 발언 보기'}});
+ const follow=header.createEl('button',{cls:'lm-preview-follow',type:'button',text:'최신 발언 따라가기'});
+ const label=header.createSpan();
+ let following=true;
  const scroll=()=>{following=body.scrollHeight-body.scrollTop-body.clientHeight<36;follow.hidden=following;};body.addEventListener('scroll',scroll);
  follow.addEventListener('click',()=>{following=true;body.scrollTop=body.scrollHeight;follow.hidden=true;});
  function paint(){const frame=view.state.field(previewExtension);if(!frame)return;root.className='lm-transcript-preview'+(frame.final?' is-final':'')+(frame.typing?' is-typing':'');label.textContent=frame.final?'확정 기록 작성 중':'실시간 전사 · 자동 저장됨';const position=body.scrollTop;body.textContent=frame.text||'말씀하시면 전사가 여기에 나타납니다.';body.scrollTop=following?body.scrollHeight:position;follow.hidden=following;}

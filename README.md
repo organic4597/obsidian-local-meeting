@@ -1,5 +1,6 @@
 # Obsidian Local Meeting
 
+**Local Korean meeting recording, transcription, and speaker diarization for Obsidian on Apple Silicon Mac.**  
 **Apple Silicon Mac에서 100% 로컬로 한국어 회의를 녹음·전사·화자 구분하는 Obsidian 플러그인**
 
 [![CI](https://github.com/organic4597/obsidian-local-meeting/actions/workflows/ci.yml/badge.svg)](https://github.com/organic4597/obsidian-local-meeting/actions/workflows/ci.yml)
@@ -7,7 +8,21 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-black)](docs/INSTALL.ko.md)
 
-한국어 · [English](README.en.md) · [설치 가이드](docs/INSTALL.ko.md) · [개인정보·권한 안내](docs/PRIVACY.ko.md) · [개발자 문서](docs/DEVELOPMENT.md)
+[English Overview](#english-overview) · [Full English Guide](README.en.md) · [한국어 안내](#왜-local-meeting인가요) · [설치 가이드](docs/INSTALL.ko.md) · [개인정보·권한 안내](docs/PRIVACY.ko.md) · [개발자 문서](docs/DEVELOPMENT.md)
+
+---
+
+## English Overview
+
+**Local Meeting** captures microphone and macOS system/app audio locally, streams Korean speech-to-text on-device using an MLX Qwen3-ASR model, and refines speaker labels after the meeting with `pyannote/speaker-diarization-community-1` on Apple MPS—without ever sending your audio to external servers.
+
+- **Platform & Requirements**: Desktop only · Apple Silicon Mac (M1–M4) · macOS 15+ · Obsidian 1.13.0+ · 16 GB RAM minimum (24 GB+ recommended for concurrent post-processing) · ~6 GB free disk space.
+- **Key Features**: Continuous `recording.wav` capture with crash recovery and microphone hot-swap reconnection, note-safe live ghost transcription (preserves cursor, Korean IME, and manual edits), click-to-play audio timestamp ranges, optional ChatGPT/OpenAI text-only summaries (credentials stored in Obsidian `SecretStorage`), and optional macOS Calendar integration via local EventKit.
+- **Quick Start (3 steps)**:
+  1. Install **Local Meeting** from Obsidian Community Plugins (or via **BRAT** with `organic4597/obsidian-local-meeting`).
+  2. Download `local-meeting-support-*-macos-arm64.zip` from [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases/latest), unzip it, and **Right-click → Open** `Install Local Meeting Support.command` once to install the isolated local Python runtime and models (the plugin itself never downloads dependencies or runs the installer).
+  3. Open **Obsidian → Settings → Local Meeting**, click **자동으로 다시 연결** (Auto-reconnect), and grant macOS Microphone and System Audio permissions.
+- **Privacy & Disclosures**: Zero telemetry. Recordings, queues, opt-in local voice profiles, and model weights live outside the Vault. Optional OpenAI summarization sends meeting text/notes only (never audio) to `api.openai.com` after user sign-in via `auth.openai.com`. See [README.en.md](README.en.md) for the complete English guide.
 
 ---
 
