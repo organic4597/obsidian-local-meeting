@@ -37,4 +37,39 @@ class TextPipelineTests(unittest.TestCase):
   r=offsets('첫 발언.',words,1000,3000);self.assertEqual(r[1]['from'],2);self.assertEqual(r[1]['to'],4);self.assertEqual(r[1]['start'],1600)
   with self.assertRaises(ValueError):offsets('없는 글자',words,1000,3000)
 
+ def test_capture_only_exports_transcript_and_skips_rescan_and_finalize(self):
+  import json,types,wave
+  from unittest.mock import patch
+  import text_worker
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)/'session';root.mkdir()
+   (root/'pipeline.json').write_text(json.dumps({'schemaVersion':3,'workflow':'text-then-community','streamingSTT':False,'retranscribeAfterStop':True}))
+   wav_path=Path(tmp)/'input.wav'
+   with wave.open(str(wav_path),'wb') as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000)
+    samples=(np.sin(np.linspace(0,200,16000))*12000).astype('<i2').tobytes()
+    w.writeframes(samples)
+   fake_asr=types.ModuleType('mlx_qwen3_asr')
+   class FakeSession:
+    def __init__(self,model):self.model=model
+    def transcribe(self,*a,**kw):return SimpleNamespace(text='테스트 발언입니다')
+   fake_asr.Session=FakeSession
+   cleared=[]
+   fake_mlx_core=types.ModuleType('mlx.core');fake_mlx_core.clear_cache=lambda:cleared.append(True)
+   fake_mlx=types.ModuleType('mlx');fake_mlx.core=fake_mlx_core
+   events=[]
+   args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=True)
+   with patch.dict(sys.modules,{'mlx_qwen3_asr':fake_asr,'mlx':fake_mlx,'mlx.core':fake_mlx_core}),patch('community_pipeline.finalize') as mock_finalize,patch('postprocess_rescan.run') as mock_rescan:
+    code=text_worker.run(args,events.append)
+   self.assertEqual(code,0)
+   self.assertEqual(cleared,[True])
+   mock_finalize.assert_not_called()
+   mock_rescan.assert_not_called()
+   self.assertTrue((root/'transcript.json').exists())
+   saved=json.loads((root/'transcript.json').read_text())['segments']
+   self.assertEqual(len(saved),1)
+   self.assertEqual(saved[0]['text'],'테스트 발언입니다')
+   self.assertTrue(any(e.get('type')=='postprocess_stage' and e.get('stage')=='asr' and e.get('status')=='succeeded' for e in events))
+   self.assertEqual(events[-1]['type'],'stopped')
+
 if __name__=='__main__':unittest.main()
