@@ -43,14 +43,14 @@ jobs:
       - name: Build plugin bundle and native Swift helpers
         run: npm run build
 
-      - name: Run TypeScript tests
-        run: npm test
-
       - name: Install lightweight Python test dependencies
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install --only-binary :all: numpy scipy
+
+      - name: Run TypeScript tests
+        run: npm test
 
       - name: Run Python worker unit tests (model-free)
         run: npm run test:worker
