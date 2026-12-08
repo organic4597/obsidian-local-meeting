@@ -85,8 +85,11 @@ def environment(root, role, recipe):
     if not ready:
         # Resuming a failed download/install is safe: uv verifies pinned wheel hashes.
         run([HERE / 'uv', 'pip', 'sync', '--python', python, '--require-hashes', '--only-binary', ':all:', lock])
+        if role == 'asr' and (HERE / 'wheels').is_dir():
+            for wheel in sorted((HERE / 'wheels').glob('*.whl')):
+                run([HERE / 'uv', 'pip', 'install', '--python', python, '--no-deps', '--no-index', wheel])
     run([HERE / 'uv', 'pip', 'check', '--python', python])
-    asr_imports = 'import mlx.core, mlx_audio, sounddevice, scipy, soynlp' if recipe.get('asrBackend') == 'cohere_asr_v2' else 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp'
+    asr_imports = 'import mlx.core, mlx_audio.stt, sounddevice, scipy, soynlp, soundfile' if recipe.get('asrBackend') == 'cohere_asr_v2' else 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp'
     modules = asr_imports if role == 'asr' else 'import torch, torchaudio, pyannote.audio; assert torch.backends.mps.is_available(), "MPS unavailable"'
     run([python, '-c', modules])
     atomic_json(receipt, expected)
@@ -150,7 +153,8 @@ def model_health(runtime):
     run([runtime['python'], HERE / 'verify_models.py', 'asr', runtime['model']], env=offline)
     if runtime.get('alignerModel'):
         run([runtime['python'], HERE / 'verify_models.py', 'aligner', runtime['alignerModel']], env=offline)
-    run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
+    if runtime.get('communityPython') and runtime.get('communityModel'):
+        run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
 
 def finish(root, runtime, receipt):
     # Only a healthy full installation becomes discoverable by Obsidian.
@@ -164,6 +168,7 @@ def main():
     parser.add_argument('--phase', choices=['all', 'environments'], default='all')
     parser.add_argument('--non-interactive', action='store_true')
     parser.add_argument('--verify-only', action='store_true')
+    parser.add_argument('--asr-only', action='store_true', help='화자 구분(Community-1) 없이 Cohere Transcribe 2 음성 인식만 설치합니다.')
     args = parser.parse_args()
     if not args.root.is_absolute():
         parser.error('--root must be absolute')
@@ -183,29 +188,29 @@ def main():
             model_health(runtime)
             print('기존 설치 검증 완료. 설정을 변경하지 않았습니다.', flush=True)
             return
-        print('[2/5] 지원 파일 및 두 실행 환경 준비', flush=True)
+        print('[2/4] 지원 파일 및 실행 환경 준비', flush=True)
         support = install_support(root, version)
         python = environment(root, 'asr', recipe)
-        community_python = environment(root, 'community', recipe)
+        community_python = '' if args.asr_only else str(environment(root, 'community', recipe))
         if args.phase == 'environments':
             print('실행 환경 준비 완료. 모델은 미설치 상태이며 활성 연결 정보는 변경하지 않았습니다.', flush=True)
             return
-        print('[3/5] 모델 다운로드 — 중단 후 재실행하면 캐시를 재사용합니다.', flush=True)
+        print('[3/4] 모델 다운로드 — 중단 후 재실행하면 캐시를 재사용합니다.', flush=True)
         models_file = root / ('model-snapshots-' + recipe['id'] + '.json')
+        active_recipe = recipe if not args.asr_only else {**recipe, 'models': {k: v for k, v in recipe['models'].items() if k != 'community'}}
+        recipe_file = root / ('recipe-' + recipe['id'] + ('-asr-only' if args.asr_only else '') + '.json')
+        atomic_json(recipe_file, active_recipe)
         # Hugging Face runs in the isolated ASR environment, which owns its dependencies.
-        run([python, HERE / 'setup_runtime.py', '--download-models', HERE / 'recipe.json', models_file, '0' if args.non_interactive else '1'])
+        run([python, HERE / 'setup_runtime.py', '--download-models', recipe_file, models_file, '0' if args.non_interactive else '1'])
         models = json.loads(models_file.read_text())
-        if recipe['models']['asr'].get('prequantized'):
+        if active_recipe['models']['asr'].get('prequantized'):
             model_path = models['asr']
-            print('[4/5] 사전 양자화된 MLX 음성 인식 모델 사용 — 별도 변환을 생략합니다.', flush=True)
         else:
-            output = root / 'models' / ('asr-' + recipe['models']['asr']['revision'][:12] + '-q8')
-            expected = {'sourceRevision': recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
+            output = root / 'models' / ('asr-' + active_recipe['models']['asr']['revision'][:12] + '-q8')
+            expected = {'sourceRevision': active_recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
             conversion = output / 'installer-conversion.json'
-            print('[4/5] 한국어 음성 인식 모델 8비트 준비', flush=True)
             if not conversion.exists():
                 if output.exists():
-                    # Conversion completed but the receipt write was interrupted: validate its provenance.
                     saved = json.loads((output / 'conversion.json').read_text())
                     if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
                         raise RuntimeError('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: ' + str(output))
@@ -215,9 +220,9 @@ def main():
             elif json.loads(conversion.read_text()) != expected:
                 raise RuntimeError('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.')
             model_path = str(output)
-        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': str(community_python), 'communityModel': models['community'], 'alignerModel': models.get('aligner', '')}
-        print('[5/5] 네트워크 없이 모델 검사 및 연결 정보 저장', flush=True)
-        finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': recipe, 'runtime': runtime})
+        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', ''), 'alignerModel': models.get('aligner', '')}
+        print('[4/4] 네트워크 없이 모델 검사 및 연결 정보 저장', flush=True)
+        finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': active_recipe, 'runtime': runtime})
         print('\n============================================================', flush=True)
         print(' 로컬 음성 엔진 설치가 완료되었습니다!', flush=True)
         print('============================================================', flush=True)
