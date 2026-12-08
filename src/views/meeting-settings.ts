@@ -1,0 +1,65 @@
+import {App,Notice,Plugin,PluginSettingTab,Setting,SettingDefinitionItem} from 'obsidian';
+import {AI_SKILLS,AISkillId,AISkillSettings,normalizeAISkills} from '../ai-skills';
+import {addFolderInput,VaultFolderSuggest} from '../folder-suggest';
+import {AIControlsModal,AIHost} from '../ai-ui';
+
+export type PostprocessConcurrencyMode='auto'|'concurrent'|'defer';
+
+export interface MeetingSettingsHost extends Plugin, AIHost {
+  bridge?:unknown;
+  isAIProcessing:boolean;
+  localSupportMissing:boolean;
+  localRuntimeMissing:string[];
+  settings:AIHost['settings'] & {
+    aiSkills:AISkillSettings;
+    meetingFolder:string;
+    summaryFolder:string;
+    storage:string;
+    paragraphPauseSeconds:number;
+    expectedSpeakers:number;
+    postprocessConcurrency:PostprocessConcurrencyMode;
+  };
+  connectLocalRuntime():Promise<string[]>;
+  setAISkill(id:AISkillId,enabled:boolean):Promise<void>;
+  openSessionLocations():Promise<void>;
+  openRuntimeDiagnostics():void;
+}
+
+export class MeetingSettings extends PluginSettingTab {
+  private folderSuggestions:VaultFolderSuggest[]=[];
+  constructor(app:App,private plugin:MeetingSettingsHost){super(app,plugin);}
+  hide(){for(const suggest of this.folderSuggestions)suggest.close();this.folderSuggestions=[];}
+  getSettingDefinitions():SettingDefinitionItem[]{
+    const p=this.plugin;
+    const folder=(key:'meetingFolder'|'summaryFolder')=>(setting:Setting)=>{
+      const suggest=addFolderInput(setting,this.app,p.settings[key],async value=>{
+        const prior=p.settings[key];p.settings[key]=value.trim();
+        try{await p.saveData(p.settings);}catch(error){p.settings[key]=prior;throw error;}
+      });
+      this.folderSuggestions.push(suggest);
+      return ()=>{suggest.close();this.folderSuggestions=this.folderSuggestions.filter(item=>item!==suggest);};
+    };
+    return [
+      {type:'group',heading:'설치 및 연결',items:[{name:'음성 처리 엔진',aliases:['Python','모델','설치'],desc:p.localSupportMissing?'GitHub 릴리즈의 별도 설치 도구를 먼저 실행하세요.':p.localRuntimeMissing.length?'Python 또는 모델 준비가 필요합니다. 별도 설치 도구를 실행한 뒤 다시 연결하세요.':'설치된 로컬 엔진을 자동으로 연결했습니다.',render:setting=>{setting.addButton(button=>button.setButtonText('자동으로 다시 연결').setDisabled(!!p.bridge||p.isAIProcessing).onClick(async()=>{button.setDisabled(true);try{await p.connectLocalRuntime();this.update();new Notice(p.localSupportMissing||p.localRuntimeMissing.length?'별도 설치 도구에서 준비를 완료한 뒤 다시 연결하세요.':'로컬 엔진을 자동으로 연결했습니다.');}catch(error){new Notice(String(error));button.setDisabled(false);}}));}}]},
+      {type:'group',heading:'저장 위치',items:[
+        {name:'회의록 기본 폴더',desc:'폴더를 단계별로 선택하거나 Tab으로 완성하세요. 새 회의 원문과 AI 정리는 YYYY-MM-DD 폴더에 저장합니다.',render:folder('meetingFolder')},
+        {name:'회의 오디오 저장 폴더',desc:'새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.',render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}}
+      ]},
+      {type:'group',heading:'전사',items:[
+        {name:'같은 화자 문단 나누기',desc:'말 사이의 빈 구간이 이 시간 이상이면 새 문단으로 기록합니다. 새 회의부터 적용합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({'2':'2초','2.5':'2.5초 (기본)','3':'3초'}).setValue(String(p.settings.paragraphPauseSeconds)).onChange(async value=>{const prior=p.settings.paragraphPauseSeconds;p.settings.paragraphPauseSeconds=Number(value);try{await p.saveData(p.settings);}catch(error){p.settings.paragraphPauseSeconds=prior;d.setValue(String(prior));new Notice(String(error));}}));}},
+        {name:'예상 발언 인원',desc:'회의 시작 창의 기본값입니다. 최대 또는 고정 화자 수 방식은 회의마다 선택할 수 있습니다.',render:setting=>{setting.addDropdown(d=>{d.addOption('0','지정 안 함');for(let i=1;i<=32;i++)d.addOption(String(i),i+'명');d.setValue(String(p.settings.expectedSpeakers)).onChange(async value=>{const prior=p.settings.expectedSpeakers;p.settings.expectedSpeakers=Number(value);try{await p.saveData(p.settings);}catch(error){p.settings.expectedSpeakers=prior;d.setValue(String(prior));new Notice(String(error));}});});}},
+        {name:'연속 녹음 중 이전 회의 후처리',desc:'자동은 24GB 이상 Mac에서 이전 화자 구분을 계속 실행하고, 16GB 이하에서는 메모리 보호를 위해 새 녹음이 끝날 때까지 잠시 보류합니다. 의심 구간 재전사는 항상 유휴 시 실행합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({auto:'자동 (24GB+ 동시 / 16GB 보호)',concurrent:'항상 동시 실행',defer:'녹음 중 보류 (메모리 보호)'}).setValue(p.settings.postprocessConcurrency).onChange(async value=>{const prior=p.settings.postprocessConcurrency;p.settings.postprocessConcurrency=value as PostprocessConcurrencyMode;try{await p.saveData(p.settings);}catch(error){p.settings.postprocessConcurrency=prior;d.setValue(prior);new Notice(String(error));}}));}},
+        {name:'단축키',desc:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요. 기존 사용자 지정 단축키는 유지됩니다.'}
+      ]},
+      {type:'group',heading:'AI 정리',items:[
+        {name:'OpenAI 연결 및 정리',desc:'요약할 때 회의 텍스트가 OpenAI에 전송됩니다. 음성 인식과 화자 분석은 로컬에서 실행합니다.',render:setting=>{setting.addButton(b=>b.setButtonText('연결 및 정리 설정').onClick(()=>new AIControlsModal(this.app,p).open()));}},
+        ...AI_SKILLS.map(skill=>({name:skill.name,desc:skill.description,render:(setting:Setting)=>{setting.addToggle(toggle=>toggle.setValue(normalizeAISkills(p.settings.aiSkills)[skill.id]).onChange(async enabled=>{toggle.setDisabled(true);try{await p.setAISkill(skill.id,enabled);}catch(error){toggle.setValue(normalizeAISkills(p.settings.aiSkills)[skill.id]);new Notice(String(error));}finally{toggle.setDisabled(false);}}));}}))
+      ]},
+      {type:'group',heading:'이전 회의 및 문제 해결',items:[
+        {name:'과거 회의 저장 위치',desc:'파일을 옮긴 경우 기존 회의록·녹음과 다시 연결합니다.',render:setting=>{setting.addButton(b=>b.setButtonText('위치 연결').onClick(()=>{void p.openSessionLocations().catch(error=>new Notice(String(error)));}));}},
+        {name:'이전 회의의 정리 노트 저장 폴더',desc:'이전 형식의 회의에만 적용합니다. 새 회의의 AI 정리는 원문과 같은 날짜 폴더에 저장합니다.',render:folder('summaryFolder')},
+        {name:'고급 문제 해결',desc:'실행환경을 별도로 구성하거나 연결 문제가 있을 때 사용하세요.',render:setting=>{setting.addButton(b=>b.setButtonText('열기').onClick(()=>p.openRuntimeDiagnostics()));}}
+      ]}
+    ];
+  }
+}

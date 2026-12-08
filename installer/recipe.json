@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "macos-arm64-py311-qwen8-community1-r1",
+  "python": "3.11.14",
+  "uv": {
+    "version": "0.10.5",
+    "url": "https://github.com/astral-sh/uv/releases/download/0.10.5/uv-aarch64-apple-darwin.tar.gz",
+    "sha256": "796c2d264c6aba3e1179249438a9fa2fe64140748f0e5b6681e38218ab6238f1"
+  },
+  "models": {
+    "community": {"repo": "pyannote/speaker-diarization-community-1", "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"},
+    "asr": {"repo": "TeamUNIVA/qwen3_asr_1.7b_ko", "revision": "a8b7485274ac50e80a685f3813489fed475adc5f"},
+    "aligner": {"repo": "mlx-community/Qwen3-ForcedAligner-0.6B-8bit", "revision": "0e1a68e91d815300c7c9754b2a7639378b23db15"}
+  }
+}

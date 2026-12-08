@@ -19,13 +19,22 @@ def finalize(root,args,emit):
         audio=digest_file(root/'recording.wav');model=fingerprint(args.community_model,'diarization')
         def diarize(out,previous):
             result=None
-            with subprocess.Popen(command+['--output-root',str(out)],stdout=subprocess.PIPE,stderr=sys.stderr,text=True) as process:
+            process=subprocess.Popen(command+['--output-root',str(out),'--watch-parent'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr,text=True)
+            try:
                 for line in process.stdout:
                     if len(line)>8_000_000:process.terminate();raise RuntimeError('화자 결과가 너무 큽니다.')
                     event=json.loads(line)
                     if event.get('type')=='speaker_refinement':result=event
                     else:emit(event)
                 code=process.wait()
+            finally:
+                try:
+                    if process.stdin:process.stdin.close()
+                except OSError:pass
+                if process.poll() is None:
+                    process.terminate()
+                    try:process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:process.kill();process.wait()
             if code or result is None:raise RuntimeError('화자 구분이 완료되지 않았습니다. 완료된 결과와 원음은 보존됩니다.')
             features=out/'voice-features.json'
             return {'event':result,'features':str(features.relative_to(root)) if features.exists() else None}

@@ -1,5 +1,4 @@
 import {App,Modal,Notice} from 'obsidian';
-import {join} from 'node:path';
 import {DictionaryData,LocalDictionary,Term} from './dictionary';
 import {Meeting,Segment,speakerName,timestamp} from './model';
 import {needsReview} from './quality-model';

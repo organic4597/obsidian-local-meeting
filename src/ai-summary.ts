@@ -1,3 +1,4 @@
+import {jsonObject,isObject} from './json-value';
 import {AISkillProfile,AISkillSettings,aiSkillProfile,aiSkillInstructions} from './ai-skills';
 import {timedNotes} from './note-timing';
 import {dateContext,meetingDay,validDay,normalizeEvents,eventDateLabel} from './meeting-dates';
@@ -26,7 +27,7 @@ function string(x:unknown,max=10000):x is string{return typeof x==='string'&&x.l
 export function validateSummary(raw:unknown,ids:Set<string>):MeetingSummary{
  if(!raw||typeof raw!=='object')throw new Error('AI 정리 형식을 확인하지 못했습니다.');const x=raw as MeetingSummary;
  const proof=(e:unknown):e is string[]=>Array.isArray(e)&&e.length>0&&e.length<=30&&e.every(id=>typeof id==='string'&&(id==='note'||ids.has(id)));
- const points=(a:unknown):a is EvidencePoint[]=>Array.isArray(a)&&a.length<=100&&a.every(p=>p&&string(p.description)&&proof(p.evidence));
+ const points=(a:unknown):a is EvidencePoint[]=>Array.isArray(a)&&a.length<=100&&a.every((p:unknown)=>isObject(p)&&string(p.description)&&proof(p.evidence));
  if(!string(x.summary,30000)||!points(x.decisions)||!points(x.openQuestions)||!Array.isArray(x.tasks)||x.tasks.length>200||!x.tasks.every(t=>t&&string(t.title)&& (t.assignee===null||string(t.assignee,200))&&(t.due===null||string(t.due,100))&&proof(t.evidence))||!Array.isArray(x.events)||x.events.length>100||!x.events.every(e=>e&&string(e.title)&&string(e.whenText)&&proof(e.evidence)&&(e.start===null||string(e.start,100))&&(e.end===null||string(e.end,100))))throw new Error('AI 정리에 잘못된 항목 또는 근거가 있습니다. 원문은 변경하지 않았습니다.');
  for(const e of x.events){if(e.date!=null&&!validDay(e.date)||e.endDate!=null&&(!validDay(e.endDate)||!e.date||e.endDate<e.date))throw new Error('AI 일정 날짜가 올바르지 않습니다.');}
  for(const e of x.events)if(e.start!==null||e.end!==null){if(!e.start||!e.end||!/(Z|[+-]\d\d:\d\d)$/.test(e.start)||!/(Z|[+-]\d\d:\d\d)$/.test(e.end)||!Number.isFinite(Date.parse(e.start))||!Number.isFinite(Date.parse(e.end))||Date.parse(e.end)<=Date.parse(e.start))throw new Error('AI 일정 날짜가 올바르지 않습니다. 원문은 변경하지 않았습니다.');}
@@ -35,10 +36,11 @@ export function validateSummary(raw:unknown,ids:Set<string>):MeetingSummary{
  return x;
 }
 export function responseText(sse:string){let output='',completed=false;
- for(const packet of sse.split(/\r?\n\r?\n/)){const text=packet.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');if(!text||text==='[DONE]')continue;let e:any;try{e=JSON.parse(text);}catch{throw new Error('OpenAI 응답 스트림을 읽지 못했습니다.');}
+ for(const packet of sse.split(/\r?\n\r?\n/)){const text=packet.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');if(!text||text==='[DONE]')continue;let e:Record<string,unknown>;try{e=jsonObject(text);}catch{throw new Error('OpenAI 응답 스트림을 읽지 못했습니다.');}
   if(e.type==='response.output_text.delta'&&typeof e.delta==='string')output+=e.delta;
-  if(e.type==='response.completed'){if(e.response?.status&&e.response.status!=='completed')throw new Error('OpenAI 정리가 완료되지 않았습니다.');completed=true;}
-  if(['response.failed','response.incomplete','error'].includes(e.type)){const code=e.response?.error?.code??e.error?.code??e.code;throw new Error(typeof code==='string'&&code.startsWith('subscription_sharing_')?'ChatGPT 사용 한도 또는 사용 권한을 확인해 주세요.':'OpenAI 정리가 중단됐습니다. 원문은 보존됩니다.');}
+  const response=isObject(e.response)?e.response:{};
+  if(e.type==='response.completed'){if(response.status&&response.status!=='completed')throw new Error('OpenAI 정리가 완료되지 않았습니다.');completed=true;}
+  if(['response.failed','response.incomplete','error'].includes(String(e.type))){const code=(isObject(response.error)?response.error.code:undefined)??(isObject(e.error)?e.error.code:undefined)??e.code;throw new Error(typeof code==='string'&&code.startsWith('subscription_sharing_')?'ChatGPT 사용 한도 또는 사용 권한을 확인해 주세요.':'OpenAI 정리가 중단됐습니다. 원문은 보존됩니다.');}
  }
  if(!completed||!output.trim())throw new Error('OpenAI 응답이 완료되기 전에 연결이 끝났습니다.');return output;
 }
@@ -56,7 +58,7 @@ export function validateSpeakerEvidence(value:MeetingSummary,input:SummaryInput)
   if(/^(pending|unknown|overlap|unconfirmed)$/.test(group.speakerId)||!input.sources.some(s=>(s.speakerId??s.speaker)===group.speakerId)||group.points.some(p=>p.evidence.some(id=>!input.sources.some(s=>s.id===id&&(s.speakerId??s.speaker)===group.speakerId))))throw new Error('인물별 요약이 해당 화자의 발언과 일치하지 않습니다. 원문은 보존됩니다.');
  }
 }
-const plain=(s:string)=>s.replace(/\\/g,'\\\\').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/([\[\]!])/g,'\\$1');
+const plain=(s:string)=>s.replace(/\\/g,'\\\\').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/([[\]!])/g,'\\$1');
 const line=(s:string)=>plain(s.replace(/[\r\n]+/g,' '));
 export function summaryMarkdown(result:SummaryResult,input:SummaryInput,originalNote:string,stale=false){
  const proof=(ids:string[])=>{const ranges=evidenceRanges(ids,input);return ranges?'  \n  '+ranges.split(', ').map(range=>'구간 녹음: '+range).join('  \n  '):'';},s=result.value;

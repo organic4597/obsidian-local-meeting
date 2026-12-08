@@ -167,7 +167,7 @@ def run(args,emit):
                 revisions.export()
                 from stage_artifacts import digest_file
                 emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'transcript.json'),'status':'succeeded'})
-            if not failed and session and config.get('retranscribeAfterStop'):
+            if not failed and session and config.get('retranscribeAfterStop') and not getattr(args,'capture_only',False):
                 try:
                     emit({'type':'status',**store.status(),'state':'의심 구간 재전사 후보 생성 중'})
                     from postprocess_rescan import run as post_rescan
@@ -197,7 +197,7 @@ def run(args,emit):
                 import mlx.core as mx
                 mx.clear_cache()
             except Exception:pass
-    if not failed:
+    if not failed and not getattr(args,'capture_only',False):
         try:
             from community_pipeline import finalize
             finalize(root,args,emit)

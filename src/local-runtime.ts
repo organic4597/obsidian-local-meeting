@@ -1,3 +1,4 @@
+import {jsonObject,isObject} from './json-value';
 import {accessSync,constants,readFileSync,statSync} from 'node:fs';
 import {readFile,readdir,rename,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -14,17 +15,17 @@ export function validRuntimePath(key:RuntimeKey,path:unknown):path is string {
  if(key==='python'||key==='communityPython')try{accessSync(path,constants.X_OK);return file(path);}catch{return false;}
  if(key==='communityModel')return ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz'].every(name=>file(join(path,name)));
  try{
-  const config=JSON.parse(readFileSync(join(path,'config.json'),'utf8'));
+  const config=jsonObject(readFileSync(join(path,'config.json'),'utf8'));
   if(key==='model'&&config.model_type!=='qwen3_asr')return false;
   if(!file(join(path,'tokenizer_config.json')))return false;
   if(file(join(path,'model.safetensors')))return true;
-  const index=JSON.parse(readFileSync(join(path,'model.safetensors.index.json'),'utf8'));
-  const shards=Object.values(index.weight_map??{});
+  const index=jsonObject(readFileSync(join(path,'model.safetensors.index.json'),'utf8'));
+  const shards=Object.values(isObject(index.weight_map)?index.weight_map:{});
   return !!shards.length&&shards.every(name=>typeof name==='string'&&basename(name)===name&&file(join(path,name)));
  }catch{return false;}
 }
 export function missingRuntime(runtime:Partial<LocalRuntime>){return RUNTIME_KEYS.filter(key=>!validRuntimePath(key,runtime[key]));}
-async function readConfig(path:string):Promise<Partial<LocalRuntime>>{try{const value=JSON.parse(await readFile(path,'utf8'));return value&&typeof value==='object'?value:{};}catch{return {};}}
+async function readConfig(path:string):Promise<Partial<LocalRuntime>>{try{const value=jsonObject(await readFile(path,'utf8'));return Object.fromEntries(RUNTIME_KEYS.filter(key=>typeof value[key]==='string').map(key=>[key,value[key]]));}catch{return {};}}
 
 /** Local files only. Retain usable explicit paths; recover missing paths from installation manifests. */
 export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirectory:string,home:string){
@@ -39,8 +40,8 @@ export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirect
  for(const base of bases)sources.push({python:join(base,'.venv/bin/python'),communityPython:join(base,'.venv-community/bin/python'),model:join(base,'models/qwen3-asr-1.7b-ko-8bit'),communityModel:join(base,'models/community-1'),alignerModel:join(base,'models/forced-aligner')});
  // The gate-protected Community model may already be in the standard HF cache.
  const cache=join(home,'.cache/huggingface/hub/models--pyannote--speaker-diarization-community-1');
- try{const revision=(await readFile(join(cache,'refs/main'),'utf8')).trim();if(/^[a-f0-9]{40}$/.test(revision))sources.push({communityModel:join(cache,'snapshots',revision)});}catch{}
- try{for(const revision of (await readdir(join(cache,'snapshots'))).filter(name=>/^[a-f0-9]{40}$/.test(name)).sort())sources.push({communityModel:join(cache,'snapshots',revision)});}catch{}
+ try{const revision=(await readFile(join(cache,'refs/main'),'utf8')).trim();if(/^[a-f0-9]{40}$/.test(revision))sources.push({communityModel:join(cache,'snapshots',revision)});}catch{/* Missing optional metadata is handled by the caller. */}
+ try{for(const revision of (await readdir(join(cache,'snapshots'))).filter(name=>/^[a-f0-9]{40}$/.test(name)).sort())sources.push({communityModel:join(cache,'snapshots',revision)});}catch{/* Missing optional metadata is handled by the caller. */}
  const runtime:Partial<LocalRuntime>={};
  for(const key of RUNTIME_KEYS){const candidate=sources.map(source=>source[key]).find(path=>validRuntimePath(key,path));if(candidate)runtime[key]=candidate;}
  return {runtime,missing:missingRuntime(runtime),sharedFile,managed};

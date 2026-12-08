@@ -1,5 +1,5 @@
 import {isUnconfirmedSpeaker} from './meeting-presentation';
-import {Meeting,Segment,SpeakerRefinement,SpeakerTurn} from './model';
+import {Meeting,SpeakerRefinement,SpeakerTurn} from './model';
 
 const known=(id:string)=>!['unknown','overlap','pending'].includes(id);
 /** Exclusive time is identity evidence; simultaneous activity never votes for one person. */
@@ -12,14 +12,14 @@ function evidence(turns:SpeakerTurn[],start:number,end:number){
 /** Maximum-weight one-to-one assignment, Hungarian algorithm; supports up to 32 clusters. */
 function align(weights:number[][]){
  const rows=weights.length,cols=weights[0]?.length??0,n=Math.max(rows,cols);if(!n||!cols)return [] as [number,number][];
- const u=Array(n+1).fill(0),v=Array(n+1).fill(0),p=Array(n+1).fill(0),way=Array(n+1).fill(0);
- for(let i=1;i<=n;i++){p[0]=i;let j0=0;const minv=Array(n+1).fill(Infinity),used=Array(n+1).fill(false);
-  do{used[j0]=true;const i0=p[j0];let delta=Infinity,j1=0;for(let j=1;j<=n;j++)if(!used[j]){const cost=-(weights[i0-1]?.[j-1]??0)-u[i0]-v[j];if(cost<minv[j]){minv[j]=cost;way[j]=j0;}if(minv[j]<delta){delta=minv[j];j1=j;}}
-   for(let j=0;j<=n;j++)if(used[j]){u[p[j]]+=delta;v[j]-=delta;}else minv[j]-=delta;j0=j1;
+ const u=new Array<number>(n+1).fill(0),v=new Array<number>(n+1).fill(0),p=new Array<number>(n+1).fill(0),way=new Array<number>(n+1).fill(0);
+ for(let i=1;i<=n;i++){p[0]=i;let j0=0;const minv=new Array<number>(n+1).fill(Infinity),used=new Array<boolean>(n+1).fill(false);
+  do{used[j0]=true;const i0=p[j0]!;let delta=Infinity,j1=0;for(let j=1;j<=n;j++)if(!used[j]){const cost=-(weights[i0-1]?.[j-1]??0)-u[i0]!-v[j]!;if(cost<minv[j]!){minv[j]=cost;way[j]=j0;}if(minv[j]!<delta){delta=minv[j]!;j1=j;}}
+   for(let j=0;j<=n;j++)if(used[j]){u[p[j]!]=u[p[j]!]!+delta;v[j]=v[j]!-delta;}else minv[j]=minv[j]!-delta;j0=j1;
   }while(p[j0]!==0);
-  do{const j1=way[j0];p[j0]=p[j1];j0=j1;}while(j0);
+  do{const j1=way[j0]!;p[j0]=p[j1]!;j0=j1;}while(j0);
  }
- const pairs:[number,number][]=[];for(let j=1;j<=n;j++)if(p[j]<=rows&&j<=cols&&(weights[p[j]-1]?.[j-1]??0)>0)pairs.push([p[j]-1,j-1]);return pairs;
+ const pairs:[number,number][]=[];for(let j=1;j<=n;j++)if(p[j]!<=rows&&j<=cols&&(weights[p[j]!-1]?.[j-1]??0)>0)pairs.push([p[j]!-1,j-1]);return pairs;
 }
 export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0){
  if((meeting.refinementApplicationId??meeting.speakerPassId)===(pass.applicationId??pass.passId))return [];

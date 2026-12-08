@@ -1,0 +1,11 @@
+{"type":"hello","session":"sess-1","protocol":2,"features":["dictionary","revisions","ack","text-only","community-after-stop"]}
+{"type":"ready","session":"sess-1"}
+{"type":"capture_clock","session":"sess-1","samples":48000,"rate":16000,"wallTimeMs":1765160000000}
+{"type":"status","pending":0,"lag":0,"state":"녹음 중 · 텍스트 전사","pendingAudioSeconds":0.4,"diagnostics":{"device":"MacBook Pro 마이크","sampleRate":16000,"rmsDbfs":-32.5,"peakDbfs":-18.0,"samples":48000,"deviceSwitches":1,"lastDeviceSwitch":"180 AirPods Pro"}}
+{"type":"segment","session":"sess-1","segment":{"id":"u_000000000000","start":0,"end":2400,"text":"오늘 회의 시작하겠습니다.","rawText":"오늘 회의 시작하겠습니다.","speaker":"pending","speakerState":"unknown","revision":1,"textState":"stable","candidates":[{"speaker":"live_1","activity":0.92,"activeSeconds":2.1}],"suggestions":[{"id":"s1","termId":"t1","start":0,"end":2,"before":"오늘","after":"오늘","state":"suggested"}]}}
+{"type":"config_applied","session":"sess-1","revision":"rev-2","afterSample":32000}
+{"type":"postprocess_stage","session":"sess-1","stage":"asr","inputKey":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"succeeded","cached":false}
+{"type":"postprocess_stage","session":"sess-1","stage":"rescan","inputKey":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"succeeded","artifact":"postprocess/artifacts/rescan/abcd/result.json"}
+{"type":"speaker_refinement","session":"sess-1","passId":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","applicationId":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","voiceFeaturesArtifact":"postprocess/artifacts/diarization/abcd/voice-features.json","preset":"community-1-mps","detectedSpeakers":2,"processingSeconds":4.25,"turns":[{"start":0,"end":1200,"speaker":"community_0"},{"start":1200,"end":2400,"speaker":"community_1"}],"alignments":{"u_000000000000":{"text":"오늘 회의","words":[{"from":0,"to":2,"start":0,"end":600},{"from":3,"to":5,"start":600,"end":1200}]}}}
+{"type":"error","message":"일시적인 워커 경고","fatal":false}
+{"type":"stopped","session":"sess-1"}

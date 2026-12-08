@@ -1,3 +1,4 @@
+import {setTimeout,clearTimeout} from 'node:timers';
 import {EditorView,ViewPlugin} from '@codemirror/view';
 import {ViewUpdate} from '@codemirror/view';
 import {ChangeSet} from '@codemirror/state';
@@ -11,11 +12,11 @@ export class MeetingEditors {
  private previews=new Map<string,{key:string;reveal:TextReveal;final:boolean;frame:PreviewFrame;timer?:ReturnType<typeof setTimeout>;last:number;resolve?: (ok:boolean)=>void}>();
  readonly extension;
  constructor(private fileOf:(view:EditorView)=>string|undefined,private paused:(value:boolean)=>void,private edited?:(path:string,update:ViewUpdate)=>void){
-  const views=this.views,host=this;
+  const views=this.views,host=()=>this;
   this.extension=[previewExtension,ViewPlugin.fromClass(class {
    path:string|undefined;
-   constructor(readonly view:EditorView){views.add(view);this.path=host.fileOf(view);queueMicrotask(()=>{if(views.has(view))host.paint(view);});}
-   update(update:ViewUpdate){const path=host.fileOf(this.view);if(path&&update.docChanged)host.edited?.(path,update);if(path!==this.path){this.path=path;queueMicrotask(()=>{if(views.has(this.view))host.paint(this.view);});}}
+   constructor(readonly view:EditorView){views.add(view);this.path=host().fileOf(view);queueMicrotask(()=>{if(views.has(view))host().paint(view);});}
+   update(update:ViewUpdate){const path=host().fileOf(this.view);if(path&&update.docChanged)host().edited?.(path,update);if(path!==this.path){this.path=path;queueMicrotask(()=>{if(views.has(this.view))host().paint(this.view);});}}
    destroy(){views.delete(this.view);}
   })];
  }

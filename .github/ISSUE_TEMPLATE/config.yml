@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 설치 및 문제 해결 가이드 (Install Guide)
+    url: https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md
+    about: 설치 오류, Gatekeeper 경고, Hugging Face 토큰 발급 방법을 먼저 확인해 보세요.
+  - name: 개인정보 및 보안 정책 (Security Policy)
+    url: https://github.com/organic4597/obsidian-local-meeting/blob/main/SECURITY.md
+    about: 보안 취약점은 공개 이슈 대신 비공개 보안 제보 절차를 이용해 주세요.

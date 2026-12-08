@@ -1,14 +1,18 @@
-import {spawn,ChildProcessWithoutNullStreams} from 'node:child_process';
+import {ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {parseEvent,WorkerEvent} from './model';
+import {processSupervisor,terminateProcess} from './ipc/process-supervisor';
 export class WorkerBridge {
   private child?:ChildProcessWithoutNullStreams;
-  constructor(private event:(event:WorkerEvent)=>void,private exit:()=>void) {}
-  start(python:string,script:string,model:string,directory:string,resume:boolean,device:string,inputWav?:string,legacyResume=false,refineOnly=false,community?:{python:string;model:string;aligner:string;count?:number;mode?:string},systemAudio?:{helper:string;pid?:number},retryStage?:string) {
+  private aborted=false;
+  constructor(private event:(event:WorkerEvent)=>void,private exit:(code?:number|null)=>void) {}
+  start(python:string,script:string,model:string,directory:string,resume:boolean,device:string,inputWav?:string,legacyResume=false,refineOnly=false,community?:{python:string;model:string;aligner:string;count?:number;mode?:string},systemAudio?:{helper:string;pid?:number},retryStage?:string,captureOnly=false) {
     if(this.child) throw new Error('이미 실행 중입니다.');
+    this.aborted=false;
     const args=['-u',script,'--model',model,'--session',directory];
     if(resume) args.push('--resume');
     if(legacyResume)args.push('--legacy-resume');
+    if(captureOnly)args.push('--capture-only');
     if(refineOnly)args.push('--refine-only');if(retryStage)args.push('--retry-stage',retryStage);
     if(community){args.push('--community-python',community.python,'--community-model',community.model);if(community.aligner)args.push('--aligner-model',community.aligner);if(community.count!==undefined)args.push('--speaker-count',String(community.count),'--speaker-count-mode',community.mode??'maximum');}
     if(inputWav) args.push('--input-wav',inputWav);
@@ -17,7 +21,7 @@ export class WorkerBridge {
       if(!/^\d+$/.test(device)) throw new Error('입력 장치 번호는 숫자여야 합니다.');
       args.push('--device',device.trim());
     }
-    const child=spawn(python,args,{shell:false,env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'},stdio:'pipe'});
+    const child=processSupervisor.spawn(python,args,{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'});
     this.child=child;
     let diagnostic='',lastError='';
     child.stderr.on('data',(data:Buffer)=>{diagnostic=(diagnostic+data.toString()).slice(-4000);});
@@ -26,13 +30,14 @@ export class WorkerBridge {
     child.on('error',error=>this.event({type:'error',message:error.message,fatal:true}));
     child.on('close',code=>{
       reader.close();this.child=undefined;
-      if(code!==0) this.event({type:'error',message:`워커 종료(${code}). ${lastError||diagnostic.slice(-1000)}`});
-      this.exit();
+      if(code!==0&&!this.aborted) this.event({type:'error',message:`워커 종료(${code}). ${lastError||diagnostic.slice(-1000)}`});
+      this.exit(code);
     });
     child.stdin.on('error',error=>{if((error as NodeJS.ErrnoException).code!=='EPIPE')this.event({type:'error',message:error.message});});
   }
-  stop(){this.child?.stdin.write(JSON.stringify({type:'stop'})+'\n');}
-  retry(){this.child?.stdin.write(JSON.stringify({type:'retry'})+'\n');}
+  stop(){const input=this.child?.stdin;if(input?.writable&&!input.destroyed&&!input.writableEnded)input.write(JSON.stringify({type:'stop'})+'\n');}
+  retry(){const input=this.child?.stdin;if(input?.writable&&!input.destroyed&&!input.writableEnded)input.write(JSON.stringify({type:'retry'})+'\n');}
   command(command:Record<string,unknown>){const input=this.child?.stdin;if(input?.writable&&!input.destroyed&&!input.writableEnded)input.write(JSON.stringify(command)+'\n');}
-  dispose(){this.stop(); this.child?.stdin.end();}
+  abort(graceMs=3000){this.aborted=true;this.stop();if(this.child)terminateProcess(this.child,graceMs);}
+  dispose(graceMs=5000){this.stop();if(this.child)terminateProcess(this.child,graceMs);}
 }
