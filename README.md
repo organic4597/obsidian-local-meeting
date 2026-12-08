@@ -1,149 +1,143 @@
 # Obsidian Local Meeting
 
-Apple Silicon Mac용 한국어 회의록 플러그인. 녹음·STT·화자 구분은 로컬에서 수행하고, 선택적으로 OpenAI에 회의 텍스트 정리를 요청합니다.
+**Apple Silicon Mac에서 100% 로컬로 한국어 회의를 녹음·전사·화자 구분하는 Obsidian 플러그인**
 
-## 설치·공개 배포
+[![CI](https://github.com/organic4597/obsidian-local-meeting/actions/workflows/ci.yml/badge.svg)](https://github.com/organic4597/obsidian-local-meeting/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/organic4597/obsidian-local-meeting)](https://github.com/organic4597/obsidian-local-meeting/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Platform: macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-black)](docs/INSTALL.ko.md)
 
-[처음 설치하는 사용자 안내](docs/INSTALL.ko.md) · [개인정보·계정·네트워크·Vault 외부 접근](docs/PRIVACY.ko.md)
+한국어 · [English](README.en.md) · [설치 가이드](docs/INSTALL.ko.md) · [개인정보·권한 안내](docs/PRIVACY.ko.md) · [개발자 문서](docs/DEVELOPMENT.md)
 
-현재는 GitHub Releases의 전체 설치 ZIP을 사용하며 **커뮤니티 디렉터리에는 아직 등록되지 않았습니다**. 실행은 Apple Silicon macOS 15+에서 지원합니다. 빌드된 파일을 사용하는 사용자에게 Node.js나 Swift 컴파일러는 필요하지 않지만 Python·모델 준비는 필요합니다. 새 사용자를 위한 엔진 설치 단순화와 스토어용 분리 배포는 개발 중입니다.
+---
 
-프로젝트 코드는 [MIT](LICENSE)로 배포합니다. 포함한 AI 지침·UI 라이브러리의 원본 고지는 [skills](skills/README.ko.md)와 [third-party](third-party/README.md)를 따릅니다. 모델 가중치의 라이선스·다운로드 조건은 별개입니다.
+## 왜 Local Meeting인가요?
 
-## 현재 작동 흐름
+- **녹음·음성인식·화자 구분 100% 로컬 처리**: 마이크와 시스템(Zoom·Meet·Teams 등) 오디오를 내 Mac 안에서만 녹음하고, 한국어 미세조정 Qwen3-ASR(MLX)과 Community-1(MPS)로 전사·화자 구분을 수행합니다. 오디오 파일은 외부로 전송되지 않습니다.
+- **끊김 없는 연속 녹음 & 자동 복구**: 회의 중에는 실시간 고스트 전사로 즉시 확인하고, 종료 후 백그라운드에서 화자 구분·단어 정렬을 마무리합니다. 이어폰/마이크를 바꿔 끼워도 자동 재연결하며, 비정상 종료 시에도 원본 `recording.wav`를 보존해 복구할 수 있습니다.
+- **내 필기를 지키는 회의록 & 클릭 구간 재생**: 전사가 진행되는 노트에 바로 메모를 적어도 커서·한글 조합·직접 수정한 문장을 보호합니다. 요약이나 전사 문장의 시간 구간을 클릭하면 해당 녹음 위치부터 바로 재생됩니다.
+- **선택적 AI 요약 & Mac 캘린더 연동**: 원할 때만 ChatGPT 계정을 연결해 결정 사항·할 일·일정·용어 후보를 정리하고, macOS 기본 캘린더(iCloud)에 일정을 바로 등록할 수 있습니다.
 
-회의 중에는 로컬 Qwen STT를 고스트 텍스트로 보여주며 같은 노트에서 필기할 수 있습니다. 종료 후 Community-1/MPS와 단어 정렬로 화자를 구분해 본문을 확정하고, 선택적으로 OpenAI에 회의 텍스트를 보내 요약·할 일·일정과 용어 후보를 만듭니다. 기존 이름과 직접 수정한 내용을 보호합니다.
-
-요약의 시간 범위는 해당 회의의 로컬 녹음 구간 재생으로 연결됩니다. 0.11.0에서 실제 Obsidian의 편집·읽기 화면으로 클릭 재생을 확인했습니다. 자세한 변경사항은 [릴리스 노트](docs/releases/)와 [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases)를 확인하세요.
-
-OpenAI 연결은 브라우저에서 ChatGPT 계정으로 인증하며 비밀 정보는 Obsidian SecretStorage에 저장합니다. 요약 시 회의 텍스트는 OpenAI에 전송되고 오디오는 전송하지 않습니다. 새 회의의 화자 수는 최대 또는 고정으로 설정할 수 있지만 실제 사람별 정확한 분리를 보장하지 않습니다.
-
-## 공통 구현 기능
-
-- 회의 시작부터 끝까지 **`recording.wav` 하나에 연속 녹음**, 전사용 PCM + SQLite 디스크 큐는 별도로 처리
-- 마이크와 전체 시스템 오디오 또는 현재 소리를 내는 선택 프로세스를 함께 녹음. macOS 기본 마이크의 48kHz 입력 필요
-- AI 정리 결과의 결정·할 일·일정·질문과 용어 후보를 검토·수정. 용어는 사용자가 승인한 뒤에만 사전에 추가
-- 한국어 미세조정 Qwen3-ASR-1.7B MLX 8비트 / 혼합 4비트 지원
-- 새 회의에서 실시간 잠정 화자 구분을 선택하고 종료 후 **Community-1/MPS**로 화자를 구분. 이전 회의의 완료된 전사는 보존하고 Community-1으로 재분석 가능
-- 종료 후 발언과 화자 근거를 결합하고, 미수정 문장은 로컬 단어 시간으로 분할. 겹친 발언은 ‘동시 발언’, 불확실한 귀속은 ‘화자 미확정’으로 표시
-- 실시간에는 **흐린 고스트 대사**, 종료 후에는 **`화자: 대사`**로 기록. 식별자·HTML 주석·자동 굵게 문법을 본문에 넣지 않음
-- 현재 회의의 시간 표시 버튼/단축키. 표시를 켜면 `(00:00:05) 화자 2: 대사` 형태
-- STT 중 같은 노트에 동시에 타이핑 가능. 커서·선택 영역·스크롤을 보존하고 한글 조합 중에는 반영 대기. 자동 전사는 필기의 실행 취소 이력에서 제외
-- 같은 화자가 계속 말하면 한 문단으로 합치며, 기본 2.5초 이상 빈 구간이나 다른 화자·중간 필기가 있으면 분리. 설정에서 2/2.5/3초 선택 가능
-- 사용자가 직접 적은 필기와 수정한 문장은 보호. 원본 매핑과 시간은 Vault 외부의 세션 JSON에 보관
-- 원하는 위치로 드래그할 수 있는 반투명 회의록 버튼: 녹음 중에는 빨간 상태 표시, 클릭하면 작은 제어 메뉴
-- 드래그 위치는 Vault 설정에 저장되며, 창 크기가 바뀌면 화면 안으로 보정. 메뉴의 ‘버튼 위치 초기화’로 기본 위치 복원
-- 사이드바는 상세 보기. 최소화해도 녹음과 전사는 계속됨
-- macOS EventKit을 통해 **iCloud 캘린더의 월간 보기·날짜별 일정 목록·일정 생성/갱신**. Apple ID나 앱 전용 암호를 플러그인에 저장하지 않음
-- 현재 노트에 선택적으로 기한을 붙인 할 일 체크박스 추가
-- 녹음 대상 노트와 단일 시작/종료 버튼, 참여자 이름 편집, 접어서 볼 수 있는 발언별 화자 수정
-
-| 기본 단축키 | 동작 |
-| --- | --- |
-| `⌘⇧M` | 녹음 시작 / 중지 |
-| `⌘⌥M` | 상세 보기 / 최소화 |
-| `⌘⌥T` | 현재 회의 시간 표시 켜기 / 끄기 |
-| `⌘⌥C` | 연결된 캘린더 팝업 열기 |
-
-Obsidian 설정 → 단축키에서 변경할 수 있습니다.
-
-자동 화자 ID는 실제 이름이 아닙니다. 상세 보기에서 이름을 지정하고 오귀속을 고칠 수 있습니다. 모델을 연결하기 전에 만든 기록은 자동으로 다시 전사하지 않습니다.
-
-## 설치와 개발
-
-Apple Silicon macOS 15+, Python 3.11, Node.js 22+, Swift 컴파일러가 필요합니다.
-
-```sh
-npm ci
-python3 -m venv .venv
-.venv/bin/pip install -r worker/requirements.txt
-npm run check
+```mermaid
+flowchart LR
+  A["마이크 + 시스템 오디오"] --> B["로컬 연속 녹음<br/>(recording.wav)"]
+  B --> C["실시간 한국어 STT<br/>(Qwen3-ASR · MLX)"]
+  C --> D["Obsidian 노트<br/>필기 보호 · 고스트 전사"]
+  B --> E["종료 후 화자 구분 · 단어 정렬<br/>(Community-1 · MPS)"]
+  E --> D
+  D -. "선택 (텍스트만 전송)" .-> F["OpenAI 요약 · 할 일 · 일정"]
+  F -. "사용자 확인 후 저장" .-> G["Mac 캘린더 (EventKit)"]
 ```
 
-새 Python 품질 검사는 NumPy가 설치된 위 가상환경에서 실행한다: `.venv/bin/python -m unittest discover -s tests -p 'test_*.py'`. `npm run check`도 `.venv/bin/python`을 사용한다.
+---
 
-정확도 평가는 검토 화면에서 내보낸 정답 양식의 `referenceText`·`referenceSpeakers`를 원음으로 확인해 채운 뒤 실행한다.
+## 3단계 빠른 시작 (비개발자용)
 
-```sh
-.venv/bin/python scripts/evaluate_quality.py --reference reference.json --hypothesis transcript.json --output score.json
-```
+터미널 개발 도구(Node.js, Xcode, Python 직접 설치 등)가 필요 없습니다. 처음 한 번만 아래 3단계를 진행하면 됩니다.
 
-`CER`은 표시 텍스트, `recognitionCER`은 인식 원문, `diarization`은 전사 구간의 화자 귀속 점수다. 원시 화자 모델만의 DER와 구별한다. 같은 평가 시간 범위를 사용하며 빈 정답 양식은 오류로 종료한다.
+### 1단계. Obsidian 플러그인 설치
+- **Obsidian 커뮤니티 스토어**(등록 완료 시): **설정 → 커뮤니티 플러그인 → 탐색**에서 `Local Meeting` 검색 후 설치·활성화
+- **스토어 등록 전 간편 설치 (BRAT 권장)**:
+  1. Obsidian 커뮤니티 플러그인에서 **BRAT**을 설치·활성화합니다.
+  2. **BRAT 설정 → Add Beta plugin**에 `organic4597/obsidian-local-meeting`을 입력하고 추가합니다.
+  3. 커뮤니티 플러그인 목록에서 **Local Meeting**을 켭니다.
 
-Mac에서 빌드하면 EventKit 및 시스템 오디오 보조 실행 파일도 컴파일합니다. 시스템 오디오에는 macOS의 시스템 오디오·마이크 접근 허용이 필요합니다. `dist/` 내용 전체를 `<Vault>/.obsidian/plugins/local-meeting/`에 복사하고 커뮤니티 플러그인에서 Local Meeting을 활성화합니다.
+> 수동 설치가 필요하면 [설치 가이드](docs/INSTALL.ko.md)를 참고하세요.
 
-개발 환경을 준비할 때 ASR Python에는 `worker/requirements.txt`, 별도 Community Python에는 `worker/requirements-community.txt`를 설치합니다. Community-1 모델 이용 조건에 동의하고 모델을 미리 내려받아야 합니다. 0.14.0-beta.4부터 설치된 실행환경·모델 경로는 자동 연결하며 일반 설정에 Python·모델 경로를 표시하지 않습니다. 유효한 기존 설정, 설치 정보, 이 Mac의 공용 연결 정보, 설치 폴더의 정해진 구조와 로컬 Community 모델 캐시를 사용합니다. 파일이 없는 새 Mac에 모델과 Python 패키지를 내려받아 설치하는 기능까지 포함한 것은 아닙니다. 처음에는 실행환경과 모델 준비가 필요하며 회의 중에는 자동 다운로드하지 않습니다. [자동 연결과 고급 문제 해결](docs/LOCAL-RUNTIME.ko.md)을 참고하세요.
+### 2단계. 로컬 음성 엔진 설치 (최초 1회)
+Obsidian 플러그인 정책에 따라 음성 엔진과 AI 모델은 별도 동반 설치기로 설치합니다.
 
-### ASR 모델 준비
+1. [최신 릴리즈(GitHub Releases)](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 `local-meeting-support-*-macos-arm64.zip`을 내려받아 압축을 풉니다.
+2. 압축을 푼 폴더 안의 **`Install Local Meeting Support.command`**를 **우클릭(Control+클릭) → 열기**로 실행합니다.
+   - macOS 경고가 뜨면 **열기**를 누르세요 (최초 1회 — [자세한 Gatekeeper 안내](docs/INSTALL.ko.md#gatekeeper-경고가-뜰-때)).
+3. 설치기가 안내하는 5단계를 따라 진행합니다.
+   - 3단계(화자 구분 모델)에서 최초 1회 [Community-1 약관 동의](https://huggingface.co/pyannote/speaker-diarization-community-1)와 [Hugging Face 읽기 토큰](https://huggingface.co/settings/tokens) 입력이 필요합니다. 설치기가 브라우저 열기와 입력 방법을 화면에서 안내합니다.
+   - 중단되더라도 같은 파일을 다시 실행하면 이어서 설치합니다. 시스템 Python·PATH·기존 회의록은 건드리지 않습니다.
 
-`TeamUNIVA/qwen3_asr_1.7b_ko` 원본 체크포인트를 미리 내려받은 뒤 변환합니다. 변환은 로컬 파일만 읽습니다.
+### 3단계. Obsidian에서 자동 연결
+1. Obsidian을 열고 **설정(`⌘,`) → 커뮤니티 플러그인 → Local Meeting**으로 이동합니다.
+2. **자동으로 다시 연결** 버튼을 클릭하면 설치된 로컬 엔진과 모델이 자동 연결됩니다.
+3. 첫 녹음 시 macOS가 요청하는 **마이크** 및 **시스템 오디오 녹음** 권한을 허용하면 바로 회의를 시작할 수 있습니다.
 
-```sh
-.venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-q8 --bits 8
-.venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-mixed4 --bits 4
-```
+---
 
-혼합 4비트는 인코더 8비트·디코더 4비트입니다. [현재 M4 실측](docs/BENCHMARKS.ko.md)을 참조하세요.
+## 요구 사양
 
-## 사용
+| 항목 | 최소 / 권장 사양 | 비고 |
+| --- | --- | --- |
+| **Mac** | Apple Silicon (M1 / M2 / M3 / M4) | Intel Mac·Windows·Linux·모바일 미지원 |
+| **운영체제** | macOS 15 (Sequoia) 이상 | 시스템 오디오 캡처 및 EventKit API 사용 |
+| **Obsidian** | 1.13.0 이상 (데스크톱) | 커뮤니티 플러그인 활성화 필요 |
+| **메모리 (RAM)** | **16GB** 최소 / **24GB+** 권장 | 24GB+에서는 이전 회의 화자 구분 중에도 다음 회의를 병렬 녹음·전사합니다. 16GB에서는 새 회의를 우선 시작하고 백그라운드 후처리를 잠시 양보합니다. |
+| **디스크 공간** | 약 6GB 여유 공간 | 전용 Python, MLX 8비트 ASR·화자·정렬 모델 포함 |
 
-Markdown 노트를 연 뒤 `⌘⇧M`으로 시작합니다. 녹음 대상 노트는 시작 시 고정됩니다. 녹음 중 다른 노트로 이동해도 대상이 바뀌지 않습니다. 시작 후에도 본문에 자유롭게 필기할 수 있습니다. 메모를 입력하는 동안 전사 워커는 독립적으로 처리합니다.
+---
 
-한글을 조합하는 동안에도 녹음과 STT는 계속되고, 글자가 확정되면 대기하던 결과를 노트에 반영합니다. 설정의 문단 나누기 기준은 새 회의부터 적용하며 모델이 감지한 발언 간격을 사용합니다. 사용자가 수정한 발언이나 사이에 삽입한 필기를 가로질러 문단을 합치지 않습니다.
+## 주요 기능 한눈에 보기
 
-`⌘⌥M`으로 상세 보기를 열어 화자 이름과 개별 발언 귀속을 수정합니다. 수동 지정은 자동 결과보다 우선합니다. 중지하면 새 녹음을 끝낸 뒤 남은 구간을 처리합니다. 중간 종료 시 ‘마지막 세션 복구’ 명령으로 원본 오디오를 다시 처리할 수 있습니다. 이전 형식의 완료된 회의는 Community-1으로 재분석합니다. 이전 형식에 미완료 큐가 있으면 자동 변환을 중단하고 원본을 보존합니다.
+- **마이크 + 시스템 오디오 동시 녹음**: 전체 시스템 오디오 또는 현재 소리를 내는 특정 앱(Zoom, Chrome, Slack 등)만 골라 마이크와 함께 녹음합니다. 회의 중 오디오 장치를 바꿔도 자동 재연결합니다.
+- **회의 전체 원본 보존 (`recording.wav`)**: 시작부터 끝까지 16kHz 모노 PCM WAV 한 파일에 연속 기록합니다. 녹음 파일은 Vault 외부 폴더에 저장되어 동기화 용량을 차지하지 않습니다.
+- **실시간 필기 보호**: STT가 실행 중인 노트에 동시에 필기할 수 있습니다. 커서·선택 영역·스크롤·한글 조합을 방해하지 않으며, 사용자가 직접 고친 문장은 이후 자동 후처리에서도 덮어쓰지 않습니다.
+- **화자 이름 편집 & 음성 프로필**: 회의 종료 후 Community-1이 화자를 나누면 상세 보기에서 실제 이름으로 바꿀 수 있습니다. 동의받은 참여자의 음성 프로필을 로컬에 등록해 다음 회의에서 참고할 수도 있습니다.
+- **시간 구간 클릭 재생**: 회의 요약이나 전사 문장의 시간 범위를 클릭하면 해당 회의의 로컬 녹음 파일에서 그 시점부터 바로 재생합니다.
+- **선택적 AI 정리 & 용어 사전**: ChatGPT 계정을 연결하면 결정 사항·할 일·일정·질문·전문 용어 후보를 정리합니다. 용어는 사용자가 승인한 항목만 사전에 반영합니다.
+- **Mac 캘린더 & 할 일**: macOS EventKit으로 iCloud 캘린더의 월간 보기·일정 확인·새 일정 등록을 지원합니다.
 
-회의 전체 PCM WAV를 녹음 시작 때 생성하고, 수신되는 오디오를 같은 파일에 계속 추가합니다. 헤더도 갱신하므로 녹음 중 파일을 읽을 수 있습니다. 전사용 내부 큐는 기본 2초 단위 PCM 조각으로 저장합니다. 화자 모델의 앞뒤 문맥과 말끝 확인, STT 시간이 추가되므로 전체 표시 지연이 2초라는 뜻은 아닙니다. 새 회의는 1초 오디오 입력으로 문맥을 유지하는 스트리밍 임시 전사를 표시하며 약 0.9초의 쉼 또는 최대 20초에서 확정합니다. 화자 분석은 전사 표시를 기다리게 하지 않습니다. 이전 세션의 복구는 기존 경로를 유지합니다. 시스템 오디오는 별도 로컬 도우미로 캡처합니다.
+---
 
-## 회의 전체 녹음 파일
+## 권한과 개인정보
 
-회의별 저장 폴더의 **`recording.wav` 하나**가 시작부터 종료까지의 녹음입니다. 형식은 16kHz·모노·16비트 PCM이며, STT 처리 지연과 관계없이 별도 디스크 작성 스레드에서 저장합니다. 회의 전체를 RAM에 모아 두지 않습니다.
+Local Meeting은 자체 텔레메트리나 사용자 추적을 수행하지 않습니다. 상세 내용은 [개인정보·외부 파일 접근 안내](docs/PRIVACY.ko.md)에서 확인할 수 있습니다.
 
-상세 보기의 **녹음 파일 보기** 또는 같은 이름의 명령으로 Finder에서 전체 WAV를 바로 찾을 수 있습니다. 저장 구조는 `<오디오 저장 폴더>/<회의 ID>/recording.wav`입니다. `queue/`의 PCM 조각과 SQLite는 전사·복구용 내부 데이터이며 재생용 WAV는 아닙니다. 전체 녹음과 내부 큐는 Vault 외부에 보관합니다.
+| 항목 | 처리 위치 | 설명 |
+| --- | --- | --- |
+| 녹음·음성인식·화자 구분 | **내 Mac (100% 로컬)** | 오디오와 음성 특징은 외부 서버로 전송하지 않습니다. |
+| 원본 WAV·로컬 모델 | **Vault 외부 로컬 폴더** | Vault 동기화 부하 방지 및 비정상 종료 복구용입니다. |
+| AI 요약 (선택 기능) | **OpenAI API** | ChatGPT 계정을 직접 연결하고 실행할 때만 **회의 텍스트와 필기**를 전송합니다(오디오 미전송). 자격정보는 Obsidian SecretStorage에 보관합니다. |
+| Mac 캘린더 (선택 기능) | **macOS EventKit** | Mac에 이미 로그인된 캘린더만 읽고 씁니다. Apple ID 비밀번호를 저장하지 않습니다. |
 
-이전 버전의 WAV 조각은 녹음 파일을 처음 열거나 세션을 복구할 때 전체 WAV로 모을 수 있습니다. 기존 원본 조각은 보존합니다. 중단 시 전체 WAV 헤더와 미처리 꼬리를 복구하며, 녹음 원본을 자동 삭제하지 않습니다.
+---
 
-## iCloud 일정과 할 일
+## 자주 묻는 질문 (FAQ)
 
-아이콘 메뉴 또는 상세 보기 → **캘린더 열기** 또는 `⌘⌥C`를 사용합니다. 처음에는 macOS 캘린더 권한이 필요합니다. 이 Mac에 iCloud 캘린더가 등록돼 있어야 합니다.
+<details>
+<summary><strong>Q. <code>Install Local Meeting Support.command</code>를 열 때 "확인되지 않은 개발자" 경고가 뜹니다.</strong></summary>
 
-팝업을 열면 현재 월의 실제 일정을 자동으로 불러옵니다. 캘린더 하나 또는 ‘모든 캘린더’를 선택하고, 날짜를 누르면 그날의 일정과 시간·캘린더·장소를 볼 수 있습니다. 캘린더 색으로 출처를 표시하고, 일정 카드를 누르면 상세 내용이 열립니다. 종일·여러 날짜 일정과 월 경계를 지원합니다. 날짜에서 방향키, Home/End, PageUp/PageDown을 사용할 수 있습니다.
+현재 동반 설치기는 유료 Apple Developer 공증 대신 무료 배포용 서명으로 제공됩니다. 파일을 **더블클릭하지 말고 우클릭(Control+클릭) → 열기**로 실행하면 최초 1회만 확인 후 정상 실행됩니다. 자세한 화면 순서는 [설치 가이드](docs/INSTALL.ko.md#gatekeeper-경고가-뜰-때)를 참고하세요.
+</details>
 
-‘새 일정’을 누르면 선택한 날짜의 입력 폼이 열립니다. 제목·시작·종료·장소·메모를 확인하고 ‘캘린더에 저장’을 누르면 macOS가 저장과 iCloud 동기화를 담당합니다. 플러그인이 만든 일정은 상세 팝업에서 수정할 수 있고, 다른 일정은 읽기 전용으로 표시합니다. 같은 편집 창은 같은 고유 ID를 사용하며 저장 중 중복 제출을 막습니다. 외부 캘린더 API나 비밀번호는 필요하지 않습니다.
+<details>
+<summary><strong>Q. Hugging Face 토큰을 붙여넣는데 화면에 아무 글자도 안 보입니다.</strong></summary>
 
-상세 보기나 오버레이의 ‘할 일 추가’는 폼을 열었을 때 선택된 노트에 체크박스를 추가합니다. 기한은 선택 사항입니다. 일정 내용을 자동 추측해 캘린더에 등록하지 않습니다.
+정상 동작입니다. 비밀번호 입력과 동일하게 보안상 화면에 표시되지 않을 뿐 입력은 정상적으로 들어갑니다. 토큰(`hf_...`)을 붙여넣고 바로 **Enter**를 누르세요.
+</details>
 
-## 브랜치와 릴리스
+<details>
+<summary><strong>Q. 단축키는 어떻게 설정하나요?</strong></summary>
 
-`main`은 배포 기준, `develop`은 개발 통합, `release/<버전>`은 릴리스 준비에 사용합니다. 자세한 흐름은 [브랜치 운영](docs/BRANCHING.ko.md), 버전별 변경은 [릴리스 노트](docs/releases/)를 참고하세요.
+Obsidian 커뮤니티 플러그인 정책에 따라 기본 단축키를 강제로 점유하지 않습니다. **Obsidian 설정 → 단축키**에서 `Local Meeting`을 검색해 녹음 시작/중지, 상세 보기, 시간 표시, 캘린더 열기 등에 원하는 키를 자유롭게 지정하세요.
+</details>
 
-## 검증과 남은 범위
+<details>
+<summary><strong>Q. AI 요약(ChatGPT 계정) 없이도 사용할 수 있나요?</strong></summary>
 
-- [최종 계획서](docs/PLAN.ko.md)
-- [설치·모델·앱 통합 검증](docs/STATUS.ko.md)
-- [UI·UX 개선 검증](docs/UX.ko.md)
-- [M4 ASR 실측](docs/BENCHMARKS.ko.md)
+네. 녹음, 실시간 한국어 전사, 종료 후 화자 구분, 문장 클릭 재생, Mac 캘린더 기능은 OpenAI 계정 없이 100% 로컬로 동작합니다.
+</details>
 
-OpenAI 요약·결정 사항과 일정 후보는 선택적으로 제공하며 사람이 확인해야 합니다. Reminders 동기화와 ICS 내보내기는 지원하지 않습니다. 시스템 오디오의 장시간 녹음과 여러 프로세스를 사용하는 앱의 호환성은 추가 검증이 필요합니다. Mac 캘린더에 작성한 일정은 macOS에서 설정한 계정 정책에 따라 동기화됩니다. 미수정 발언에 단어 시간 정렬을 사용하지만 완벽한 겹친 음성 복원은 지원하지 않습니다. 두 합성 화자를 구분한 초기 테스트가 실제 한국어 회의의 정확도 보증은 아닙니다.
+<details>
+<summary><strong>Q. 문제가 생기거나 제보하고 싶을 때는 어디로 가나요?</strong></summary>
 
-원본 녹음은 자동 삭제하지 않습니다. 강제 종료 시 디스크에 쓰기 전의 짧은 RAM 버퍼는 잃을 수 있습니다. 모델과 런타임의 이용 조건은 각각 확인해야 합니다.
+[GitHub Issues](https://github.com/organic4597/obsidian-local-meeting/issues)에 버그 제보 또는 기능 제안을 남겨 주세요. 개인 회의 내용·녹음 파일·토큰은 절대 첨부하지 마세요.
+</details>
 
-화자 음성 프로필의 수집·확인·삭제와 자동 배정 조건은 [음성 프로필 안내](docs/VOICE-PROFILES.ko.md)를 참고하세요.
+---
 
-실시간 잠정 화자 구분과 문장 클릭 재생, 인물별 발언 요약은 [사용 안내](docs/LIVE-SPEAKERS.ko.md)를 참고하세요.
+## 문서 및 참고 링크
 
-스트리밍 전사와 필기 시간 연결은 [설계·사용 안내](docs/STREAMING-NOTES.ko.md)를 참고하세요.
+- **사용자 문서**: [설치 및 문제 해결 가이드](docs/INSTALL.ko.md) · [개인정보·권한 안내](docs/PRIVACY.ko.md) · [로컬 엔진 연결 안내](docs/LOCAL-RUNTIME.ko.md) · [음성 프로필 안내](docs/VOICE-PROFILES.ko.md) · [AI 정리 스킬 안내](docs/AI-SKILLS.ko.md)
+- **릴리즈 이력**: [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases) · [릴리즈 노트 모음](docs/releases/)
+- **개발 및 기여**: [개발자 빌드·테스트 가이드](docs/DEVELOPMENT.md) · [기여 가이드](CONTRIBUTING.md) · [보안 정책](SECURITY.md) · [브랜치 운영](docs/BRANCHING.ko.md)
 
-현재 구현의 구조도·상태 전이·재현한 문제와 정리 우선순위는 [2026-11-03 설계 점검](docs/audits/ARCHITECTURE-AUDIT-2026-11-03.ko.md)에 정리했습니다. 점검 기준은 0.13.0-beta.4이며 수정 완료 보고서는 아닙니다.
+## 라이선스
 
-P1 오류 수정, 반복 오인식 사전 후보와 종료 후 의심 구간 재전사는 [beta.5 사용 안내](docs/P1-STABILIZATION.ko.md)를 참고하세요.
-
-새 회의의 년-월-일 폴더·월-일 파일명 생성, 기존 녹음의 저장 위치 연결, 단계별 이어서 처리는 [저장·복구 사용 안내](docs/STORAGE-RETRY.ko.md)를 참고하세요. [원래 구현 계획](docs/STORAGE-RETRY-PLAN.ko.md)도 보존했습니다.
-
-현재 정식 릴리즈는 [0.13.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/v0.13.0)입니다. 배포 전 [안정성 검증과 한계](docs/audits/RELEASE-VALIDATION-0.13.0.ko.md)를 확인했습니다. 설치에는 worker와 macOS 도우미를 포함한 전체 ZIP을 사용하세요.
-
-AI 정리 스킬·회의 폴더 개발판(0.14.0-beta.7)은 네 개의 고정 지침을 개별 설정할 수 있습니다. [사용 방법과 적용 범위](docs/AI-SKILLS.ko.md), [원본과 MIT 고지](skills/README.ko.md)를 참고하세요.
-
-사전 목록 복창 방지와 고정 전사 패널 변경은 [0.14.0-beta.6 안내](docs/ASR-ECHO-FIX.ko.md)를 참고하세요.
-
-UI 구성 개편과 새 날짜 저장 규칙은 [0.15 UI/UX 사용 안내](docs/UX-OVERHAUL.ko.md)를 참고하세요. 최신 정식 버전은 0.15.0입니다. [릴리즈](https://github.com/organic4597/obsidian-local-meeting/releases/tag/v0.15.0)에서 전체 설치 ZIP을 받을 수 있습니다.
+프로젝트 코드는 [MIT 라이선스](LICENSE)로 배포합니다. 포함된 AI 지침과 서드파티 고지는 [skills/README.ko.md](skills/README.ko.md) 및 [third-party/README.md](third-party/README.md)를 따릅니다. 각 AI 모델 가중치(`Qwen3-ASR`, `pyannote/speaker-diarization-community-1`, ForcedAligner)의 라이선스와 이용 조건은 본 저장소 라이선스와 별개입니다.

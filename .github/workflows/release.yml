@@ -1,0 +1,176 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: 'Publish as a draft release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Verify & Publish Release (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify release version consistency
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST_VER="$(node -p "require('./manifest.json').version")"
+          MIN_APP_VER="$(node -p "require('./manifest.json').minAppVersion")"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          VERSIONS_MIN="$(node -p "require('./versions.json')[require('./manifest.json').version] || ''")"
+          if [ "$MANIFEST_VER" != "$PKG_VER" ]; then
+            echo "Version mismatch: manifest.json ($MANIFEST_VER) != package.json ($PKG_VER)" >&2
+            exit 1
+          fi
+          if [ "$VERSIONS_MIN" != "$MIN_APP_VER" ]; then
+            echo "versions.json mismatch: versions.json[$MANIFEST_VER] ($VERSIONS_MIN) != minAppVersion ($MIN_APP_VER)" >&2
+            exit 1
+          fi
+          # Obsidian Community Plugins require the release tag to match manifest.json version without a leading 'v'.
+          TAG="${MANIFEST_VER}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "$TAG" ]; then
+            echo "Tag mismatch: tag (${GITHUB_REF_NAME}) != expected Obsidian tag (${TAG}, no leading 'v')" >&2
+            exit 1
+          fi
+          echo "version=${MANIFEST_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Run Obsidian community lint
+        run: npm run lint:community
+
+      - name: Build plugin bundle and native Swift helpers
+        run: npm run build
+
+      - name: Run TypeScript tests
+        run: npm test
+
+      - name: Install lightweight Python test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install --only-binary :all: numpy scipy
+
+      - name: Run Python worker unit tests (model-free)
+        run: npm run test:worker
+
+      - name: Optional Apple Developer ID signing for native helpers
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] || [ -z "${APPLE_CERT_P12_BASE64:-}" ]; then
+            echo "APPLE_SIGNING_IDENTITY / APPLE_CERT_P12_BASE64 not configured; keeping ad-hoc signing."
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/release-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          CERT_PATH="$RUNNER_TEMP/dev-id.p12"
+          cleanup() {
+            rm -f "$CERT_PATH"
+            security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "${APPLE_CERT_PASSWORD:-}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          for target in "dist/native/calendar-bridge" "dist/native/Local Meeting Audio.app"; do
+            if [ -e "$target" ]; then
+              codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$target"
+              codesign --verify --deep --strict "$target"
+            fi
+          done
+
+      - name: Package community store assets and companion bundle
+        run: npm run package:distribution
+
+      - name: Verify companion installer dry-run and checksums
+        run: sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+
+      - name: Prepare release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cat <<EOF > "$RUNNER_TEMP/release-notes.md"
+          ## Obsidian Local Meeting ${TAG}
+
+          **지원 환경**: Apple Silicon Mac (M1~M4) · macOS 15+ · Obsidian 1.13.0+
+
+          ### 빠른 설치 (비개발자용 3단계)
+          1. **Obsidian 플러그인 설치**: Obsidian 커뮤니티 스토어 또는 **BRAT**에서 \`organic4597/obsidian-local-meeting\` 추가
+          2. **로컬 음성 엔진 설치 (최초 1회)**: 아래 첨부 파일에서 \`local-meeting-support-${VERSION}-macos-arm64.zip\`을 받아 압축을 푼 뒤, \`Install Local Meeting Support.command\`를 **우클릭 → 열기**로 실행
+             - macOS "확인되지 않은 개발자" 경고가 뜨면 우클릭 → 열기(또는 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기)로 1회 허용해 주세요.
+          3. **자동 연결**: Obsidian 설정 → Local Meeting → **자동으로 다시 연결** 클릭
+
+          자세한 설치·권한·문제 해결 안내는 [설치 가이드](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/INSTALL.ko.md)를 참고하세요.
+
+          ---
+
+          ### Quick Install (English)
+          1. Install the plugin via Obsidian Community Plugins or **BRAT** (\`organic4597/obsidian-local-meeting\`).
+          2. Download \`local-meeting-support-${VERSION}-macos-arm64.zip\`, unzip it, and **Right-click → Open** \`Install Local Meeting Support.command\` (one-time).
+          3. Open **Obsidian → Settings → Local Meeting** and click **자동으로 다시 연결** (Auto-reconnect).
+
+          ### Release Assets
+          - \`main.js\`, \`manifest.json\`, \`styles.css\`: Obsidian Community Plugin / BRAT assets
+          - \`local-meeting-support-${VERSION}-macos-arm64.zip\`: User-run local runtime & model installer
+          - \`SHA256SUMS.txt\`: SHA-256 verification checksums
+          EOF
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          IS_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft }}
+        run: |
+          set -euo pipefail
+          EXTRA_FLAGS=()
+          if [ "$IS_DRAFT" = "true" ]; then
+            EXTRA_FLAGS+=(--draft)
+          fi
+          gh release create "$TAG" \
+            "dist/distribution/community/main.js" \
+            "dist/distribution/community/manifest.json" \
+            "dist/distribution/community/styles.css" \
+            "dist/distribution/local-meeting-support-${VERSION}-macos-arm64.zip" \
+            "dist/distribution/SHA256SUMS.txt" \
+            --title "Obsidian Local Meeting ${TAG}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --generate-notes \
+            "${EXTRA_FLAGS[@]}"

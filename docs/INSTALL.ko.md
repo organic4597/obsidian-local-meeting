@@ -1,37 +1,110 @@
-# 다른 Mac에 설치하기
+# 설치 및 문제 해결 가이드
 
-현재 지원: Apple Silicon Mac / macOS 15+ / Obsidian 1.11.4+. Windows·Linux·Intel Mac·모바일용 배포가 아니다.
+> 지원 환경: **Apple Silicon Mac (M1~M4)** · **macOS 15 (Sequoia) 이상** · **Obsidian 1.13.0 이상(데스크톱)**  
+> 여유 공간: 약 **6GB** (첫 설치 시 전용 Python 및 AI 모델 다운로드 포함)  
+> Windows·Linux·Intel Mac·모바일은 지원하지 않습니다.
 
-## 공개 배포 준비 상태
+Local Meeting은 **① Obsidian 플러그인**과 **② 로컬 음성 엔진(동반 설치기)** 두 부분으로 나뉩니다. Obsidian 커뮤니티 플러그인 정책에 따라 플러그인 본체는 Python이나 AI 모델을 몰래 내려받지 않으며, 사용자가 동반 설치기를 한 번 직접 실행해 안전하게 준비합니다.
 
-현재 정식 0.15.0은 GitHub의 전체 ZIP으로 설치한다. 커뮤니티 디렉터리에는 아직 등록되지 않았다. `community`의 세 파일과 별도 지원 패키지는 0.16.0 개발 브랜치에서 검증 중이며, 아래 절차가 전부 자동화된 상태는 아니다.
+---
 
-## 기존 정식 ZIP 설치
+## 1단계. Obsidian 플러그인 설치
 
-1. https://github.com/organic4597/obsidian-local-meeting/releases/latest 에서 macOS arm64 전체 ZIP을 받는다. GitHub의 Source code ZIP은 설치 파일이 아니다.
-2. Obsidian을 종료하고 ZIP의 `local-meeting` 폴더를 `<Vault>/.obsidian/plugins/`에 복사한다. 업데이트할 때는 기존 `data.json`과 `local-runtime.json`을 보존한다.
-3. Obsidian → 커뮤니티 플러그인에서 Local Meeting을 활성화한다.
-4. 아래 Python·모델을 한 번 준비한다. 기존에 같은 Mac에 설치했다면 자동 연결한다.
+### 방법 A. 커뮤니티 스토어 (등록 후)
+1. Obsidian **설정(`⌘,`) → 커뮤니티 플러그인 → 탐색**으로 이동합니다.
+2. `Local Meeting`을 검색해 **설치 → 활성화**합니다.
 
-## 스토어용 분리 설치 구성 (개발 중)
+### 방법 B. BRAT으로 1클릭 설치 (스토어 등록 전 권장)
+숨김 폴더(`.obsidian`)를 직접 열지 않고 자동 업데이트까지 받을 수 있습니다.
+1. Obsidian **설정 → 커뮤니티 플러그인 → 탐색**에서 **BRAT**을 설치하고 활성화합니다.
+2. **BRAT 설정 → Add Beta plugin**을 클릭합니다.
+3. 저장소 주소에 `organic4597/obsidian-local-meeting`을 입력하고 **Add Plugin**을 누릅니다.
+4. 커뮤니티 플러그인 목록에서 **Local Meeting** 스위치를 켭니다.
 
-스토어는 JS·manifest·CSS만 설치한다. 지원 패키지는 사용자가 GitHub에서 따로 받아 압축을 풀고 `Install Local Meeting Support.command`를 직접 실행한다. 이 도구는 파일 체크섬을 검사한 뒤 같은 버전의 worker/native 파일을 사용자 앱 데이터 폴더로 복사한다. 기존 버전·회의·설정·모델을 삭제하거나 네트워크에서 의존성을 설치하지 않는다. 기존 대상이 다른 내용이면 덮어쓰지 않고 중단한다. 플러그인에는 설치기 자동 실행 기능이 없다.
+### 방법 C. 수동 설치 (BRAT을 쓰지 않는 경우)
+1. [최신 릴리즈(GitHub Releases)](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 `main.js`, `manifest.json`, `styles.css` 세 파일을 받습니다.
+   - GitHub의 `Source code (zip)`은 설치 파일이 아닙니다.
+2. `<내 Vault>/.obsidian/plugins/local-meeting/` 폴더를 만들고 세 파일을 넣습니다.
+   - Finder에서 `.obsidian` 숨김 폴더를 보려면 `⌘⇧.`(Command + Shift + 마침표)를 누르세요.
+3. Obsidian을 재시작한 뒤 **설정 → 커뮤니티 플러그인**에서 **Local Meeting**을 켭니다.
 
-검증만 하려면 터미널에서 `bash 'Install Local Meeting Support.command' --dry-run`을 실행한다. 이 파일은 Apple 공증 설치 프로그램이 아니며, 실제 공개 배포 전 서명·공증 설치 UX를 검토해야 한다.
+---
 
-## Python·모델 준비 (한 번 필요)
+## 2단계. 로컬 음성 엔진 설치 (최초 1회)
 
-현재 신규 사용자의 가장 큰 남은 단계다. Python 3.11 환경 두 개와 ASR·화자·정렬 모델을 준비한다. Python/모델의 완전 자동 설치기는 아직 제공하지 않는다. 개발용 Node.js·Swift 컴파일러는 빌드된 배포 파일을 쓰는 사용자에게 필요하지 않다.
+Node.js, Homebrew, Python, Xcode 등을 미리 설치할 필요가 없습니다.
 
-- ASR 환경: `worker/requirements.txt`. 한국어 원본 `TeamUNIVA/qwen3_asr_1.7b_ko`를 내려받고 저장소 `scripts/prepare_model.py`로 MLX 8비트 변환.
-- 화자 분석 환경: 별도 가상환경에 `worker/requirements-community.txt`. `pyannote/speaker-diarization-community-1` 공식 페이지의 이용 조건 확인·동의와 Hugging Face 인증은 사용자가 직접 한다.
-- 단어 정렬: 기존 워커와 호환되는 로컬 ForcedAligner 모델이 필요하다. [로컬 엔진 연결](LOCAL-RUNTIME.ko.md)의 폴더 구성 또는 설치 정보 파일을 사용한다.
-- 가중치나 인증 토큰을 Vault나 GitHub에 올리지 않는다. 모델별 라이선스는 플러그인의 MIT와 별개다.
+1. [최신 릴리즈(GitHub Releases)](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 `local-meeting-support-<버전>-macos-arm64.zip`을 내려받아 압축을 풉니다.
+2. 압축을 푼 폴더에서 **`Install Local Meeting Support.command`**를 **우클릭(Control+클릭) → 열기**로 실행합니다.
+3. 터미널 창이 열리면 아래 5단계가 순서대로 자동 진행됩니다.
+   - `[1/5]` 전용 Python 3.11 준비 (시스템 Python과 `PATH`는 변경하지 않음)
+   - `[2/5]` 체크섬 검증 후 지원 파일 복사 및 ASR/화자 분리 가상환경 구성
+   - `[3/5]` AI 모델 다운로드 (`Community-1`, 한국어 `Qwen3-ASR`, 단어 정렬 모델)
+   - `[4/5]` 한국어 음성인식 모델 MLX 8비트 최적화
+   - `[5/5]` 오프라인 자가 검증 및 연결 정보(`local-runtime.json`) 저장
 
-설치된 Python·모델은 설정의 ‘자동으로 다시 연결’로 탐색한다. 준비되지 않은 항목이 있으면 일반 설정에서 필요한 종류를 확인하고, 별도 경로는 고급 문제 해결에서 연결한다.
+> **안심 포인트**: 설치 파일은 `~/Library/Application Support/obsidian-local-meeting/runtime/` 안에만 격리 저장됩니다. 기존 회의록·녹음·시스템 Python은 건드리지 않으며, 네트워크가 끊겨도 같은 파일을 다시 실행하면 이어서 설치합니다.
 
-## 권한·계정·네트워크
+### Gatekeeper 경고가 뜰 때
 
-녹음/STT/화자는 로컬 처리한다. 마이크·시스템 오디오·Mac 캘린더 접근은 해당 기능의 macOS 권한이 필요하다. 캘린더는 이 Mac에 연결된 계정을 사용한다.
+"확인되지 않은 개발자" 또는 "악성 소프트웨어가 있는지 확인할 수 없기 때문에 열 수 없습니다" 경고는 Apple 유료 공증 전 무료 배포 도구에서 나타나는 정상 안내입니다.
 
-AI 요약은 선택 사항이다. ChatGPT 계정 연결이 필요하며 계정의 사용 권한·한도가 적용된다. 실행하면 현재 회의 텍스트와 필기를 OpenAI로 전송하고 오디오는 보내지 않는다. 로컬 전사에는 OpenAI 계정이 필요하지 않다. [개인정보 안내](PRIVACY.ko.md)를 참고한다.
+1. 경고 창에서 **완료(또는 취소)**를 누릅니다.
+2. 파일을 **더블클릭하지 말고 우클릭(Control+클릭) → 열기**를 선택합니다.
+3. 그래도 막히면 macOS **시스템 설정 → 개인정보 보호 및 보안** 맨 아래로 내려 **"그래도 열기"**를 클릭하고 암호(또는 Touch ID)로 확인합니다.
+
+### 화자 구분 모델(Community-1) 동의 및 Hugging Face 토큰 입력
+
+`[3/5]` 단계에서 최초 1회만 필요합니다. 화자 구분 모델(`pyannote/speaker-diarization-community-1`)은 원저작자 약관 동의가 필요한 게이트 모델입니다.
+
+1. 설치기가 브라우저로 페이지를 열지 물으면 `y`를 누르거나 아래 링크를 직접 엽니다.
+   - 모델 약관 페이지: https://huggingface.co/pyannote/speaker-diarization-community-1
+   - 토큰 생성 페이지: https://huggingface.co/settings/tokens
+2. Hugging Face 무료 계정으로 로그인한 뒤, 모델 페이지에서 **Agree and access repository**를 클릭합니다.
+3. 토큰 페이지에서 **Create new token** → Token type은 **Read** 선택 → 생성된 토큰(`hf_...`)을 복사합니다.
+4. 터미널 창에 토큰을 붙여넣고 **Enter**를 누릅니다.
+   - **주의**: 보안상 붙여넣을 때 화면에 글자가 보이지 않아도 정상 입력됩니다.
+
+---
+
+## 3단계. Obsidian 연결 및 macOS 권한 허용
+
+1. 설치 완료 메시지가 나오면 Obsidian을 열고 **설정(`⌘,`) → 커뮤니티 플러그인 → Local Meeting**으로 이동합니다.
+2. **자동으로 다시 연결** 버튼을 클릭합니다.
+3. 회의 녹음을 처음 시작할 때 macOS 권한 창이 뜨면 아래 권한을 허용합니다.
+   - **마이크**: 내 목소리 녹음
+   - **화면 및 시스템 오디오 녹음**: Zoom·Meet·Teams 등 상대방 소리 녹음
+   - **캘린더** *(선택)*: Mac 캘린더 일정을 조회·등록할 때만 요청
+
+---
+
+## 단축키 설정
+
+Obsidian 커뮤니티 플러그인 정책에 따라 기본 단축키는 비어 있습니다.
+**Obsidian 설정 → 단축키**에서 `Local Meeting`을 검색해 자주 쓰는 명령에 원하는 단축키를 직접 지정하세요.
+
+- 예: `녹음 시작 / 중지`, `상세 보기 / 최소화`, `현재 회의 시간 표시 켜기 / 끄기`, `캘린더 열기`
+
+---
+
+## 업데이트 및 재검증
+
+- **플러그인 업데이트**: Obsidian 커뮤니티 플러그인 또는 BRAT에서 업데이트합니다.
+- **동반 엔진 업데이트**: 새 릴리즈의 `local-meeting-support-*-macos-arm64.zip`을 받아 `Install Local Meeting Support.command`를 다시 실행하면 기존 설정·회의록·모델 캐시를 유지한 채 최신 지원 파일만 안전하게 연결합니다.
+- **설치 상태만 점검(파일 변경 없음)**: 터미널에서 아래 명령으로 무결성만 확인할 수 있습니다.
+  ```sh
+  bash "Install Local Meeting Support.command" --dry-run
+  ```
+
+---
+
+## 자주 발생하는 문제 해결
+
+| 증상 | 해결 방법 |
+| --- | --- |
+| `자동으로 다시 연결` 후에도 엔진이 연결되지 않음 | 설치기가 `[5/5]` 완료 메시지까지 끝났는지 확인하세요. 고급 경로 확인은 [로컬 엔진 연결 안내](LOCAL-RUNTIME.ko.md)를 참고하세요. |
+| Community-1 다운로드 중 401/403 오류 | 모델 페이지에서 **Agree and access repository**를 눌렀는지, 발급한 Hugging Face 토큰 권한이 **Read**인지 확인하고 설치기를 다시 실행하세요. |
+| 녹음은 되는데 상대방(시스템) 소리가 안 들림 | macOS **시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹음**에서 Obsidian이 켜져 있는지 확인한 뒤 Obsidian을 완전히 종료(`⌘Q`)했다가 다시 여세요. |
+| 설치 중 인터넷이 끊김 | 같은 `Install Local Meeting Support.command`를 다시 실행하면 이미 받은 파일과 캐시를 재사용해 이어서 진행합니다. |
+
+개인정보 처리 및 네트워크 사용 범위는 [개인정보·외부 파일 접근 안내](PRIVACY.ko.md)를 참고하세요.
