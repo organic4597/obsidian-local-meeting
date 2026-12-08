@@ -20,6 +20,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   pending:number;
   lag:number;
   error:string;
+  silenceWarning?:string;
   typingPaused:boolean;
   diagnostics:Record<string,unknown>;
   isStopping:boolean;
@@ -122,6 +123,7 @@ export class MeetingView extends ItemView {
   private recordIcon?:HTMLElement;
   private recordLabel?:HTMLElement;
   private bgQueueEl?:HTMLElement;
+  private silenceEl?:HTMLElement;
 
   constructor(leaf:WorkspaceLeaf,private plugin:MeetingViewHost){super(leaf);}
   getViewType(){return VIEW;}
@@ -149,6 +151,10 @@ export class MeetingView extends ItemView {
       this.bgQueueEl.hidden=!p.postprocessQueueLabel;
       this.bgQueueEl.setText(p.postprocessQueueLabel??'');
     }
+    if(this.silenceEl){
+      this.silenceEl.hidden=!p.silenceWarning;
+      this.silenceEl.setText(p.silenceWarning??'');
+    }
     if(this.queueEl?.parentElement?.parentElement)this.queueEl.parentElement.parentElement.hidden=!p.bridge||p.pending===0&&p.lag===0;
     this.queueEl?.setText(`${p.pending}개`);
     this.lagEl?.setText(`${p.lag.toFixed(0)}초`);
@@ -156,7 +162,7 @@ export class MeetingView extends ItemView {
     const liveInfo=diag.diarizationRealtime?`\n잠정 화자 분석 · 지연 ${diag.liveSpeakerLagSeconds??'—'}초${diag.liveSpeakerError?' · '+String(diag.liveSpeakerError):''}`:'';
     const diagnosticText=typeof diag.device==='string'?`${diag.device} · ${diag.sampleRate??16000}Hz · ${diag.channels??1}채널\n입력 ${diag.rmsDbfs??'—'}dBFS · 클리핑 ${diag.clippedSamples??0}샘플 · 입력 오류 ${diag.inputErrors??0}${liveInfo}`:'녹음을 시작하면 입력 장치와 레벨을 확인할 수 있습니다.';
     this.diagnosticsEl?.setText(diagnosticText);
-    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.error,p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
+    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
     if(!force&&this.fingerprint===fingerprint)return;
     if(!force&&this.contentEl.contains(this.contentEl.ownerDocument.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(this.contentEl.ownerDocument.activeElement?.tagName??''))return;
     this.fingerprint=fingerprint;
@@ -176,6 +182,9 @@ export class MeetingView extends ItemView {
     this.bgQueueEl=container.createDiv({cls:'lm-hint',attr:{role:'status','aria-live':'polite'}});
     this.bgQueueEl.hidden=!p.postprocessQueueLabel;
     this.bgQueueEl.setText(p.postprocessQueueLabel??'');
+    this.silenceEl=container.createDiv({cls:'lm-error',attr:{role:'alert'}});
+    this.silenceEl.hidden=!p.silenceWarning;
+    this.silenceEl.setText(p.silenceWarning??'');
     const record=container.createEl('button',{cls:'lm-primary-control'+(!p.bridge?' mod-cta':''),attr:{title:'녹음 시작 / 종료'}});
     this.recordEl=record;
     record.dataset.state=p.isStopping?'stopping':p.bridge?'recording':'idle';

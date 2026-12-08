@@ -46,6 +46,7 @@ import {summaryInput,requestSummary,summaryMarkdown,validateSummary,chooseSummar
 import {VIEW,MeetingView} from './views/meeting-view';
 import {MeetingSettings,PostprocessConcurrencyMode} from './views/meeting-settings';
 import {PostProcessQueue,PostprocessJob,resolvePostprocessPolicy} from './orchestrator/postprocess-queue';
+import {SilenceMonitor} from './audio-health';
 
 interface Settings {aiSkills:AISkillSettings;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;aiModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
 const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',aiModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
@@ -53,7 +54,8 @@ export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT};
   meeting?:Meeting;
   bridge?:WorkerBridge;
-  state='대기'; pending=0; lag=0; error='';typingPaused=false;
+  state='대기'; pending=0; lag=0; error='';silenceWarning='';typingPaused=false;
+  private silenceMonitor?:SilenceMonitor;
   diagnostics:Record<string,unknown>={};private protocol=0;private dictionaryUpdates:Promise<unknown>=Promise.resolve();private persistFailed=false;
   private ledgers=new Map<string,PostprocessLedger>();private registry?:SessionRegistry;private registryHome='';private summaryAudio?:SummaryAudio;private audioIndex?:SummaryAudioIndex;private reviewStore?:SummaryReviewStore;private reviewDirectory?:string;
   private postprocessQueue!:PostProcessQueue;private captureAsrSucceeded=false;
@@ -329,7 +331,7 @@ export default class LocalMeeting extends Plugin {
     await this.saveMeeting();
     this.settings.lastSession=directory;this.settings.pendingStartDirectory='';await this.saveData(this.settings);if(!inputWav)await this.app.workspace.getLeaf(false).openFile(note);
     this.meeting.noteSnapshot=await this.app.vault.read(note);
-    this.summaryAudio?.stop();this.showPreview();this.launch(false,inputWav);
+    this.summaryAudio?.stop();this.silenceWarning='';this.silenceMonitor=inputWav?undefined:new SilenceMonitor(participantLimit.audio);this.showPreview();this.launch(false,inputWav);
     } finally {this.transitioning=false;}
   }
   async recover(){
@@ -366,7 +368,7 @@ export default class LocalMeeting extends Plugin {
     const bridge=new WorkerBridge(event=>{if(this.bridge===bridge)this.receive(event,meeting.id);},()=>{
       if(this.meeting?.id!==meeting.id||this.bridge!==bridge)return;
       const shouldEnqueue=captureOnly&&this.captureAsrSucceeded&&!this.error;
-      this.bridge=undefined;this.closing=false;
+      this.bridge=undefined;this.closing=false;this.silenceMonitor=undefined;this.silenceWarning='';
       if(captureOnly)this.postprocessQueue.setCaptureActive(false);
       this.state=shouldEnqueue?'녹음 종료 · 백그라운드 화자 분석 대기':'종료';
       this.refresh(true);
@@ -520,7 +522,7 @@ export default class LocalMeeting extends Plugin {
     if(event.type==='capture_clock'){this.diagnostics={...this.diagnostics,samples:event.samples,sampleRate:event.rate,captureWallTimeMs:event.wallTimeMs};}
     if(event.type==='hello'){this.protocol=event.protocol;}
     if(event.type==='config_applied'){this.meeting.dictionaryRevision=event.revision;this.writes=this.writes.then(()=>this.saveMeeting()).catch(e=>this.showError(String(e)));}
-    if(event.type==='status'){if(event.state.includes('종료 후 화자'))this.closing=true;this.state=event.state;this.pending=event.pending;this.lag=event.pendingAudioSeconds??event.lag;if(event.diagnostics){const old=Number(this.diagnostics.captureWallTimeMs??0);this.diagnostics={...this.diagnostics,...event.diagnostics,...(old>Number(event.diagnostics.captureWallTimeMs??0)?{samples:this.diagnostics.samples,sampleRate:this.diagnostics.sampleRate,captureWallTimeMs:old}:{})};}}
+    if(event.type==='status'){if(event.state.includes('종료 후 화자'))this.closing=true;this.state=event.state;this.pending=event.pending;this.lag=event.pendingAudioSeconds??event.lag;if(event.diagnostics){const old=Number(this.diagnostics.captureWallTimeMs??0);this.diagnostics={...this.diagnostics,...event.diagnostics,...(old>Number(event.diagnostics.captureWallTimeMs??0)?{samples:this.diagnostics.samples,sampleRate:this.diagnostics.sampleRate,captureWallTimeMs:old}:{})};if(this.silenceMonitor&&!this.closing){const verdict=this.silenceMonitor.observe(this.diagnostics);if(verdict==='silent'){this.silenceWarning=this.silenceMonitor.warningMessage();new Notice(this.silenceWarning,12000);}else if(verdict==='recovered'){this.silenceWarning='';}}}}
     if(event.type==='ready'){if((this.meeting.pipelineVersion??0)>=2&&this.protocol!==2){this.showError('워커 버전이 맞지 않습니다. 녹음을 중지합니다.');this.stop();return;}this.state='전사 준비 완료';}
     if(event.type==='speaker_refinement'){
       this.writes=this.writes.then(async()=>{

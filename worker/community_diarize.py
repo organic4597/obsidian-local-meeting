@@ -59,8 +59,29 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None):
     result={'type':'speaker_refinement','session':root.name,'passId':pass_id,'preset':'community-1-mps','turns':turns,'detectedSpeakers':len({t['speaker'] for t in turns}),'processingSeconds':round(time.monotonic()-began,4),'speakerCount':count,'speakerCountMode':mode,'peakRssBytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
     write_atomic(target,result);emit(result);return result
 
+def start_parent_watch(initial_ppid=None,interval=0.5,on_orphan=None):
+    """Terminate promptly if parent dies (stdin EOF or reparenting to init)."""
+    import threading
+    parent=os.getppid() if initial_ppid is None else initial_ppid
+    abort=on_orphan or (lambda:os._exit(1))
+    def watch_stdin():
+        try:
+            stream=getattr(sys.stdin,'buffer',sys.stdin)
+            while stream.read(1):pass
+        except Exception:pass
+        abort()
+    def watch_ppid():
+        while True:
+            time.sleep(interval)
+            current=os.getppid()
+            if current==1 or current!=parent:
+                abort();return
+    threading.Thread(target=watch_stdin,daemon=True).start()
+    threading.Thread(target=watch_ppid,daemon=True).start()
+
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');args=p.parse_args()
+    if args.watch_parent:start_parent_watch()
     def emit(event):print(json.dumps(event,ensure_ascii=False),flush=True)
     try:run(args.session,args.model,args.count,args.mode,emit,args.output_root)
     except Exception as e:emit({'type':'error','message':f'Community-1 화자 처리 실패: {e}'});sys.exit(1)
