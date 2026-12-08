@@ -16,7 +16,7 @@
 
 **Local Meeting** captures microphone and macOS system/app audio locally, streams Korean/multilingual speech-to-text on-device using **Cohere Transcribe 2 (2B 8-bit MLX)** (with built-in word timestamps and legacy Qwen3-ASR compatibility), and optionally refines speaker labels after the meeting with `pyannote/speaker-diarization-community-1` on Apple MPS—without ever sending your audio to external servers.
 
-- **Platform & Requirements**: Desktop only · Apple Silicon Mac (M1–M4) · macOS 15+ · Obsidian 1.13.0+ · 16 GB RAM minimum (24 GB+ recommended for concurrent post-processing) · ~6 GB free disk space.
+- **Platform & Requirements**: Desktop only · Apple Silicon Mac (M1–M4) · macOS 15+ · Obsidian 1.13.0+ · 16 GB RAM minimum (24 GB+ recommended for concurrent post-processing) · ~4.5 GB free disk space (~3 GB with `--asr-only`).
 - **Key Features**: Continuous `recording.wav` capture with crash recovery and microphone hot-swap reconnection, **Diarization On/Off toggle** (skip Community-1 for instant transcript & summary, or re-run diarization later), Clean/Verbatim transcript style, note-safe live ghost transcription (preserves cursor, Korean IME, and manual edits), click-to-play audio timestamp ranges, optional ChatGPT/OpenAI text-only summaries (credentials stored in Obsidian `SecretStorage`), and optional macOS Calendar integration via local EventKit.
 - **Quick Start (3 steps)**:
   1. Install **Local Meeting** from Obsidian Community Plugins (or via **BRAT** with `organic4597/obsidian-local-meeting`).
@@ -37,10 +37,10 @@
 ```mermaid
 flowchart LR
   A["마이크 + 시스템 오디오"] --> B["로컬 연속 녹음<br/>(recording.wav)"]
-  B --> C["실시간 한국어 STT<br/>(Qwen3-ASR · MLX)"]
+  B --> C["실시간 한국어·다국어 STT<br/>(Cohere Transcribe 2 · MLX<br/>내장 단어 타임스탬프)"]
   C --> D["Obsidian 노트<br/>필기 보호 · 고스트 전사"]
-  B --> E["종료 후 화자 구분 · 단어 정렬<br/>(Community-1 · MPS)"]
-  E --> D
+  B -. "화자 구분 On 시" .-> E["종료 후 화자 구분<br/>(Community-1 · MPS)"]
+  E -.-> D
   D -. "선택 (텍스트만 전송)" .-> F["OpenAI 요약 · 할 일 · 일정"]
   F -. "사용자 확인 후 저장" .-> G["Mac 캘린더 (EventKit)"]
 ```
@@ -66,8 +66,9 @@ Obsidian 플러그인 정책에 따라 음성 엔진과 AI 모델은 별도 동�
 1. [최신 릴리즈(GitHub Releases)](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 `local-meeting-support-*-macos-arm64.zip`을 내려받아 압축을 풉니다.
 2. 압축을 푼 폴더 안의 **`Install Local Meeting Support.command`**를 **우클릭(Control+클릭) → 열기**로 실행합니다.
    - macOS 경고가 뜨면 **열기**를 누르세요 (최초 1회 — [자세한 Gatekeeper 안내](docs/INSTALL.ko.md#gatekeeper-경고가-뜰-때)).
-3. 설치기가 안내하는 5단계를 따라 진행합니다.
-   - 3단계(화자 구분 모델)에서 최초 1회 [Community-1 약관 동의](https://huggingface.co/pyannote/speaker-diarization-community-1)와 [Hugging Face 읽기 토큰](https://huggingface.co/settings/tokens) 입력이 필요합니다. 설치기가 브라우저 열기와 입력 방법을 화면에서 안내합니다.
+3. 설치기가 안내하는 4단계를 따라 진행합니다.
+   - 3단계에서 `Cohere Transcribe 2 (2B 8-bit MLX)`와 화자 구분 모델(`Community-1`)을 내려받습니다. 화자 구분 모델은 최초 1회 [Community-1 약관 동의](https://huggingface.co/pyannote/speaker-diarization-community-1)와 [Hugging Face 읽기 토큰](https://huggingface.co/settings/tokens) 입력이 필요하며, 설치기가 브라우저 열기와 입력 방법을 화면에서 안내합니다.
+   - 화자 구분 없이 전사·요약만 쓰고 싶다면 터미널에서 `--asr-only` 옵션으로 실행해 Hugging Face 토큰 없이 초경량 설치할 수도 있습니다.
    - 중단되더라도 같은 파일을 다시 실행하면 이어서 설치합니다. 시스템 Python·PATH·기존 회의록은 건드리지 않습니다.
 
 ### 3단계. Obsidian에서 자동 연결
@@ -85,7 +86,7 @@ Obsidian 플러그인 정책에 따라 음성 엔진과 AI 모델은 별도 동�
 | **운영체제** | macOS 15 (Sequoia) 이상 | 시스템 오디오 캡처 및 EventKit API 사용 |
 | **Obsidian** | 1.13.0 이상 (데스크톱) | 커뮤니티 플러그인 활성화 필요 |
 | **메모리 (RAM)** | **16GB** 최소 / **24GB+** 권장 | 24GB+에서는 이전 회의 화자 구분 중에도 다음 회의를 병렬 녹음·전사합니다. 16GB에서는 새 회의를 우선 시작하고 백그라운드 후처리를 잠시 양보합니다. |
-| **디스크 공간** | 약 6GB 여유 공간 | 전용 Python, MLX 8비트 ASR·화자·정렬 모델 포함 |
+| **디스크 공간** | 약 4.5GB 여유 공간 | 전용 Python, `Cohere Transcribe 2 (8-bit MLX, 2.57GB)` + 화자 모델 포함 (`--asr-only` 시 약 3GB) |
 
 ---
 
@@ -156,4 +157,4 @@ Obsidian 커뮤니티 플러그인 정책에 따라 기본 단축키를 강제�
 
 ## 라이선스
 
-프로젝트 코드는 [MIT 라이선스](LICENSE)로 배포합니다. 포함된 AI 지침과 서드파티 고지는 [skills/README.ko.md](skills/README.ko.md) 및 [third-party/README.md](third-party/README.md)를 따릅니다. 각 AI 모델 가중치(`Qwen3-ASR`, `pyannote/speaker-diarization-community-1`, ForcedAligner)의 라이선스와 이용 조건은 본 저장소 라이선스와 별개입니다.
+프로젝트 코드는 [MIT 라이선스](LICENSE)로 배포합니다. 포함된 AI 지침과 서드파티 고지는 [skills/README.ko.md](skills/README.ko.md) 및 [third-party/README.md](third-party/README.md)를 따릅니다. 각 AI 모델 가중치(`CohereLabs/cohere-transcribe-2.0` Apache 2.0, `pyannote/speaker-diarization-community-1`, 선택적 구형 Qwen3-ASR)와 추론 패키지(`mlx-audio` MIT)의 라이선스 및 이용 조건은 본 저장소 라이선스와 별개입니다.

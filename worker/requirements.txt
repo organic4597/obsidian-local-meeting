@@ -1,4 +1,11 @@
-mlx-qwen3-asr==0.4.4
-sounddevice==0.5.5
+# Cohere Transcribe 2 (2B 8-bit MLX) backend dependencies
+# Note: install mlx-audio from pinned commit 602f00a46 until PyPI >= 0.6.11 publishes:
+#   pip install "mlx-audio @ git+https://github.com/Blaizzy/mlx-audio.git@602f00a469c025b8f48d6d95565f593aa49e12b6"
+mlx>=0.32.4
+transformers[chat-template]>=5.14.0
+huggingface-hub>=1.0
+sentencepiece>=0.2.0
+sounddevice>=0.5.3
+soundfile>=0.13.0
 soynlp==0.0.493
 scipy>=1.13,<2

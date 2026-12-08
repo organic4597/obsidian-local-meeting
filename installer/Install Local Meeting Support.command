@@ -36,7 +36,7 @@ if [ "$non_interactive" -eq 0 ]; then
   printf ' Obsidian Local Meeting — 로컬 음성 엔진 설치기\n'
   printf '============================================================\n'
   printf '• 지원 환경: Apple Silicon Mac (M1~M4) · macOS 15 이상\n'
-  printf '• 필요 공간: 약 6GB (첫 설치 시 모델 다운로드 포함)\n'
+  printf '• 필요 공간: 약 4.5GB (Cohere Transcribe 2 8-bit MLX + 화자 모델 포함)\n'
   printf '• 안전 보장: 시스템 Python·PATH·기존 회의록·녹음 파일은 건드리지 않습니다.\n'
   printf '• 중단해도 다시 실행하면 이어서 설치합니다.\n'
   printf '------------------------------------------------------------\n'
@@ -52,7 +52,7 @@ export UV_CACHE_DIR="$target_root/cache/uv"
 export UV_PYTHON_PREFERENCE=only-managed
 export HF_HUB_DISABLE_TELEMETRY=1
 uv="$bundle/installer/uv"
-printf '\n[1/5] 전용 Python 준비 — 시스템 Python과 PATH는 변경하지 않습니다.\n'
+printf '\n[1/4] 전용 Python 준비 — 시스템 Python과 PATH는 변경하지 않습니다.\n'
 "$uv" python install 3.11.14 --no-bin
 python_path="$("$uv" python find 3.11.14)"
 "$python_path" "$bundle/installer/setup_runtime.py" "$@"

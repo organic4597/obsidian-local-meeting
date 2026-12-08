@@ -26,8 +26,8 @@ npm run check
 - `npm run lint:community`: `eslint-plugin-obsidianmd` 규칙으로 커뮤니티 스토어 정책 위반을 검사합니다.
 
 전체 워커 런타임을 로컬 개발 환경에서 직접 실행하려면 두 가상환경을 분리해 구성합니다.
-- ASR 환경: `worker/requirements.txt`
-- Community-1 화자 구분 환경: `worker/requirements-community.txt`
+- ASR 환경 (`Cohere Transcribe 2` 기본): `worker/requirements.txt` + 고정 커밋 `mlx-audio` (`scripts/fetch_mlx_audio_wheel.py` 참조), 모델 `mlx-community/cohere-transcribe-2.0-8bit`
+- Community-1 화자 구분 환경 (선택 — 화자 구분 Off 모드에서는 불필요): `worker/requirements-community.txt`
 
 자세한 경로 탐색 규칙은 [docs/LOCAL-RUNTIME.ko.md](LOCAL-RUNTIME.ko.md)를 참고하세요.
 
@@ -45,9 +45,9 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 
 > **중요**: 플러그인(`src/`)은 절대로 Python/패키지/모델을 자동 다운로드하거나 동반 설치기를 직접 실행해서는 안 됩니다 (Obsidian Community Developer Policy 준수).
 
-## 수동 ASR 모델 양자화
+## 구형 Qwen3-ASR 수동 양자화 (레거시 참고)
 
-동반 설치기가 `[4/5]` 단계에서 자동 수행하는 변환을 개발 환경에서 직접 실행할 수 있습니다. `TeamUNIVA/qwen3_asr_1.7b_ko` 원본 체크포인트를 로컬에 내려받은 뒤 실행합니다.
+기본 엔진인 `mlx-community/cohere-transcribe-2.0-8bit`는 사전 양자화된 MLX 가중치를 직접 사용하므로 별도 변환이 필요 없습니다. 구형 `TeamUNIVA/qwen3_asr_1.7b_ko` 체크포인트를 수동 변환해야 할 때만 아래 명령을 사용합니다.
 
 ```sh
 .venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-q8 --bits 8
