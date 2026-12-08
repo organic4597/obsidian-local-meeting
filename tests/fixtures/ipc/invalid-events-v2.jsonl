@@ -1,0 +1,10 @@
+{"type":"hello","session":"sess-1","protocol":1,"features":[]}
+{"type":"hello","session":"sess-1","protocol":3,"features":[]}
+{"type":"postprocess_stage","session":"sess-1","stage":"rescan","inputKey":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"succeeded","artifact":"postprocess/artifacts/../escape.json"}
+{"type":"speaker_refinement","session":"sess-1","passId":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","voiceFeaturesArtifact":"../voice-features.json","preset":"community-1-mps","detectedSpeakers":1,"processingSeconds":1.0,"turns":[{"start":0,"end":1000,"speaker":"community_0"}]}
+{"type":"segment","session":"sess-1","segment":{"id":"u_1","start":2000,"end":1000,"text":"reversed","speaker":"pending"}}
+{"type":"speaker_refinement","session":"sess-1","passId":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","preset":"community-1-mps","detectedSpeakers":2,"processingSeconds":1.0,"turns":[{"start":0,"end":1000,"speaker":"community_0"}]}
+{"type":"capture_clock","session":"sess-1","samples":100,"rate":0,"wallTimeMs":1765160000000}
+{"type":"unknown_event","session":"sess-1"}
+{"not_an_event":true}
+not-json

@@ -47,6 +47,7 @@ import {VIEW,MeetingView} from './views/meeting-view';
 import {MeetingSettings,PostprocessConcurrencyMode} from './views/meeting-settings';
 import {PostProcessQueue,PostprocessJob,resolvePostprocessPolicy} from './orchestrator/postprocess-queue';
 import {SilenceMonitor} from './audio-health';
+import {scanIncompleteSessions} from './recovery-scan';
 
 interface Settings {aiSkills:AISkillSettings;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;aiModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
 const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',aiModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
@@ -133,7 +134,7 @@ export default class LocalMeeting extends Plugin {
     this.addSettingTab(new MeetingSettings(this.app,this));
     this.registerEvent(this.app.workspace.on('active-leaf-change',()=>this.refresh()));
     this.registerEvent(this.app.workspace.on('layout-change',()=>this.refresh()));
-    this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(()=>this.migrateCurrentNote()).catch(error=>this.showError(String(error)));});
+    this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();}).catch(error=>this.showError(String(error)));});
     this.status=this.addStatusBarItem();this.createOverlay();this.refresh();
     this.registerEvent(this.app.workspace.on('editor-change',(editor,info)=>{
       const meeting=this.meeting;if(!meeting||info.file?.path!==meeting.note)return;
@@ -219,6 +220,12 @@ export default class LocalMeeting extends Plugin {
   }
 
   async toggleTime(){this.settings.showTime=!this.settings.showTime;await this.saveData(this.settings);this.writes=this.writes.then(async()=>{if(this.meeting)await this.renderSegments(this.meeting.segments.map(s=>s.id),'time');this.refresh(true);});await this.writes;new Notice(this.settings.showTime?'시간 표시 켬':'시간 표시 끔');}
+  private async notifyIncompleteSessions(){
+    if(!this.registry)return;
+    const found=(await scanIncompleteSessions(this.registry.entries())).filter(s=>!(this.bridge&&this.meeting?.id===s.sessionId)&&!this.postprocessQueue.isSessionQueued(s.sessionId));
+    if(!found.length)return;
+    new Notice(`미완료 회의 ${found.length}건이 감지됐습니다. ‘회의 처리 단계와 이어서 처리’ 또는 ‘마지막 세션 복구’에서 이어서 진행할 수 있습니다.`,12000);
+  }
   async migrateCurrentNote(){
     if(!this.meeting&&this.settings.lastSession){const id=basename(this.settings.lastSession),path=this.registry&&validSession(id)?await this.registry.directory(id):this.settings.lastSession;this.meeting=JSON.parse(await readFile(join(path,'meeting.json'),'utf8')) as Meeting;}
     const meeting=this.meeting;if(!meeting)return;
