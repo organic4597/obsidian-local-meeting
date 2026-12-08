@@ -1,6 +1,7 @@
 {
   "name": "obsidian-local-meeting",
   "version": "0.16.0",
+  "author": "organic4597",
   "private": true,
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs",

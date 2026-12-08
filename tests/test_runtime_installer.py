@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -102,6 +104,19 @@ class RuntimeInstallerTests(unittest.TestCase):
             calls = [list(map(str, call.args[0])) for call in run.call_args_list]
             self.assertEqual(len(calls), 2)  # Dependency check and import check, no sync.
             self.assertIn('check', calls[0])
+
+    def test_community_access_guide_opens_urls_only_when_interactive_and_confirmed(self):
+        opened = []
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            installer.guide_community_access(False, open_url=opened.append, input_fn=lambda _: 'y')
+            self.assertEqual(opened, [])
+            installer.guide_community_access(True, open_url=opened.append, input_fn=lambda _: 'n')
+            self.assertEqual(opened, [])
+            with patch.object(installer.sys, 'platform', 'darwin'):
+                installer.guide_community_access(True, open_url=opened.append, input_fn=lambda _: 'y')
+        self.assertEqual(opened, [installer.COMMUNITY_MODEL_URL, installer.HF_TOKENS_URL])
+        self.assertIn('보이지 않아도 정상 입력', buf.getvalue())
 
 if __name__ == '__main__':
     unittest.main()

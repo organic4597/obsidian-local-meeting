@@ -91,6 +91,31 @@ def environment(root, role, recipe):
     atomic_json(receipt, expected)
     return python
 
+COMMUNITY_MODEL_URL = 'https://huggingface.co/pyannote/speaker-diarization-community-1'
+HF_TOKENS_URL = 'https://huggingface.co/settings/tokens'
+
+
+def guide_community_access(interactive, open_url=None, input_fn=input):
+    print('\n[화자 구분 모델(Community-1) 접근 권한이 필요합니다 — 최초 1회]', flush=True)
+    print('1. 아래 모델 페이지에 로그인한 뒤 "Agree and access repository"를 눌러 이용 조건에 동의하세요:', flush=True)
+    print('   ' + COMMUNITY_MODEL_URL, flush=True)
+    print('2. 아래 토큰 페이지에서 Read 권한 토큰(hf_...)을 만들어 복사하세요:', flush=True)
+    print('   ' + HF_TOKENS_URL, flush=True)
+    if not interactive:
+        return
+    if sys.platform == 'darwin':
+        try:
+            answer = input_fn('\n브라우저에서 위 두 페이지를 바로 열까요? (y/N): ').strip().lower()
+        except EOFError:
+            answer = ''
+        if answer in ('y', 'yes', 'ㅛ'):
+            opener = open_url or (lambda url: subprocess.run(['/usr/bin/open', url], check=False))
+            opener(COMMUNITY_MODEL_URL)
+            opener(HF_TOKENS_URL)
+    print('\n준비가 끝나면 아래에 Hugging Face 읽기 토큰(hf_...)을 붙여넣고 Enter를 누르세요.', flush=True)
+    print('(보안상 붙여넣을 때 화면에 글자가 보이지 않아도 정상 입력됩니다.)\n', flush=True)
+
+
 def download_models(recipe, interactive):
     from huggingface_hub import snapshot_download, login
     from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
@@ -108,15 +133,14 @@ def download_models(recipe, interactive):
         except HfHubHTTPError as error:
             if kind != 'community' or not (isinstance(error, GatedRepoError) or getattr(error.response, 'status_code', 0) in (401, 403)):
                 raise RuntimeError('모델 다운로드가 중단됐습니다. 연결을 확인하고 같은 설치 도구를 다시 실행하세요.') from None
-            message = 'https://huggingface.co/pyannote/speaker-diarization-community-1 에서 직접 이용 조건에 동의한 뒤 Hugging Face 읽기 토큰으로 로그인하세요.'
-            print(message, flush=True)
+            guide_community_access(interactive)
             if not interactive:
-                raise RuntimeError(message) from None
+                raise RuntimeError(COMMUNITY_MODEL_URL + ' 에서 직접 이용 조건에 동의한 뒤 Hugging Face 읽기 토큰으로 로그인하세요.') from None
             login(add_to_git_credential=False)
             try:
                 result[kind] = download()
             except HfHubHTTPError:
-                raise RuntimeError('Community-1 접근을 확인하지 못했습니다. 모델 페이지의 동의와 토큰 권한을 확인하고 다시 실행하세요.') from None
+                raise RuntimeError('Community-1 접근을 확인하지 못했습니다. 모델 페이지의 동의와 토큰 권한(Read)을 확인하고 다시 실행하세요.') from None
     return result
 
 def model_health(runtime):
@@ -187,7 +211,13 @@ def main():
         runtime = {'python': str(python), 'model': str(output), 'communityPython': str(community_python), 'communityModel': models['community'], 'alignerModel': models['aligner']}
         print('[5/5] 네트워크 없이 모델 검사 및 연결 정보 저장', flush=True)
         finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': recipe, 'runtime': runtime})
-        print('\n설치 완료. Obsidian → Local Meeting 설정 → 자동으로 다시 연결을 누르세요.\n회의록·녹음·기존 설정은 변경하지 않았습니다.', flush=True)
+        print('\n============================================================', flush=True)
+        print(' 로컬 음성 엔진 설치가 완료되었습니다!', flush=True)
+        print('============================================================', flush=True)
+        print('다음 단계:', flush=True)
+        print('1. Obsidian 실행 → 설정(⌘,) → 커뮤니티 플러그인 → Local Meeting', flush=True)
+        print('2. [자동으로 다시 연결] 버튼 클릭', flush=True)
+        print('(회의록·녹음·기존 설정은 변경하지 않았습니다.)', flush=True)
 
 if __name__ == '__main__':
     try:
