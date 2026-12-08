@@ -32,14 +32,16 @@ export function validRuntimePath(key:RuntimeKey,path:unknown):path is string {
   return !!shards.length&&shards.every(name=>typeof name==='string'&&basename(name)===name&&file(join(path,name)));
  }catch{return false;}
 }
-export function requiredRuntimeKeys(runtime:Partial<LocalRuntime>):RuntimeKey[]{
+export interface RuntimeRequirementOptions {diarizationEnabled?:boolean;}
+export function requiredRuntimeKeys(runtime:Partial<LocalRuntime>,options?:RuntimeRequirementOptions):RuntimeKey[]{
+ if(options?.diarizationEnabled===false)return ['python','model'];
  return modelHasNativeAlignment(runtime.model)?['python','model','communityPython','communityModel']:[...RUNTIME_KEYS];
 }
-export function missingRuntime(runtime:Partial<LocalRuntime>){return requiredRuntimeKeys(runtime).filter(key=>!validRuntimePath(key,runtime[key]));}
+export function missingRuntime(runtime:Partial<LocalRuntime>,options?:RuntimeRequirementOptions){return requiredRuntimeKeys(runtime,options).filter(key=>!validRuntimePath(key,runtime[key]));}
 async function readConfig(path:string):Promise<Partial<LocalRuntime>>{try{const value=jsonObject(await readFile(path,'utf8'));return Object.fromEntries(RUNTIME_KEYS.filter(key=>typeof value[key]==='string').map(key=>[key,value[key]]));}catch{return {};}}
 
 /** Local files only. Retain usable explicit paths; recover missing paths from installation manifests. */
-export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirectory:string,home:string){
+export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirectory:string,home:string,options?:RuntimeRequirementOptions){
  const managed=join(home,'Library','Application Support','obsidian-local-meeting','runtime');
  const sharedFile=join(managed,'local-runtime.json');
  const sources=[current,await readConfig(join(pluginDirectory,'local-runtime.json')),await readConfig(sharedFile)];
@@ -58,10 +60,10 @@ export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirect
  try{for(const revision of (await readdir(join(cache,'snapshots'))).filter(name=>/^[a-f0-9]{40}$/.test(name)).sort())sources.push({communityModel:join(cache,'snapshots',revision)});}catch{/* Missing optional metadata is handled by the caller. */}
  const runtime:Partial<LocalRuntime>={};
  for(const key of RUNTIME_KEYS){const candidate=sources.map(source=>source[key]).find(path=>validRuntimePath(key,path));if(candidate)runtime[key]=candidate;}
- return {runtime,missing:missingRuntime(runtime),sharedFile,managed};
+ return {runtime,missing:missingRuntime(runtime,options),sharedFile,managed};
 }
-export async function rememberRuntime(path:string,runtime:Partial<LocalRuntime>){
- if(missingRuntime(runtime).length)throw new Error('준비되지 않은 실행 환경은 저장하지 않습니다.');
+export async function rememberRuntime(path:string,runtime:Partial<LocalRuntime>,options?:RuntimeRequirementOptions){
+ if(missingRuntime(runtime,options).length)throw new Error('준비되지 않은 실행 환경은 저장하지 않습니다.');
  const prior=await readConfig(path);
  const normalized:Record<string,string>=Object.fromEntries(RUNTIME_KEYS.map(key=>[key,validRuntimePath(key,runtime[key])?runtime[key]:'']));
  if(RUNTIME_KEYS.every(key=>(prior[key]??'')===normalized[key]))return;

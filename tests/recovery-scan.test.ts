@@ -46,4 +46,23 @@ describe('scanIncompleteSessions',()=>{
       await rm(root,{recursive:true,force:true});
     }
   });
+
+  it('treats completed diarizationEnabled=false sessions as complete and flags uncommitted ones as uncommitted-preview',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'lm-recover-nodia-'));
+    try{
+      const doneDir=join(root,'s-nodia-done');
+      const ghostDir=join(root,'s-nodia-ghost');
+      await mkdir(doneDir,{recursive:true});
+      await mkdir(ghostDir,{recursive:true});
+      await writeFile(join(doneDir,'meeting.json'),JSON.stringify({id:'s-nodia-done',note:'Meetings/nodia.md',started:'2026-12-09T01:00:00Z',pipelineVersion:3,diarizationEnabled:false,presentation:'document',segments:[]}));
+      await writeFile(join(ghostDir,'meeting.json'),JSON.stringify({id:'s-nodia-ghost',note:'Meetings/nodia-ghost.md',started:'2026-12-09T02:00:00Z',pipelineVersion:3,diarizationEnabled:false,presentation:'ghost',segments:[]}));
+      const found=await scanIncompleteSessions({
+        's-nodia-done':{directory:doneDir,notes:[{path:'Meetings/nodia.md',role:'source'}]},
+        's-nodia-ghost':{directory:ghostDir,notes:[{path:'Meetings/nodia-ghost.md',role:'source'}]}
+      });
+      assert.deepEqual(found.map(x=>[x.sessionId,x.reason]),[['s-nodia-ghost','uncommitted-preview']]);
+    }finally{
+      await rm(root,{recursive:true,force:true});
+    }
+  });
 });

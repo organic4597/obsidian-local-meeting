@@ -20,6 +20,7 @@ export interface MeetingSettingsHost extends Plugin, AIHost {
     expectedSpeakers:number;
     postprocessConcurrency:PostprocessConcurrencyMode;
     transcriptStyle:TranscriptStyle;
+    diarizationEnabled:boolean;
   };
   connectLocalRuntime():Promise<string[]>;
   setAISkill(id:AISkillId,enabled:boolean):Promise<void>;
@@ -48,6 +49,7 @@ export class MeetingSettings extends PluginSettingTab {
         {name:'회의 오디오 저장 폴더',desc:'새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.',render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}}
       ]},
       {type:'group',heading:'전사',items:[
+        {name:'화자 구분 사용 (기본값)',desc:'끄면 Community-1 화자 분석을 건너뛰고 전사 확정 직후 바로 요약합니다. 녹음 원본은 보존되므로 나중에 화자 재분석할 수 있으며, 새 회의 시작 창에서도 회의마다 바꿀 수 있습니다.',render:setting=>{setting.addToggle(t=>t.setValue(p.settings.diarizationEnabled).onChange(async enabled=>{const prior=p.settings.diarizationEnabled;p.settings.diarizationEnabled=enabled;try{await p.saveData(p.settings);await p.connectLocalRuntime();this.update();}catch(error){p.settings.diarizationEnabled=prior;t.setValue(prior);new Notice(String(error));}}));}},
         {name:'전사 스타일',desc:'Cohere Transcribe 2 사용 시 추임새·말더듬을 자동 정리할지 원문 그대로 남길지 선택합니다. 새 회의부터 적용합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({clean:'깔끔하게 (추임새 정리 · 기본)',verbatim:'원문 그대로 (추임새 포함)'}).setValue(p.settings.transcriptStyle).onChange(async value=>{const prior=p.settings.transcriptStyle;p.settings.transcriptStyle=value as TranscriptStyle;try{await p.saveData(p.settings);}catch(error){p.settings.transcriptStyle=prior;d.setValue(prior);new Notice(String(error));}}));}},
         {name:'같은 화자 문단 나누기',desc:'말 사이의 빈 구간이 이 시간 이상이면 새 문단으로 기록합니다. 새 회의부터 적용합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({'2':'2초','2.5':'2.5초 (기본)','3':'3초'}).setValue(String(p.settings.paragraphPauseSeconds)).onChange(async value=>{const prior=p.settings.paragraphPauseSeconds;p.settings.paragraphPauseSeconds=Number(value);try{await p.saveData(p.settings);}catch(error){p.settings.paragraphPauseSeconds=prior;d.setValue(String(prior));new Notice(String(error));}}));}},
         {name:'예상 발언 인원',desc:'회의 시작 창의 기본값입니다. 최대 또는 고정 화자 수 방식은 회의마다 선택할 수 있습니다.',render:setting=>{setting.addDropdown(d=>{d.addOption('0','지정 안 함');for(let i=1;i<=32;i++)d.addOption(String(i),i+'명');d.setValue(String(p.settings.expectedSpeakers)).onChange(async value=>{const prior=p.settings.expectedSpeakers;p.settings.expectedSpeakers=Number(value);try{await p.saveData(p.settings);}catch(error){p.settings.expectedSpeakers=prior;d.setValue(String(prior));new Notice(String(error));}});});}},

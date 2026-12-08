@@ -37,7 +37,7 @@
 | **P0-2** | `v0.16.2` | **[R2]** `ProcessSupervisor` 통합(`spawn`/`execFile` 일원화, `SIGKILL`, 부모 소멸 감지) `[완료]` | **좀비·고아 워커 차단** + **초기 3초 무음 캡처 조기 경고** `[완료]` | 약 1~1.5주 | `src/`, `worker/` |
 | **P1-1** | `v0.17.0` | **[R3]** Swift 코어오디오 장치 변경 감지·재초기화 + IPC 이벤트 계약 픽스처 고정 `[완료]` | **에어팟 탈착 등 입력 장치 전환 방어** + 중단 세션 자동 복구 안내 `[완료]` | 약 2주 | `native/`, `worker/`, `src/`, `tests/` |
 | **P1-2** | `v0.17.x` | **[R4]** 릴리즈 빌드·서명·공증 파이프라인 자동화 (워크플로·설치기 UX 선행 완료) | **Apple 코드 서명·공증(Notarization)** + 외부 설치기 비개발자 온보딩 UX 개선 | 약 2~3주 | `native/`, `installer/`, `scripts/`, `.github/` |
-| **P1-3** | `v0.17.x` | **[R4-b]** 후처리 파이프라인 화자 구분 분기(`diarization: on/off`) 및 런타임 준비 검사 모드별 분리 | **화자 구분 On/Off (전사·요약 전용 고속 모드)** — 화자 분리 불필요 시 Community-1 생략·즉시 요약 + 사후 재분석 지원 | 약 1주 | `src/`, `worker/`, `tests/` |
+| **P1-3** | `v0.17.0` | **[R4-b]** 후처리 파이프라인 화자 구분 분기(`diarization: on/off`) 및 런타임 준비 검사 모드별 분리 `[완료]` | **화자 구분 On/Off (전사·요약 전용 고속 모드)** + **Cohere Transcribe 2 (2B 8-bit MLX) 기본 ASR 교체** `[완료]` | 약 1주 | `src/`, `worker/`, `tests/` |
 | **P2-1** | `v0.18.0` | **[R5]** `SummaryProvider` 인터페이스 추상화 및 로컬 LLM용 스키마 완화/재시도 계층 | **로컬 LLM(Ollama / MLX-LM) 순차 요약 백엔드** (완전 오프라인 요약 완결성) | 약 2~3주 | `src/`, `tests/` |
 | **P2-2** | `v0.18.x` | **[R6]** 후처리 선점(Graceful Preemption) 신호 및 파생 파일 무결성 검증 정리기 | **사양별 후처리 스케줄러(선점 / 24GB+ Opt-in 병렬)** + 완료 세션 `queue/*.pcm` 선택 정리 | 약 1.5~2주 | `src/`, `worker/` |
 | **P2-3** | `v0.19.0` | `CalendarBridge.swift` 이벤트 `attendees` 필드 확장 | **EventKit 참석자 명단 연계 화자 프로필 후보 부스팅** (원클릭 승인 UI) | 약 1~2주 | `native/`, `src/` |

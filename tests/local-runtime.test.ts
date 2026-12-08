@@ -43,3 +43,18 @@ test('cohere_asr_v2 requires no separate alignerModel and takes discovery priori
  assert.equal(saved.model,cohere);
  assert.equal(saved.alignerModel,'');
 }));
+
+test('diarizationEnabled=false only requires ASR python and model (no Community-1 or aligner)',()=>fixture(async root=>{
+ const base=join(root,'asr-only');
+ const python=join(base,'.venv/bin/python');
+ const model=join(base,'models/cohere-transcribe-2.0-8bit');
+ await touch(python,'#!/bin/sh\nexit 0\n');await chmod(python,0o700);
+ await touch(join(model,'config.json'),JSON.stringify({model_type:'cohere_asr_v2'}));
+ await touch(join(model,'tokenizer_config.json'),'{}');
+ await touch(join(model,'model.safetensors'));
+ const foundOff=await discoverRuntime({},base,root,{diarizationEnabled:false});
+ assert.deepEqual(foundOff.missing,[]);
+ await rememberRuntime(foundOff.sharedFile,foundOff.runtime,{diarizationEnabled:false});
+ const foundOn=await discoverRuntime({},base,root,{diarizationEnabled:true});
+ assert.deepEqual(foundOn.missing,['communityPython','communityModel']);
+}));

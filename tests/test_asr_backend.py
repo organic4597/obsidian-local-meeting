@@ -134,6 +134,56 @@ class AsrBackendTests(unittest.TestCase):
             self.assertEqual(seg_entry['words'][0]['from'], 0)
             self.assertEqual(seg_entry['words'][0]['to'], 3)
 
+    def test_diarization_disabled_skips_community_finalize_and_keeps_native_alignment(self):
+        fake = FakeCohereModel()
+        fake_stt = types.ModuleType('mlx_audio.stt')
+        fake_stt.load = lambda path: fake
+        fake_pkg = types.ModuleType('mlx_audio')
+        fake_pkg.stt = fake_stt
+        fake_mlx_core = types.ModuleType('mlx.core')
+        fake_mlx_core.clear_cache = lambda: None
+        fake_mlx = types.ModuleType('mlx')
+        fake_mlx.core = fake_mlx_core
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'session'
+            root.mkdir()
+            model_dir = Path(tmp) / 'cohere-model'
+            model_dir.mkdir()
+            (model_dir / 'config.json').write_text(json.dumps({'model_type': 'cohere_asr_v2'}))
+            (root / 'pipeline.json').write_text(json.dumps({
+                'schemaVersion': 3,
+                'workflow': 'text-then-community',
+                'diarizationEnabled': False,
+                'streamingSTT': True,
+                'transcriptMode': 'clean',
+                'retranscribeAfterStop': False,
+            }))
+            wav_path = Path(tmp) / 'input.wav'
+            with wave.open(str(wav_path), 'wb') as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                samples = (np.sin(np.linspace(0, 200, 16000)) * 12000).astype('<i2').tobytes()
+                w.writeframes(samples)
+            events = []
+            args = SimpleNamespace(
+                session=str(root),
+                model=str(model_dir),
+                resume=False,
+                input_wav=str(wav_path),
+                device=None,
+                chunk_seconds=2,
+                realtime_input=False,
+                capture_only=False,
+            )
+            with patch.dict(sys.modules, {'mlx_audio': fake_pkg, 'mlx_audio.stt': fake_stt, 'mlx': fake_mlx, 'mlx.core': fake_mlx_core}), \
+                 patch('community_pipeline.finalize') as mock_finalize:
+                code = text_worker.run(args, events.append)
+            self.assertEqual(code, 0)
+            mock_finalize.assert_not_called()
+            self.assertTrue((root / 'transcript.json').exists())
+            self.assertTrue((root / 'native-alignment.json').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

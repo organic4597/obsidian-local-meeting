@@ -57,8 +57,8 @@ export async function scanIncompleteSessions(
     }else if(['diarization','alignment','commit'].some(k=>stages[k]?.status==='running'||stages[k]?.status==='failed')){
       reason='interrupted-postprocess';
     }else if(meeting.presentation&&meeting.presentation!=='document'){
-      reason=meeting.speakerPassId?'uncommitted-preview':'interrupted-postprocess';
-    }else if(meeting.pipelineVersion===3&&!meeting.speakerPassId){
+      reason=(meeting.speakerPassId||meeting.diarizationEnabled===false)?'uncommitted-preview':'interrupted-postprocess';
+    }else if(meeting.pipelineVersion===3&&!meeting.speakerPassId&&meeting.diarizationEnabled!==false){
       reason='interrupted-postprocess';
     }
 

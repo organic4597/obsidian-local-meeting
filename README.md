@@ -14,10 +14,10 @@
 
 ## English Overview
 
-**Local Meeting** captures microphone and macOS system/app audio locally, streams Korean speech-to-text on-device using an MLX Qwen3-ASR model, and refines speaker labels after the meeting with `pyannote/speaker-diarization-community-1` on Apple MPS—without ever sending your audio to external servers.
+**Local Meeting** captures microphone and macOS system/app audio locally, streams Korean/multilingual speech-to-text on-device using **Cohere Transcribe 2 (2B 8-bit MLX)** (with built-in word timestamps and legacy Qwen3-ASR compatibility), and optionally refines speaker labels after the meeting with `pyannote/speaker-diarization-community-1` on Apple MPS—without ever sending your audio to external servers.
 
 - **Platform & Requirements**: Desktop only · Apple Silicon Mac (M1–M4) · macOS 15+ · Obsidian 1.13.0+ · 16 GB RAM minimum (24 GB+ recommended for concurrent post-processing) · ~6 GB free disk space.
-- **Key Features**: Continuous `recording.wav` capture with crash recovery and microphone hot-swap reconnection, note-safe live ghost transcription (preserves cursor, Korean IME, and manual edits), click-to-play audio timestamp ranges, optional ChatGPT/OpenAI text-only summaries (credentials stored in Obsidian `SecretStorage`), and optional macOS Calendar integration via local EventKit.
+- **Key Features**: Continuous `recording.wav` capture with crash recovery and microphone hot-swap reconnection, **Diarization On/Off toggle** (skip Community-1 for instant transcript & summary, or re-run diarization later), Clean/Verbatim transcript style, note-safe live ghost transcription (preserves cursor, Korean IME, and manual edits), click-to-play audio timestamp ranges, optional ChatGPT/OpenAI text-only summaries (credentials stored in Obsidian `SecretStorage`), and optional macOS Calendar integration via local EventKit.
 - **Quick Start (3 steps)**:
   1. Install **Local Meeting** from Obsidian Community Plugins (or via **BRAT** with `organic4597/obsidian-local-meeting`).
   2. Download `local-meeting-support-*-macos-arm64.zip` from [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases/latest), unzip it, and **Right-click → Open** `Install Local Meeting Support.command` once to install the isolated local Python runtime and models (the plugin itself never downloads dependencies or runs the installer).
@@ -28,7 +28,8 @@
 
 ## 왜 Local Meeting인가요?
 
-- **녹음·음성인식·화자 구분 100% 로컬 처리**: 마이크와 시스템(Zoom·Meet·Teams 등) 오디오를 내 Mac 안에서만 녹음하고, 한국어 미세조정 Qwen3-ASR(MLX)과 Community-1(MPS)로 전사·화자 구분을 수행합니다. 오디오 파일은 외부로 전송되지 않습니다.
+- **녹음·음성인식·화자 구분 100% 로컬 처리**: 마이크와 시스템(Zoom·Meet·Teams 등) 오디오를 내 Mac 안에서만 녹음하고, **Cohere Transcribe 2 (2B 8-bit MLX)**(내장 단어 타임스탬프 · 기존 Qwen3-ASR 호환)와 선택적 Community-1(MPS)로 전사·화자 구분을 수행합니다. 오디오 파일은 외부로 전송되지 않습니다.
+- **화자 구분 On/Off 고속 모드**: 강의·1인 메모·단순 요약처럼 화자 분리가 불필요할 때는 화자 구분을 끄고 녹음 종료 즉시 본문 확정·AI 요약으로 넘어갈 수 있습니다. 원본 `recording.wav`가 보존되므로 나중에 필요하면 언제든 화자 재분석이 가능합니다.
 - **끊김 없는 연속 녹음 & 자동 복구**: 회의 중에는 실시간 고스트 전사로 즉시 확인하고, 종료 후 백그라운드에서 화자 구분·단어 정렬을 마무리합니다. 이어폰/마이크를 바꿔 끼워도 자동 재연결하며, 비정상 종료 시에도 원본 `recording.wav`를 보존해 복구할 수 있습니다.
 - **내 필기를 지키는 회의록 & 클릭 구간 재생**: 전사가 진행되는 노트에 바로 메모를 적어도 커서·한글 조합·직접 수정한 문장을 보호합니다. 요약이나 전사 문장의 시간 구간을 클릭하면 해당 녹음 위치부터 바로 재생됩니다.
 - **선택적 AI 요약 & Mac 캘린더 연동**: 원할 때만 ChatGPT 계정을 연결해 결정 사항·할 일·일정·용어 후보를 정리하고, macOS 기본 캘린더(iCloud)에 일정을 바로 등록할 수 있습니다.

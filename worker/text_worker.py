@@ -35,7 +35,8 @@ def run(args,emit):
     native_align_path=root/'native-alignment.json'
     try:native_alignments=json.loads(native_align_path.read_text()).get('segments',{}) if native_align_path.exists() else {}
     except (OSError,ValueError,AttributeError):native_alignments={}
-    if config.get('liveSpeakers') and not done and not args.resume and (not args.input_wav or realtime):
+    diarization_enabled=config.get('diarizationEnabled',True) is not False
+    if diarization_enabled and config.get('liveSpeakers') and not done and not args.resume and (not args.input_wav or realtime):
         from live_speakers import LiveSpeakers
         try:live=LiveSpeakers(args,root)
         except (OSError,ValueError):emit({'type':'status',**store.status(),'state':'화자 분석 준비 실패 · 텍스트 전사 계속'})
@@ -222,7 +223,7 @@ def run(args,emit):
                 import mlx.core as mx
                 mx.clear_cache()
             except Exception:pass
-    if not failed and not getattr(args,'capture_only',False):
+    if not failed and diarization_enabled and not getattr(args,'capture_only',False):
         try:
             from community_pipeline import finalize
             finalize(root,args,emit)
