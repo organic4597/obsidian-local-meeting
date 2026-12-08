@@ -11,6 +11,7 @@ class SystemCapture(Capture):
         if app_pid is not None and (not isinstance(app_pid,int) or isinstance(app_pid,bool) or app_pid<=0):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
         self.helper=str(Path(helper).resolve());self.app_pid=app_pid;self.proc=None;self.reader=None;self.stderr_thread=None
         self.ready=threading.Event();self.stderr=[];self.ending=False
+        self.diagnostics={**self.diagnostics,'deviceSwitches':0,'lastDeviceSwitch':''}
     def start(self):
         # Load filtering libraries before the real-time callback begins; importing
         # them concurrently with the ASR model can otherwise exhaust the audio buffer.
@@ -41,6 +42,8 @@ class SystemCapture(Capture):
         for raw in self.proc.stderr:
             line=raw.decode('utf-8','replace').strip()
             if line=='READY 48000 2': self.ready.set()
+            elif line.startswith('SWITCHED '):
+                self.diagnostics={**self.diagnostics,'deviceSwitches':int(self.diagnostics.get('deviceSwitches',0))+1,'lastDeviceSwitch':line[9:].strip()}
             elif line:self.stderr.append(line)
         self.ready.set()
     def _read(self):

@@ -44,3 +44,21 @@ sys.stderr.write('READY 48000 2\\n');sys.stderr.flush();time.sleep(.2);sys.exit(
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pid=0)
             self.assertFalse((Path(tmp)/'recording.wav').exists())
+    def test_device_switch_event_preserves_continuous_wav_and_records_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h=self.helper(tmp,"""import struct,sys
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+block=struct.pack('<ff',.2,.2)*4800
+for _ in range(5):sys.stdout.buffer.write(block);sys.stdout.buffer.flush()
+sys.stderr.write('SWITCHED 180 AirPods Pro\\n');sys.stderr.flush()
+for _ in range(5):sys.stdout.buffer.write(block);sys.stdout.buffer.flush()
+sys.stdin.readline()
+""")
+            events=[];c=SystemCapture(tmp,events.append,h,seconds=2);c.start()
+            deadline=time.monotonic()+5
+            while c.diagnostics['samples']<16000 and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            self.assertEqual(c.diagnostics['deviceSwitches'],1)
+            self.assertIn('AirPods Pro',c.diagnostics['lastDeviceSwitch'])
+            with wave.open(str(Path(tmp)/'recording.wav'),'rb') as w:
+                self.assertEqual(w.getnframes(),16000)
