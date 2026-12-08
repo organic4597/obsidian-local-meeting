@@ -1,14 +1,26 @@
-"""Offline load checks, separate processes to avoid keeping three models in memory."""
+"""Offline load checks, separate processes to avoid keeping multiple models in memory."""
+import json
+from pathlib import Path
 import sys
 
 kind, path = sys.argv[1:]
 if kind == 'asr':
     import numpy as np
-    from mlx_qwen3_asr import Session
-    session = Session(model=path)
-    assert all(callable(getattr(session, name, None)) for name in ('init_streaming', 'feed_audio', 'finish_streaming'))
-    # Load and execute the encoder/decoder without opening an audio device.
-    session.transcribe(np.zeros(16000, dtype=np.float32), language='Korean')
+    model_type = 'qwen3_asr'
+    try:
+        model_type = json.loads((Path(path) / 'config.json').read_text()).get('model_type', 'qwen3_asr')
+    except (OSError, ValueError):
+        pass
+    if model_type == 'cohere_asr_v2':
+        from mlx_audio.stt import load
+        model = load(path)
+        model.generate(np.zeros(16000, dtype=np.float32), language='ko', sample_rate=16000, transcript_mode='clean', word_timestamps=True)
+    else:
+        from mlx_qwen3_asr import Session
+        session = Session(model=path)
+        assert all(callable(getattr(session, name, None)) for name in ('init_streaming', 'feed_audio', 'finish_streaming'))
+        # Load and execute the encoder/decoder without opening an audio device.
+        session.transcribe(np.zeros(16000, dtype=np.float32), language='Korean')
 elif kind == 'aligner':
     from mlx_qwen3_asr.forced_aligner import ForcedAligner
     aligner = ForcedAligner(path)

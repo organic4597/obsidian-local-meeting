@@ -86,7 +86,8 @@ def environment(root, role, recipe):
         # Resuming a failed download/install is safe: uv verifies pinned wheel hashes.
         run([HERE / 'uv', 'pip', 'sync', '--python', python, '--require-hashes', '--only-binary', ':all:', lock])
     run([HERE / 'uv', 'pip', 'check', '--python', python])
-    modules = 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp' if role == 'asr' else 'import torch, torchaudio, pyannote.audio; assert torch.backends.mps.is_available(), "MPS unavailable"'
+    asr_imports = 'import mlx.core, mlx_audio, sounddevice, scipy, soynlp' if recipe.get('asrBackend') == 'cohere_asr_v2' else 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp'
+    modules = asr_imports if role == 'asr' else 'import torch, torchaudio, pyannote.audio; assert torch.backends.mps.is_available(), "MPS unavailable"'
     run([python, '-c', modules])
     atomic_json(receipt, expected)
     return python
@@ -121,7 +122,7 @@ def download_models(recipe, interactive):
     from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
     result = {}
     # Check gated-model access before downloading the much larger public ASR model.
-    for kind in ('community', 'asr', 'aligner'):
+    for kind in [k for k in ('community', 'asr', 'aligner') if k in recipe['models']]:
         spec = recipe['models'][kind]
         print('모델 준비: ' + spec['repo'], flush=True)
         def download():
@@ -147,7 +148,8 @@ def model_health(runtime):
     """Serial offline model loads; a generated silent tensor is never played aloud."""
     offline = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true')
     run([runtime['python'], HERE / 'verify_models.py', 'asr', runtime['model']], env=offline)
-    run([runtime['python'], HERE / 'verify_models.py', 'aligner', runtime['alignerModel']], env=offline)
+    if runtime.get('alignerModel'):
+        run([runtime['python'], HERE / 'verify_models.py', 'aligner', runtime['alignerModel']], env=offline)
     run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
 
 def finish(root, runtime, receipt):
@@ -193,22 +195,27 @@ def main():
         # Hugging Face runs in the isolated ASR environment, which owns its dependencies.
         run([python, HERE / 'setup_runtime.py', '--download-models', HERE / 'recipe.json', models_file, '0' if args.non_interactive else '1'])
         models = json.loads(models_file.read_text())
-        output = root / 'models' / ('asr-' + recipe['models']['asr']['revision'][:12] + '-q8')
-        expected = {'sourceRevision': recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
-        conversion = output / 'installer-conversion.json'
-        print('[4/5] 한국어 음성 인식 모델 8비트 준비', flush=True)
-        if not conversion.exists():
-            if output.exists():
-                # Conversion completed but the receipt write was interrupted: validate its provenance.
-                saved = json.loads((output / 'conversion.json').read_text())
-                if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
-                    raise RuntimeError('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: ' + str(output))
-            else:
-                run([python, support / 'tools/prepare_model.py', '--source', models['asr'], '--output', output, '--bits', '8'])
-            atomic_json(conversion, expected)
-        elif json.loads(conversion.read_text()) != expected:
-            raise RuntimeError('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.')
-        runtime = {'python': str(python), 'model': str(output), 'communityPython': str(community_python), 'communityModel': models['community'], 'alignerModel': models['aligner']}
+        if recipe['models']['asr'].get('prequantized'):
+            model_path = models['asr']
+            print('[4/5] 사전 양자화된 MLX 음성 인식 모델 사용 — 별도 변환을 생략합니다.', flush=True)
+        else:
+            output = root / 'models' / ('asr-' + recipe['models']['asr']['revision'][:12] + '-q8')
+            expected = {'sourceRevision': recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
+            conversion = output / 'installer-conversion.json'
+            print('[4/5] 한국어 음성 인식 모델 8비트 준비', flush=True)
+            if not conversion.exists():
+                if output.exists():
+                    # Conversion completed but the receipt write was interrupted: validate its provenance.
+                    saved = json.loads((output / 'conversion.json').read_text())
+                    if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
+                        raise RuntimeError('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: ' + str(output))
+                else:
+                    run([python, support / 'tools/prepare_model.py', '--source', models['asr'], '--output', output, '--bits', '8'])
+                atomic_json(conversion, expected)
+            elif json.loads(conversion.read_text()) != expected:
+                raise RuntimeError('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.')
+            model_path = str(output)
+        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': str(community_python), 'communityModel': models['community'], 'alignerModel': models.get('aligner', '')}
         print('[5/5] 네트워크 없이 모델 검사 및 연결 정보 저장', flush=True)
         finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': recipe, 'runtime': runtime})
         print('\n============================================================', flush=True)

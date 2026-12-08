@@ -45,8 +45,8 @@ if __name__=='__main__':
     os.environ.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1')
     p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--id',required=True);p.add_argument('--request');p.add_argument('--output-root');a=p.parse_args()
     with contextlib.redirect_stdout(sys.stderr):
-        from mlx_qwen3_asr import Session
-        root=Path(a.session);config=json.loads((root/'pipeline.json').read_text());session=Session(model=a.model);override=None
+        from asr_backend import load_asr_backend
+        root=Path(a.session);config=json.loads((root/'pipeline.json').read_text());session=load_asr_backend(a.model,transcript_mode=config.get('transcriptMode','clean'));override=None
         if a.request:
             request=Path(a.request)
             if request.stat().st_size>100000:raise ValueError('재전사 요청이 너무 큽니다.')

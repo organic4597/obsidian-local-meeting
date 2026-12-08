@@ -52,3 +52,25 @@ def align(root,model,emit,turns=None,output_root=None,previous=None):
                     results[s['id']]={'text':s['text'],'words':offsets(s['text'],words,s['start'],s['end'])}
                 except Exception:results[s['id']]={'text':s['text'],'words':[],'reviewRequired':True}
     write_atomic(target,{'sourceHash':signature,'segments':results});return results
+
+
+def native_align(root,turns=None):
+    """Reuse word timings produced natively by Cohere Transcribe 2 without loading ForcedAligner."""
+    root=Path(root);native_path=root/'native-alignment.json';transcript_path=root/'transcript.json'
+    if not native_path.exists() or not transcript_path.exists():return None
+    saved=json.loads(native_path.read_text()).get('segments',{})
+    if not isinstance(saved,dict):return None
+    segments=json.loads(transcript_path.read_text()).get('segments',[])
+    results={}
+    for s in segments:
+        if not s.get('text','').strip():continue
+        if turns is not None:
+            duration={}
+            for t in turns:
+                overlap=max(0,min(s['end'],t['end'])-max(s['start'],t['start']))
+                duration[t['speaker']]=duration.get(t['speaker'],0)+overlap
+            if sum(ms>=250 for ms in duration.values())<2:continue
+        entry=saved.get(s['id'])
+        if entry and entry.get('text')==s['text']:
+            results[s['id']]=entry
+    return results

@@ -19,8 +19,8 @@ def run(root,args,emit,session=None,locked=False):
         if not ids:return {'items':{},'pending':[],'candidateFile':None}
         if session is None:
             with contextlib.redirect_stdout(sys.stderr):
-                from mlx_qwen3_asr import Session
-                session=Session(model=args.model)
+                from asr_backend import load_asr_backend
+                session=load_asr_backend(args.model,transcript_mode=cfg.get('transcriptMode','clean'))
         context=''
         if previous:from quality import write_atomic;write_atomic(out/'retranscription.json',{k:v for k,v in previous.items() if k!='candidateFile'})
         remaining=[id for id in ids if not previous or id not in previous.get('items',{}) or id in previous.get('pending',[])]

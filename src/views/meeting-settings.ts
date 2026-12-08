@@ -4,6 +4,7 @@ import {addFolderInput,VaultFolderSuggest} from '../folder-suggest';
 import {AIControlsModal,AIHost} from '../ai-ui';
 
 export type PostprocessConcurrencyMode='auto'|'concurrent'|'defer';
+export type TranscriptStyle='clean'|'verbatim';
 
 export interface MeetingSettingsHost extends Plugin, AIHost {
   bridge?:unknown;
@@ -18,6 +19,7 @@ export interface MeetingSettingsHost extends Plugin, AIHost {
     paragraphPauseSeconds:number;
     expectedSpeakers:number;
     postprocessConcurrency:PostprocessConcurrencyMode;
+    transcriptStyle:TranscriptStyle;
   };
   connectLocalRuntime():Promise<string[]>;
   setAISkill(id:AISkillId,enabled:boolean):Promise<void>;
@@ -46,6 +48,7 @@ export class MeetingSettings extends PluginSettingTab {
         {name:'회의 오디오 저장 폴더',desc:'새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.',render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}}
       ]},
       {type:'group',heading:'전사',items:[
+        {name:'전사 스타일',desc:'Cohere Transcribe 2 사용 시 추임새·말더듬을 자동 정리할지 원문 그대로 남길지 선택합니다. 새 회의부터 적용합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({clean:'깔끔하게 (추임새 정리 · 기본)',verbatim:'원문 그대로 (추임새 포함)'}).setValue(p.settings.transcriptStyle).onChange(async value=>{const prior=p.settings.transcriptStyle;p.settings.transcriptStyle=value as TranscriptStyle;try{await p.saveData(p.settings);}catch(error){p.settings.transcriptStyle=prior;d.setValue(prior);new Notice(String(error));}}));}},
         {name:'같은 화자 문단 나누기',desc:'말 사이의 빈 구간이 이 시간 이상이면 새 문단으로 기록합니다. 새 회의부터 적용합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({'2':'2초','2.5':'2.5초 (기본)','3':'3초'}).setValue(String(p.settings.paragraphPauseSeconds)).onChange(async value=>{const prior=p.settings.paragraphPauseSeconds;p.settings.paragraphPauseSeconds=Number(value);try{await p.saveData(p.settings);}catch(error){p.settings.paragraphPauseSeconds=prior;d.setValue(String(prior));new Notice(String(error));}}));}},
         {name:'예상 발언 인원',desc:'회의 시작 창의 기본값입니다. 최대 또는 고정 화자 수 방식은 회의마다 선택할 수 있습니다.',render:setting=>{setting.addDropdown(d=>{d.addOption('0','지정 안 함');for(let i=1;i<=32;i++)d.addOption(String(i),i+'명');d.setValue(String(p.settings.expectedSpeakers)).onChange(async value=>{const prior=p.settings.expectedSpeakers;p.settings.expectedSpeakers=Number(value);try{await p.saveData(p.settings);}catch(error){p.settings.expectedSpeakers=prior;d.setValue(String(prior));new Notice(String(error));}});});}},
         {name:'연속 녹음 중 이전 회의 후처리',desc:'자동은 24GB 이상 Mac에서 이전 화자 구분을 계속 실행하고, 16GB 이하에서는 메모리 보호를 위해 새 녹음이 끝날 때까지 잠시 보류합니다. 의심 구간 재전사는 항상 유휴 시 실행합니다.',render:setting=>{setting.addDropdown(d=>d.addOptions({auto:'자동 (24GB+ 동시 / 16GB 보호)',concurrent:'항상 동시 실행',defer:'녹음 중 보류 (메모리 보호)'}).setValue(p.settings.postprocessConcurrency).onChange(async value=>{const prior=p.settings.postprocessConcurrency;p.settings.postprocessConcurrency=value as PostprocessConcurrencyMode;try{await p.saveData(p.settings);}catch(error){p.settings.postprocessConcurrency=prior;d.setValue(prior);new Notice(String(error));}}));}},
