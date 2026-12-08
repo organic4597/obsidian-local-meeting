@@ -1,6 +1,6 @@
 # Local Meeting 개발 로드맵 (v0.16.0 → v1.0.0 개정판)
 
-> 기준일: 2026-12-08 · 기준 브랜치: `codex/community-distribution` (`0.16.0` 준비, 정식 공개본 `v0.15.0`)  
+> 기준일: 2026-12-08 · 기준 브랜치: `develop` (`0.16.0` 준비, 정식 공개본 `v0.15.0` · 관리 계정: `organic4597`)  
 > 대상 환경: Apple Silicon macOS 15+ · Obsidian Desktop (1~2인 메인테이너 기준)
 
 ---
@@ -32,11 +32,12 @@
 
 | 우선순위 | 목표 버전 | 선행 리팩토링 (Enabler) | 핵심 기능·안정화 과제 | 예상 기간 | 변경 레이어 |
 |---|---|---|---|---|---|
-| **P0-0** | `v0.16.0` | 개발 도구 `npm audit` 정리 + 경량 PR CI 워크플로 구축 | 커뮤니티 스토어 제출 마감, 외부 `installer/` 새 Mac 실환경 검증, OAuth 공개 적합성 확정 | 약 1주 | `.github/`, `installer/`, `docs/` |
-| **P0-1** | `v0.16.1` | **[R1]** `src/main.ts`(754줄) 상태·UI 분리 → `CaptureController` + `PostProcessQueue` + 불변 세션 스냅샷 | **연속 녹음 지원 (Capture-First 비동기 후처리 큐)** — 후처리 대기 없이 즉시 다음 회의 녹음 | 약 1.5~2주 | `src/`, `worker/` |
-| **P0-2** | `v0.16.2` | **[R2]** `ProcessSupervisor` 통합(`spawn`/`execFile` 일원화, 타임아웃·`SIGKILL`, `community_diarize` 부모 소멸 감지) | **좀비·고아 워커 차단** + **초기 2~3초 무음 캡처(TCC 권한 누락) 조기 경고** | 약 1~1.5주 | `src/`, `worker/` |
-| **P1-1** | `v0.17.0` | **[R3]** Swift 코어오디오 장치 변경 감지 및 재초기화 계층 + IPC 이벤트 계약 픽스처 고정 | **에어팟 탈착 등 입력 장치 전환 시 녹음 끊김 방어** + 중단 세션 자동 복구 안내 | 약 2주 | `native/`, `worker/`, `src/`, `tests/` |
-| **P1-2** | `v0.17.x` | **[R4]** 릴리즈 빌드·서명·공증 파이프라인 자동화 | **Apple 코드 서명·공증(Notarization)** + 외부 설치기 비개발자 온보딩 UX 개선 | 약 2~3주 | `native/`, `installer/`, `scripts/`, `.github/` |
+| **P0-0** | `v0.16.0` | 개발 도구 `npm audit` 정리 + 경량 PR CI 워크플로 구축 `[완료]` | 커뮤니티 스토어 제출 마감, 외부 `installer/` 새 Mac 실환경 검증, OAuth 공개 적합성 확정 | 약 1주 | `.github/`, `installer/`, `docs/` |
+| **P0-1** | `v0.16.1` | **[R1]** `src/main.ts` 상태·UI 분리 → `CaptureController` + `PostProcessQueue` + 불변 세션 스냅샷 `[완료]` | **연속 녹음 지원 (Capture-First 비동기 후처리 큐)** — 24GB+ 병렬 / 16GB 지연 실행 `[완료]` | 약 1.5~2주 | `src/`, `worker/` |
+| **P0-2** | `v0.16.2` | **[R2]** `ProcessSupervisor` 통합(`spawn`/`execFile` 일원화, `SIGKILL`, 부모 소멸 감지) `[완료]` | **좀비·고아 워커 차단** + **초기 3초 무음 캡처 조기 경고** `[완료]` | 약 1~1.5주 | `src/`, `worker/` |
+| **P1-1** | `v0.17.0` | **[R3]** Swift 코어오디오 장치 변경 감지·재초기화 + IPC 이벤트 계약 픽스처 고정 `[완료]` | **에어팟 탈착 등 입력 장치 전환 방어** + 중단 세션 자동 복구 안내 `[완료]` | 약 2주 | `native/`, `worker/`, `src/`, `tests/` |
+| **P1-2** | `v0.17.x` | **[R4]** 릴리즈 빌드·서명·공증 파이프라인 자동화 (워크플로·설치기 UX 선행 완료) | **Apple 코드 서명·공증(Notarization)** + 외부 설치기 비개발자 온보딩 UX 개선 | 약 2~3주 | `native/`, `installer/`, `scripts/`, `.github/` |
+| **P1-3** | `v0.17.x` | **[R4-b]** 후처리 파이프라인 화자 구분 분기(`diarization: on/off`) 및 런타임 준비 검사 모드별 분리 | **화자 구분 On/Off (전사·요약 전용 고속 모드)** — 화자 분리 불필요 시 Community-1 생략·즉시 요약 + 사후 재분석 지원 | 약 1주 | `src/`, `worker/`, `tests/` |
 | **P2-1** | `v0.18.0` | **[R5]** `SummaryProvider` 인터페이스 추상화 및 로컬 LLM용 스키마 완화/재시도 계층 | **로컬 LLM(Ollama / MLX-LM) 순차 요약 백엔드** (완전 오프라인 요약 완결성) | 약 2~3주 | `src/`, `tests/` |
 | **P2-2** | `v0.18.x` | **[R6]** 후처리 선점(Graceful Preemption) 신호 및 파생 파일 무결성 검증 정리기 | **사양별 후처리 스케줄러(선점 / 24GB+ Opt-in 병렬)** + 완료 세션 `queue/*.pcm` 선택 정리 | 약 1.5~2주 | `src/`, `worker/` |
 | **P2-3** | `v0.19.0` | `CalendarBridge.swift` 이벤트 `attendees` 필드 확장 | **EventKit 참석자 명단 연계 화자 프로필 후보 부스팅** (원클릭 승인 UI) | 약 1~2주 | `native/`, `src/` |
@@ -92,6 +93,15 @@
 - **서명·공증 자동화 (R4)**: GitHub Actions macOS Apple Silicon 러너에서 `CalendarBridge`, `Local Meeting Audio.app`, 별도 지원 패키지를 Apple Developer ID로 코드 서명 및 공증(Notarization)해 Gatekeeper 경고 제거(현재 `scripts/build_native.sh`의 ad-hoc `--sign -` 대체).
 - **비개발자 외부 설치 UX**: Obsidian 정책을 준수하는 외부 설치기 구조를 유지하면서, `.command` 셸 실행 대신 직관적인 단계별 진행 표시·체크섬·이어받기·Community-1 약관 안내가 통합된 배포 형태(서명된 `.pkg` 또는 경량 macOS 설치 앱)로 개선.
 - **DoD**: 서명·공증 검증(`spctl --assess`, `codesign --verify`) 통과 및 비개발자 기준 터미널 명령 입력 없이 외부 설치기 실행 → Obsidian 자동 재연결까지 완료.
+
+#### [P1-3] 화자 구분 On/Off — 전사·요약 전용 고속 모드 (`v0.17.x`)
+- **배경**: 강의·세미나·1인 메모·단순 회의 요약처럼 누가 말했는지 나눌 필요가 없는 경우, Community-1/MPS 화자 분리 대기 시간과 메모리 점유(및 Hugging Face 게이트 모델 의존성)를 생략하고 곧바로 본문 확정·AI 요약으로 넘어갈 수 있어야 합니다.
+- **설정 및 UX**:
+  - 플러그인 기본 설정(`화자 구분 사용` On/Off 기본값)과 새 회의 시작 전 토글(이번 회의만 끄기/켜기)을 제공합니다.
+  - Off 선택 시 실시간 잠정 화자 구분과 종료 후 `community_pipeline` / `community_diarize` 실행을 건너뛰고, 전사 확정 즉시 화자 접두사 없는 문단 형식(시간 표시 옵션은 유지)으로 노트를 마감한 뒤 선택적 AI 요약으로 직행합니다.
+  - **사후 재분석 보존**: Off로 기록한 회의도 원본 `recording.wav`와 세션 메타데이터를 동일하게 보존하므로, 추후 필요 시 상세 보기의 **Community-1 재분석**으로 언제든 화자 구분을 추가 실행할 수 있습니다.
+  - **런타임 검사 분리 (R4-b)**: 화자 구분 Off 모드에서는 Community-1 모델이 미설치된 환경에서도 녹음·전사·요약이 차단되지 않도록 `src/local-runtime.ts` 준비 검사를 모드별로 분리합니다(추후 설치기 `--asr-only` 경량 설치 옵션 확장 기반).
+- **DoD**: 화자 구분 Off로 회의 종료 시 Community-1 프로세스 기동 0회 및 즉시 요약 가능; 동일 세션 사후 재분석 시 기존 필기·수동 수정 보호 유지; Community-1 미설치 상태에서도 Off 모드 녹음·전사 정상 통과.
 
 ---
 
