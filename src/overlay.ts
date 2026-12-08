@@ -13,7 +13,7 @@ export function attachOverlayDrag(options:Options){
   let suppressClickUntil=0;
   function apply(position:OverlayPosition){
     const rect=button.getBoundingClientRect();const p=clampOverlay(position,rect.width,rect.height,win.innerWidth,win.innerHeight);
-    overlay.style.right='auto';overlay.style.left=`${p.x}px`;overlay.style.top=`${p.y}px`;return p;
+    overlay.classList.add('lm-positioned');overlay.style.left=`${p.x}px`;overlay.style.top=`${p.y}px`;return p;
   }
   function refreshPosition(){
     if(gesture||!button.isConnected)return;
@@ -26,7 +26,7 @@ export function attachOverlayDrag(options:Options){
     const left=Math.max(inset,Math.min(rect.right-width,win.innerWidth-width-inset));
     const below=rect.bottom+8,above=rect.top-height-8;
     const top=below+height<=win.innerHeight-inset?below:Math.max(inset,above);
-    menu.style.right='auto';menu.style.left=`${left-rect.left}px`;menu.style.top=`${top-rect.top}px`;
+    menu.classList.add('lm-positioned');menu.style.left=`${left-rect.left}px`;menu.style.top=`${top-rect.top}px`;
   }
   function finish(event:PointerEvent){
     if(!gesture||event.pointerId!==gesture.id)return;

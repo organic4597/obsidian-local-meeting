@@ -1,3 +1,4 @@
+import {setTimeout,clearTimeout} from 'node:timers';
 import {spawn} from 'node:child_process';
 export interface Term {schemaVersion:1;id:string;canonical:string;pronunciations:string[];observedErrors:string[];contextTags:string[];category:string;scope:{kind:'meeting'|'project'|'vault'|'personal';id:string};recognitionHint:boolean;postprocess:'hint'|'normalize'|'suggest';confirmedByUser:boolean;enabled:boolean;revision:number;}
 export interface DictionarySnapshot {schemaVersion:1;enabled:boolean;project:string;revision:string;terms:Term[];conflicts:{alias:string;terms:string[]}[];}

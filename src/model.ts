@@ -28,9 +28,8 @@ export function rebaseAnchors(meeting:Meeting,before:string,after:string){
 }
 const legacyLine=(line:string)=>line.replace(/^\*\*\[\d\d:\d\d:\d\d\] (.*?)\*\*:\s?/, '$1: ');
 export function cleanLegacyNote(note:string):string {
- let managed=false;
  return note.split('\n').filter(line=>{
-  if(/^\s*<!--\s*\/?lm:[a-zA-Z0-9-]+:[a-zA-Z0-9_-]+\s*-->\s*$/.test(line)){managed=!/^\s*<!--\s*\/lm:/.test(line);return false;}
+  if(/^\s*<!--\s*\/?lm:[a-zA-Z0-9-]+:[a-zA-Z0-9_-]+\s*-->\s*$/.test(line)){return false;}
   if(/^## 회의 기록 \(/.test(line)||/^> 로컬 전사 · 화자 구분 미연결/.test(line))return false;
   return true;
  }).map(legacyLine).join('\n');
@@ -67,7 +66,7 @@ export function patchSegment(note:string,meeting:Meeting,segment:Segment,showTim
  };
  if(!anchor){
   // Join only the exact untouched separator produced by this plugin. User notes stay separate.
-  if(canLink&&!previousAnchor!.locked&&note.slice(previousAnchor!.to)==='\n\n')return replace(previousAnchor!.to,previousAnchor!.to,' ',body(),true);
+  if(canLink&&!previousAnchor.locked&&note.slice(previousAnchor.to)==='\n\n')return replace(previousAnchor.to,previousAnchor.to,' ',body(),true);
   const prefix=note.length?(note.endsWith('\n\n')?'':note.endsWith('\n')?'\n':'\n\n'):'';
   const result=replace(note.length,note.length,prefix,segmentText(segment,meeting.speakers,showTime,showSpeaker),false)+'\n\n';meeting.noteSnapshot=result;return result;
  }
@@ -76,7 +75,7 @@ export function patchSegment(note:string,meeting:Meeting,segment:Segment,showTim
  if(current!==meeting.rendered[segment.id])anchor.locked=true;
  if(anchor.locked&&(mode==='normal'||current.includes('\n')))return note;
  const gap=previousAnchor&&!previousAnchor.deleted?note.slice(previousAnchor.to,anchor.from):undefined;
- const inline=!!canLink&&(wasInline||(!anchor.locked&&!previousAnchor!.locked&&gap==='\n\n'));
+ const inline=!!canLink&&(wasInline||(!anchor.locked&&!previousAnchor.locked&&gap==='\n\n'));
  let next=inline?body():segmentText(segment,meeting.speakers,showTime,showSpeaker);
  const previouslyShown=anchor.speakerShown!==false;
  if(anchor.locked){
@@ -86,7 +85,7 @@ export function patchSegment(note:string,meeting:Meeting,segment:Segment,showTim
   else if(showSpeaker&&mode==='speaker'&&!wasInline){const previousName=(old??'').replace(/^\(\d\d:\d\d:\d\d\) /,'').split(': ')[0];if(previousName&&next.startsWith(previousName+': '))next=speakerName(segment,meeting.speakers)+next.slice(previousName.length);}
   if(showTime&&!inline)next=`(${timestamp(segment.start)}) `+next;
  }
- if(inline&&!wasInline)return replace(previousAnchor!.to,anchor.to,' ',next,true);
+ if(inline&&!wasInline)return replace(previousAnchor.to,anchor.to,' ',next,true);
  if(!inline&&wasInline&&(gap===' '||gap===''))return replace(previousAnchor!.to,anchor.to,'\n\n',next,false);
  return replace(anchor.from,anchor.to,'',next,inline);
 }

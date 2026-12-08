@@ -50,7 +50,7 @@ export class TextReveal {
 export function planPreviewCommit(meeting:Meeting,before:string,showTime=false){
  const copy=structuredClone(meeting);copy.rendered={};copy.anchors={};copy.noteSnapshot=before;
  const plan=transcriptChanges(before,copy,copy.segments.map(s=>s.id),showTime,'normal',true);
- return {before,after:plan.text,rendered:copy.rendered,anchors:copy.anchors!,changes:plan.changes};
+ return {before,after:plan.text,rendered:copy.rendered,anchors:copy.anchors,changes:plan.changes};
 }
 /** Exact recovery never guesses whether an unrelated edit is a prior plugin write. */
 export function recoverPreviewCommit(meeting:Meeting,doc:string){

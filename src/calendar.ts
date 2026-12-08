@@ -1,14 +1,16 @@
+import {setTimeout,clearTimeout} from 'node:timers';
+import {jsonObject} from './json-value';
 import {App,Modal,Notice,TFile,setIcon} from 'obsidian';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {CalendarInfo,CalendarEvent,dayKey,dateFromKey,monthDays,eventsOnDay,defaultEventTimes,localDateTime,eventTime,eventValidation,eventDateLabel,allDayBounds} from './calendar-model';
 export {CalendarInfo as Calendar} from './calendar-model';
-export function calendarCall<T=any>(helper:string,request:Record<string,unknown>):Promise<T>{return new Promise((resolve,reject)=>{
+export function calendarCall<T=unknown>(helper:string,request:Record<string,unknown>):Promise<T>{return new Promise((resolve,reject)=>{
  const child=spawn(helper,[],{shell:false,stdio:'pipe'});let out='',err='',settled=false;
  const finish=(error?:Error,value?:T)=>{if(settled)return;settled=true;clearTimeout(timer);if(error)reject(error);else resolve(value!);};
  const timer=setTimeout(()=>{finish(new Error('캘린더 응답을 기다리고 있습니다. macOS 접근 허용 창을 확인한 뒤 다시 시도해 주세요.'));child.kill();},90000);
- child.on('error',e=>finish(e));child.stdin.on('error',e=>finish(e));child.stdout.on('data',chunk=>{out+=chunk.toString();if(out.length>5_000_000){finish(new Error('일정 데이터가 너무 큽니다. 캘린더를 하나씩 선택해 주세요.'));child.kill();}});child.stderr.on('data',chunk=>{err=(err+chunk.toString()).slice(-1000);});
- child.on('close',()=>{try{const result=JSON.parse(out);if(result.error)finish(new Error(result.error));else finish(undefined,result);}catch{finish(new Error(err||'캘린더 응답을 읽을 수 없습니다. 다시 불러와 주세요.'));}});child.stdin.end(JSON.stringify(request)+'\n');
+ child.on('error',e=>finish(e));child.stdin.on('error',e=>finish(e));child.stdout.on('data',(chunk:Buffer)=>{out+=chunk.toString();if(out.length>5_000_000){finish(new Error('일정 데이터가 너무 큽니다. 캘린더를 하나씩 선택해 주세요.'));child.kill();}});child.stderr.on('data',(chunk:Buffer)=>{err=(err+chunk.toString()).slice(-1000);});
+ child.on('close',()=>{try{const result=jsonObject(out);if(typeof result.error==='string')finish(new Error(result.error));else finish(undefined,result as T);}catch{finish(new Error(err||'캘린더 응답을 읽을 수 없습니다. 다시 불러와 주세요.'));}});child.stdin.end(JSON.stringify(request)+'\n');
 });}
 interface CalendarOptions {helper:string;calendarId:string;saveCalendar:(id:string)=>Promise<void>;}
 const dayLabel=(date:Date)=>date.toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'long'});
@@ -22,7 +24,7 @@ export class CalendarModal extends Modal {
  constructor(app:App,private options:CalendarOptions){super(app);this.calendarId=options.calendarId;}
  onOpen(){this.modalEl.addClass('lm-calendar-modal');this.setTitle('캘린더');const c=this.contentEl;c.empty();this.source=c.createDiv({cls:'lm-calendar-source'});this.toolbar=c.createDiv({cls:'lm-calendar-toolbar'});this.banner=c.createDiv({cls:'lm-inline-status',attr:{role:'status','aria-live':'polite'}});this.body=c.createDiv({cls:'lm-calendar-body'});this.updated=c.createDiv({cls:'lm-calendar-updated'});this.render();void this.loadCalendars();}
  onClose(){this.closed=true;this.request++;}
- private render(){if(this.closed)return;const focusDate=this.body.contains(document.activeElement)&&document.activeElement?.classList.contains('lm-date-button');this.source.empty();this.toolbar.empty();this.banner.empty();this.body.empty();
+ private render(){if(this.closed)return;const focusDate=this.body.contains(this.body.ownerDocument.activeElement)&&this.body.ownerDocument.activeElement?.classList.contains('lm-date-button');this.source.empty();this.toolbar.empty();this.banner.empty();this.body.empty();
  const current=this.calendars.find(x=>x.id===this.calendarId);this.source.createSpan({cls:'lm-connection-dot',attr:{style:this.error?'background:var(--text-error)':this.connecting?'background:var(--text-faint)':''}});this.source.createSpan({text:this.connecting?'Mac 캘린더 연결 중…':this.calendarId==='__all__'?'연결된 모든 캘린더':current?`${current.source} · ${current.title}`:'캘린더를 선택해 주세요'});
  const nav=this.toolbar.createDiv({cls:'lm-calendar-navigation'});iconButton(nav,'chevron-left','이전 달',()=>this.changeMonth(-1));nav.createEl('h3',{text:this.month.toLocaleDateString('ko-KR',{year:'numeric',month:'long'})});iconButton(nav,'chevron-right','다음 달',()=>this.changeMonth(1));
  const today=nav.createEl('button',{text:'오늘',cls:'lm-button-quiet'});today.disabled=this.connecting;today.addEventListener('click',()=>{const now=new Date();this.month=new Date(now.getFullYear(),now.getMonth(),1);this.selected=dayKey(now);void this.loadEvents();});

@@ -1,6 +1,6 @@
 import {textEdits} from './text-edits';
 import {ChangeSet} from '@codemirror/state';
-import {Meeting,NoteTiming} from './model';
+import {Meeting} from './model';
 export interface NoteClock {audioMs:number;uncertaintyMs:number;source:'capture-clock'|'estimated';wallMs:number;}
 export function noteClock(diagnostics:Record<string,unknown>,now:number):NoteClock|null{
  const samples=Number(diagnostics.samples),rate=Number(diagnostics.sampleRate),at=Number(diagnostics.captureWallTimeMs);

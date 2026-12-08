@@ -35,5 +35,10 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "eslint-plugin-n": {
+      "minimatch": "^11.0.1"
+    }
+  }
 }

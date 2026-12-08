@@ -1,6 +1,8 @@
+import {setTimeout,clearTimeout} from 'node:timers';
+import {jsonObject,isObject} from './json-value';
 import {randomBytes,randomUUID,createHash,timingSafeEqual} from 'node:crypto';
 import {createServer,Server} from 'node:http';
-import {createLocalJWKSet,jwtVerify} from 'jose';
+import {createLocalJWKSet,jwtVerify,JSONWebKeySet} from 'jose';
 import {OpenAITransport,openAIRequest,requireSuccess} from './openai-http';
 const ISSUER='https://auth.openai.com',RESOURCE='https://api.openai.com/v1';
 const AUTHORIZE=ISSUER+'/api/accounts/authorize',TOKEN=ISSUER+'/api/accounts/oauth/token';
@@ -37,7 +39,7 @@ export class ChatGPTAuth {
      if(!code||!/^oaiapp_[a-zA-Z0-9_-]+$/.test(issued)||p.clientId!=='dynamic_agent_client'&&issued!==p.clientId)throw new Error('OpenAI 앱 등록 정보를 확인하지 못했습니다.');
      if(!selected){d.draftClientId=issued;await this.save();}
      const r=await this.http(TOKEN,'POST',{'content-type':'application/x-www-form-urlencoded'},new URLSearchParams({grant_type:'authorization_code',client_id:issued,code,code_verifier:p.verifier,redirect_uri:p.redirect,resource:RESOURCE}).toString());requireSuccess(r);
-     const t=JSON.parse(r.text);const identity=await this.verify(t.id_token,issued,p.nonce);
+     const t=jsonObject(r.text);const identity=await this.verify(t.id_token,issued,p.nonce);
      if(selected&&identity.sub!==selected.subject)throw new Error('선택한 계정과 로그인한 계정이 다릅니다. 새 계정 추가를 사용해 주세요.');
      if(generation!==this.generation)throw new Error('Sign-in cancelled');
      const account=this.tokens(t,{id:issued+':'+identity.sub,clientId:issued,subject:identity.sub!,email:typeof identity.email==='string'?identity.email:'',scopes:[],expiresAt:0,welcomed:selected?.welcomed});
@@ -58,30 +60,30 @@ export class ChatGPTAuth {
  }
  cancel(){this.generation++;this.fail(new Error('로그인을 취소했습니다.'));}
  private fail(error:Error){const p=this.pending;if(!p)return;this.pending=undefined;clearTimeout(p.timer);p.server.close();p.reject(error);}
- private async verify(token:unknown,clientId:string,nonce?:string){if(typeof token!=='string')throw new Error('ID token missing');if(!this.jwks){const r=await this.http(ISSUER+'/.well-known/jwks.json','GET',{});requireSuccess(r);this.jwks=createLocalJWKSet(JSON.parse(r.text));}
+ private async verify(token:unknown,clientId:string,nonce?:string){if(typeof token!=='string')throw new Error('ID token missing');if(!this.jwks){const r=await this.http(ISSUER+'/.well-known/jwks.json','GET',{});requireSuccess(r);this.jwks=createLocalJWKSet(JSON.parse(r.text) as JSONWebKeySet);}
   let result;try{result=await jwtVerify(token,this.jwks,{issuer:ISSUER,audience:clientId,requiredClaims:['sub','exp','iat'],algorithms:['RS256'],clockTolerance:5});}catch{this.jwks=undefined;throw new Error('ID token verification failed');}
   if(!result.payload.sub||nonce&&result.payload.nonce!==nonce)throw new Error('ID token identity mismatch');return result.payload;
  }
- private tokens(t:any,prior:ChatGPTAccount):ChatGPTAccount {
+ private tokens(t:Record<string,unknown>,prior:ChatGPTAccount):ChatGPTAccount {
   const scopes=typeof t.scope==='string'?t.scope.split(/\s+/):prior.scopes,direct=scopes.includes('chatgpt.tokens.use.direct');
-  if(typeof t.id_token!=='string'&&!prior.idToken||direct&&(typeof t.access_token!=='string'||!Number.isFinite(t.expires_in)||t.expires_in<=0||String(t.token_type).toLowerCase()!=='bearer'))throw new Error('Invalid OpenAI credentials');
+  if(typeof t.id_token!=='string'&&!prior.idToken||direct&&(typeof t.access_token!=='string'||typeof t.expires_in!=='number'||!Number.isFinite(t.expires_in)||t.expires_in<=0||(typeof t.token_type==='string'?t.token_type:'').toLowerCase()!=='bearer'))throw new Error('Invalid OpenAI credentials');
   const raw=t.earliest_refresh_at,numeric=typeof raw==='number'?raw:typeof raw==='string'&&/^\d+$/.test(raw)?Number(raw):undefined;const earliest=numeric!==undefined?numeric*(numeric<1e12?1000:1):typeof raw==='string'?Date.parse(raw):undefined;
-  return {...prior,accessToken:typeof t.access_token==='string'?t.access_token:undefined,refreshToken:typeof t.refresh_token==='string'?t.refresh_token:prior.refreshToken,idToken:t.id_token??prior.idToken,scopes,expiresAt:Number.isFinite(t.expires_in)?Date.now()+t.expires_in*1000:0,earliestRefreshAt:earliest};
+  return {...prior,accessToken:typeof t.access_token==='string'?t.access_token:undefined,refreshToken:typeof t.refresh_token==='string'?t.refresh_token:prior.refreshToken,idToken:typeof t.id_token==='string'?t.id_token:prior.idToken,scopes,expiresAt:typeof t.expires_in==='number'&&Number.isFinite(t.expires_in)?Date.now()+t.expires_in*1000:0,earliestRefreshAt:earliest};
  }
  async access(){
   const d=await this.load();let a=d.accounts.find(a=>a.id===d.active);if(!a?.accessToken||!a.scopes.includes('chatgpt.tokens.use.direct'))throw new Error('Continue with ChatGPT로 로그인하고 ChatGPT 사용 권한을 승인해 주세요.');
   if(a.expiresAt-Date.now()>60000)return a.accessToken;
   if(!this.refreshing){const selected=a;this.refreshing=(async()=>{if(!selected.refreshToken)throw new Error('로그인이 만료됐습니다. 다시 로그인해 주세요.');if(selected.earliestRefreshAt&&Date.now()<selected.earliestRefreshAt){if(selected.expiresAt>Date.now()+5000)return selected;throw new Error('OpenAI가 지정한 갱신 가능 시각 전입니다. 잠시 후 다시 시도해 주세요.');}
-   const r=await this.http(TOKEN,'POST',{'content-type':'application/x-www-form-urlencoded'},new URLSearchParams({grant_type:'refresh_token',client_id:selected.clientId,refresh_token:selected.refreshToken,resource:RESOURCE}).toString());requireSuccess(r);const t=JSON.parse(r.text);
+   const r=await this.http(TOKEN,'POST',{'content-type':'application/x-www-form-urlencoded'},new URLSearchParams({grant_type:'refresh_token',client_id:selected.clientId,refresh_token:selected.refreshToken,resource:RESOURCE}).toString());requireSuccess(r);const t=jsonObject(r.text);
    if(t.id_token){const identity=await this.verify(t.id_token,selected.clientId);if(identity.sub!==selected.subject)throw new Error('갱신한 계정 정보가 다릅니다.');}
    if(typeof t.refresh_token!=='string')throw new Error('갱신 토큰을 확인하지 못했습니다. 다시 로그인해 주세요.');const next=this.tokens(t,selected);d.accounts[d.accounts.findIndex(x=>x.id===selected.id)]=next;await this.save();return next;
   })().finally(()=>{this.refreshing=undefined;});}
   a=await this.refreshing;if(d.active!==a.id)throw new Error('계정이 바뀌었습니다. 다시 요청해 주세요.');if(!a.scopes.includes('chatgpt.tokens.use.direct'))throw new Error('ChatGPT 사용 권한이 해제됐습니다. 다시 로그인해 주세요.');return a.accessToken!;
  }
- async models():Promise<ModelChoice[]>{const token=await this.access(),r=await this.http(RESOURCE+'/models','GET',{authorization:'Bearer '+token});requireSuccess(r);const data=JSON.parse(r.text);if(!Array.isArray(data.models))throw new Error('ChatGPT 모델 목록을 읽을 수 없습니다.');return data.models.filter((m:any)=>m.visibility==='list'&&typeof m.slug==='string').map((m:any)=>({id:m.slug,name:typeof m.display_name==='string'?m.display_name:m.slug}));}
+ async models():Promise<ModelChoice[]>{const token=await this.access(),r=await this.http(RESOURCE+'/models','GET',{authorization:'Bearer '+token});requireSuccess(r);const data=jsonObject(r.text);if(!Array.isArray(data.models))throw new Error('ChatGPT 모델 목록을 읽을 수 없습니다.');return data.models.filter((m:unknown):m is Record<string,unknown>&{slug:string}=>isObject(m)&&m.visibility==='list'&&typeof m.slug==='string').map(m=>({id:m.slug,name:typeof m.display_name==='string'?m.display_name:m.slug}));}
  async welcome(){const d=await this.load(),a=d.accounts.find(a=>a.id===d.active);if(!a||a.welcomed||!a.scopes.includes('chatgpt.tokens.use.direct'))return false;a.welcomed=true;await this.save();return true;}
  async logout(){this.cancel();if(this.refreshing)await this.refreshing.catch(()=>{});const d=await this.load(),a=d.accounts.find(a=>a.id===d.active);if(!a)return true;let revoked=!a.refreshToken;
-  if(a.refreshToken)try{const r=await this.http(ISSUER+'/.well-known/openid-configuration','GET',{});requireSuccess(r);const endpoint=new URL(JSON.parse(r.text).revocation_endpoint);if(endpoint.origin!==ISSUER)throw new Error('Invalid revocation destination');const res=await this.http(endpoint.toString(),'POST',{'content-type':'application/x-www-form-urlencoded'},new URLSearchParams({token:a.refreshToken,token_type_hint:'refresh_token',client_id:a.clientId}).toString());requireSuccess(res);revoked=true;}catch{}
+  if(a.refreshToken)try{const r=await this.http(ISSUER+'/.well-known/openid-configuration','GET',{});requireSuccess(r);const endpoint=new URL(String(jsonObject(r.text).revocation_endpoint));if(endpoint.origin!==ISSUER)throw new Error('Invalid revocation destination');const res=await this.http(endpoint.toString(),'POST',{'content-type':'application/x-www-form-urlencoded'},new URLSearchParams({token:a.refreshToken,token_type_hint:'refresh_token',client_id:a.clientId}).toString());requireSuccess(res);revoked=true;}catch{/* Missing optional metadata is handled by the caller. */}
   delete a.accessToken;delete a.refreshToken;delete a.idToken;a.expiresAt=0;a.scopes=[];await this.save();return revoked;
  }
 }

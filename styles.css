@@ -212,3 +212,5 @@
 
 .lm-navigation [role="tab"][aria-selected="true"] { color: var(--text-accent); font-weight: var(--font-semibold); box-shadow: inset 0 calc(-1 * var(--size-2-1)) 0 var(--interactive-accent); }
 .lm-navigation [role="tab"]:focus-visible { outline: var(--size-2-1) solid var(--interactive-accent); outline-offset: calc(-1 * var(--size-2-1)); }
+
+.lm-overlay.lm-positioned, .lm-overlay-menu.lm-positioned { right: auto; }

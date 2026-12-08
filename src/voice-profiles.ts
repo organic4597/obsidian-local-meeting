@@ -10,7 +10,7 @@ export interface VoiceProfile {schemaVersion:1;id:string;name:string;enabled:boo
 export interface VoiceMatch {profileId:string;name:string;score:number;speechMs:number;}
 const validId=(s:string)=>/^[a-f0-9-]{36}$/.test(s);
 const key=(name:string)=>name.trim().normalize('NFC').toLocaleLowerCase();
-const vectorOK=(v:unknown):v is number[]=>Array.isArray(v)&&v.length===256&&v.every(x=>typeof x==='number'&&Number.isFinite(x))&&v.some(x=>Math.abs(x)>1e-8);
+const vectorOK=(v:unknown):v is number[]=>Array.isArray(v)&&v.length===256&&v.every(x=>typeof x==='number'&&Number.isFinite(x))&&v.some((x:unknown)=>typeof x==='number'&&Math.abs(x)>1e-8);
 export function validateFeatures(value:unknown,session:string,passId:string):VoiceFeatures{
  const v=value as VoiceFeatures;
  if(!v||v.schemaVersion!==1||v.session!==session||v.passId!==passId||!/^[a-f0-9]{64}$/.test(v.modelHash)||!Array.isArray(v.items)||v.items.length>32||v.items.some(x=>!/^community_\d{1,2}$/.test(x.cluster)||!Number.isSafeInteger(x.speechMs)||x.speechMs<3000||!vectorOK(x.vector))||new Set(v.items.map(x=>x.cluster)).size!==v.items.length)throw new Error('화자 특징 데이터를 확인하지 못했습니다.');
@@ -41,7 +41,7 @@ export class VoiceProfiles {
  list():Promise<VoiceProfile[]>{return this.serial(()=>this.readAll());}
  /** User explicitly names a group; identical names must resolve uniquely. */
  enroll(name:string,features:VoiceFeatures,cluster:string,profileId?:string):Promise<VoiceProfile>{return this.serial(async()=>{
-  validateFeatures(features,features.session,features.passId);const label=name.trim();if(!label||label.length>60||/[\r\n\x00-\x1f]/.test(label))throw new Error('화자 이름을 확인하세요.');const item=features.items.find(x=>x.cluster===cluster);if(!item)throw new Error('등록할 수 있는 단독 음성 특징이 부족합니다.');
+  validateFeatures(features,features.session,features.passId);const label=name.trim();if(!label||label.length>60||Array.from(label).some(c=>c.charCodeAt(0)<32))throw new Error('화자 이름을 확인하세요.');const item=features.items.find(x=>x.cluster===cluster);if(!item)throw new Error('등록할 수 있는 단독 음성 특징이 부족합니다.');
   const profiles=await this.readAll(),same=profiles.filter(p=>key(p.name)===key(label));if(same.length>1)throw new Error('같은 이름의 프로필이 여러 개입니다.');if(profileId&&same[0]?.id!==profileId)throw new Error('선택한 이름과 프로필이 일치하지 않습니다.');const now=new Date().toISOString(),profile=same[0]??{schemaVersion:1 as const,id:randomUUID(),name:label,enabled:true,samples:[],created:now,updated:now};
   if(same.length&&!profileId&&!profile.samples.some(s=>s.session===features.session&&s.passId===features.passId&&s.cluster===cluster))throw new Error('같은 이름의 프로필이 있습니다. 음성 프로필 화면에서 직접 연결해 주세요.');
   const sampleKey=[features.session,features.passId,cluster].join(':'),existing=profile.samples.find(s=>s.key===sampleKey);if(!existing){profile.samples.push({key:sampleKey,session:features.session,passId:features.passId,cluster,modelHash:features.modelHash,speechMs:item.speechMs,vector:item.vector,created:now,verified:true});profile.updated=now;await this.save(profile);}else if(existing.verified===false){existing.verified=true;profile.updated=now;await this.save(profile);}return structuredClone(profile);

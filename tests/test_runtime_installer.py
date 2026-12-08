@@ -1,0 +1,107 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('runtime_installer', ROOT / 'installer/setup_runtime.py')
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+
+class RuntimeInstallerTests(unittest.TestCase):
+    def test_failed_health_preserves_active_config_and_installation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ['local-runtime.json', 'installation.json']:
+                (root / name).write_text('{"existing":"keep exactly"}\n')
+            with patch.object(installer, 'model_health', side_effect=RuntimeError('MPS unavailable')):
+                with self.assertRaises(RuntimeError):
+                    installer.finish(root, {'model': 'new'}, {'version': 'new'})
+            for name in ['local-runtime.json', 'installation.json']:
+                self.assertEqual((root / name).read_text(), '{"existing":"keep exactly"}\n')
+
+    def test_only_successful_full_health_publishes_discoverable_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = {'python': '/verified/python', 'model': '/verified/model'}
+            with patch.object(installer, 'model_health') as check:
+                installer.finish(root, runtime, {'version': '0.16.0'})
+            check.assert_called_once_with(runtime)
+            self.assertEqual(json.loads((root / 'local-runtime.json').read_text()), {'schemaVersion': 1, **runtime})
+            self.assertEqual(list(root.glob('.local-runtime.json*')), [])
+
+    def bundle(self, root):
+        bundle = root / 'bundle'
+        support = bundle / 'support'
+        support.mkdir(parents=True)
+        (support / 'worker.py').write_text('verified')
+        (bundle / 'SUPPORT-SHA256SUMS.txt').write_text(installer.digest(support / 'worker.py') + '  worker.py\n')
+        return bundle
+
+    def test_support_resume_and_collision_never_overwrite_user_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = self.bundle(root)
+            with patch.object(installer, 'BUNDLE', bundle):
+                target = installer.install_support(root / 'runtime', '0.16.0')
+                self.assertEqual(installer.install_support(root / 'runtime', '0.16.0'), target)
+                (target / 'worker.py').write_text('user change')
+                with self.assertRaises(ValueError):
+                    installer.install_support(root / 'runtime', '0.16.0')
+                self.assertEqual((target / 'worker.py').read_text(), 'user change')
+
+    def test_invalid_checksum_rejected_before_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = self.bundle(root)
+            (bundle / 'support/worker.py').write_text('tampered')
+            with patch.object(installer, 'BUNDLE', bundle):
+                with self.assertRaises(ValueError):
+                    installer.install_support(root / 'runtime', '0.16.0')
+            self.assertFalse((root / 'runtime').exists())
+
+    def test_checksum_manifest_cannot_escape_or_follow_external_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / 'data'
+            data.mkdir()
+            outside = root / 'token'
+            outside.write_text('private')
+            (data / 'linked').symlink_to(outside)
+            for relative in ['../token', 'linked', str(outside)]:
+                manifest = root / 'manifest'
+                manifest.write_text(installer.digest(outside) + '  ' + relative + '\n')
+                with self.assertRaises(ValueError):
+                    installer.verify_tree(data, manifest)
+
+    def test_environment_failure_does_not_create_ready_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root / 'requirements-asr.lock'
+            lock.write_text('example==1 --hash=sha256:abc\n')
+            recipe = {'id': 'test', 'python': '3.11.14'}
+            with patch.object(installer, 'HERE', root), patch.object(installer, 'run', side_effect=RuntimeError('download interrupted')):
+                with self.assertRaises(RuntimeError):
+                    installer.environment(root, 'asr', recipe)
+            self.assertEqual(list(root.rglob('local-meeting-environment.json')), [])
+
+    def test_completed_environment_rechecks_imports_without_reinstalling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root / 'requirements-asr.lock'
+            lock.write_text('locked')
+            recipe = {'id': 'test', 'python': '3.11.14'}
+            target = root / 'environments' / ('test-' + installer.digest(lock)[:12]) / 'asr'
+            (target / 'bin').mkdir(parents=True)
+            (target / 'bin/python').touch()
+            installer.atomic_json(target / 'local-meeting-environment.json', {'lock': installer.digest(lock), 'python': '3.11.14', 'role': 'asr'})
+            with patch.object(installer, 'HERE', root), patch.object(installer, 'run') as run:
+                self.assertEqual(installer.environment(root, 'asr', recipe), target / 'bin/python')
+            calls = [list(map(str, call.args[0])) for call in run.call_args_list]
+            self.assertEqual(len(calls), 2)  # Dependency check and import check, no sync.
+            self.assertIn('check', calls[0])
+
+if __name__ == '__main__':
+    unittest.main()

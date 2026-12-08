@@ -17,29 +17,16 @@ def package(output):
     (support/'support-version.json').write_text(json.dumps({'version':version})+'\n')
     sums=''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(support).as_posix()+'\n' for p in sorted(support.rglob('*')) if p.is_file())
     (stage/'SUPPORT-SHA256SUMS.txt').write_text(sums)
-    installer='''#!/bin/bash
-set -eu
-root="$(cd -- "$(dirname -- "$0")" && pwd)"
-version="VERSION_PLACEHOLDER"
-target="$HOME/Library/Application Support/obsidian-local-meeting/runtime/support/$version"
-cd "$root/support"
-/usr/bin/shasum -a 256 -c "$root/SUPPORT-SHA256SUMS.txt" >/dev/null
-if [ "${1:-}" = "--dry-run" ]; then printf 'Verified support files. Destination: %s\n' "$target"; exit 0; fi
-parent="$(dirname -- "$target")"
-mkdir -p "$parent"
-if [ -e "$target" ]; then
- (cd "$target" && /usr/bin/shasum -a 256 -c "$root/SUPPORT-SHA256SUMS.txt" >/dev/null) || { printf 'Existing support files differ. No files changed.\n' >&2; exit 1; }
-else
- staging="$(mktemp -d "$parent/.install-XXXXXX")"
- trap 'rm -rf -- "$staging"' EXIT
- /usr/bin/ditto "$root/support" "$staging"
- mv -- "$staging" "$target"
- trap - EXIT
-fi
-printf 'Local Meeting support %s is ready. Python and models must also be prepared; see SETUP.ko.md.\n' "$version"
-'''.replace('VERSION_PLACEHOLDER',version)
-    script=stage/'Install Local Meeting Support.command';script.write_text(installer);script.chmod(0o755)
+    installer_dir=stage/'installer';shutil.copytree(ROOT/'installer',installer_dir,ignore=shutil.ignore_patterns('__pycache__','*.pyc','*.command'))
+    # Build-time fetch is checksum pinned. No user Python/Node/compiler is required.
+    import importlib.util
+    spec=importlib.util.spec_from_file_location('fetch_uv',ROOT/'scripts/fetch_uv.py')
+    fetcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(fetcher)
+    shutil.copy2(fetcher.fetch(),installer_dir/'uv')
+    script=stage/'Install Local Meeting Support.command';shutil.copy2(ROOT/'installer'/script.name,script);script.chmod(0o755)
     shutil.copy2(ROOT/'docs/INSTALL.ko.md',stage/'SETUP.ko.md')
+    all_sums=''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(stage).as_posix()+'\n' for p in sorted(stage.rglob('*')) if p.is_file())
+    (stage/'BUNDLE-SHA256SUMS.txt').write_text(all_sums)
     archive=output/f'local-meeting-support-{version}-macos-arm64.zip'
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
         for p in sorted(stage.rglob('*')):

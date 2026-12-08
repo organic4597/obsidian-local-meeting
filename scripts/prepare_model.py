@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import uuid
 from pathlib import Path
 import mlx.core as mx
 from mlx.utils import tree_flatten
@@ -28,7 +29,7 @@ def main():
     model,_=load_model(str(source))
     quantize_model(model,bits=args.bits,encoder_bits=8,group_size=64)
     mx.eval(model.parameters())
-    temp=output.with_name(output.name+'.preparing')
+    temp=output.with_name(output.name+'.preparing-'+uuid.uuid4().hex)
     temp.mkdir(parents=True,exist_ok=False)
     mx.save_safetensors(str(temp/'model.safetensors'),dict(tree_flatten(model.parameters())))
     for file in source.iterdir():

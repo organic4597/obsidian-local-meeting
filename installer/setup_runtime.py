@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Separate, user-invoked macOS runtime setup. Never invoked by the plugin.
+
+Use --root /absolute/test/path to test without touching the user's active runtime.
+No mic, speaker, calendar, vault, OAuth, or AI API access is performed here.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BUNDLE = HERE.parent
+DEFAULT_ROOT = Path.home() / 'Library/Application Support/obsidian-local-meeting/runtime'
+
+def atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as dest:
+            json.dump(value, dest, ensure_ascii=False, indent=2)
+            dest.write('\n')
+            dest.flush()
+            os.fsync(dest.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+def digest(path):
+    result = hashlib.sha256()
+    with Path(path).open('rb') as source:
+        while block := source.read(1024 * 1024):
+            result.update(block)
+    return result.hexdigest()
+
+def verify_tree(root, manifest):
+    root = Path(root).resolve()
+    for line in Path(manifest).read_text().splitlines():
+        checksum, relative = line.split('  ', 1)
+        candidate = root / relative
+        if not candidate.resolve().is_relative_to(root) or not candidate.is_file() or digest(candidate) != checksum:
+            raise ValueError('파일 검증 실패: ' + relative)
+
+def install_support(root, version):
+    source = BUNDLE / 'support'
+    manifest = BUNDLE / 'SUPPORT-SHA256SUMS.txt'
+    verify_tree(source, manifest)
+    target = root / 'support' / version
+    if target.exists():
+        verify_tree(target, manifest)  # Never overwrite a differing installation.
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix='.support-', dir=target.parent))
+    try:
+        shutil.copytree(source, stage, dirs_exist_ok=True)
+        verify_tree(stage, manifest)
+        stage.rename(target)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+    return target
+
+def run(arguments, **kwargs):
+    subprocess.run([str(arg) for arg in arguments], check=True, **kwargs)
+
+def environment(root, role, recipe):
+    lock = HERE / ('requirements-' + role + '.lock')
+    # Different locks always get a separate environment, preserving active ones.
+    target = root / 'environments' / (recipe['id'] + '-' + digest(lock)[:12]) / role
+    python = target / 'bin/python'
+    receipt = target / 'local-meeting-environment.json'
+    expected = {'lock': digest(lock), 'python': recipe['python'], 'role': role}
+    if not python.is_file():
+        if target.exists():
+            raise ValueError('불완전한 실행 환경 경로입니다. 기존 파일은 보존했습니다: ' + str(target))
+        run([HERE / 'uv', 'venv', '--python', sys.executable, target])
+    ready = receipt.exists() and json.loads(receipt.read_text()) == expected
+    if not ready:
+        # Resuming a failed download/install is safe: uv verifies pinned wheel hashes.
+        run([HERE / 'uv', 'pip', 'sync', '--python', python, '--require-hashes', '--only-binary', ':all:', lock])
+    run([HERE / 'uv', 'pip', 'check', '--python', python])
+    modules = 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp' if role == 'asr' else 'import torch, torchaudio, pyannote.audio; assert torch.backends.mps.is_available(), "MPS unavailable"'
+    run([python, '-c', modules])
+    atomic_json(receipt, expected)
+    return python
+
+def download_models(recipe, interactive):
+    from huggingface_hub import snapshot_download, login
+    from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
+    result = {}
+    # Check gated-model access before downloading the much larger public ASR model.
+    for kind in ('community', 'asr', 'aligner'):
+        spec = recipe['models'][kind]
+        print('모델 준비: ' + spec['repo'], flush=True)
+        def download():
+            return snapshot_download(spec['repo'], revision=spec['revision'], allow_patterns=[
+                '*.json', '*.yaml', '*.safetensors', '*.bin', '*.npz', '*.txt', '*.jinja', '*.model', 'README.md', 'LICENSE*', 'NOTICE*'
+            ])
+        try:
+            result[kind] = download()
+        except HfHubHTTPError as error:
+            if kind != 'community' or not (isinstance(error, GatedRepoError) or getattr(error.response, 'status_code', 0) in (401, 403)):
+                raise RuntimeError('모델 다운로드가 중단됐습니다. 연결을 확인하고 같은 설치 도구를 다시 실행하세요.') from None
+            message = 'https://huggingface.co/pyannote/speaker-diarization-community-1 에서 직접 이용 조건에 동의한 뒤 Hugging Face 읽기 토큰으로 로그인하세요.'
+            print(message, flush=True)
+            if not interactive:
+                raise RuntimeError(message) from None
+            login(add_to_git_credential=False)
+            try:
+                result[kind] = download()
+            except HfHubHTTPError:
+                raise RuntimeError('Community-1 접근을 확인하지 못했습니다. 모델 페이지의 동의와 토큰 권한을 확인하고 다시 실행하세요.') from None
+    return result
+
+def model_health(runtime):
+    """Serial offline model loads; a generated silent tensor is never played aloud."""
+    offline = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true')
+    run([runtime['python'], HERE / 'verify_models.py', 'asr', runtime['model']], env=offline)
+    run([runtime['python'], HERE / 'verify_models.py', 'aligner', runtime['alignerModel']], env=offline)
+    run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
+
+def finish(root, runtime, receipt):
+    # Only a healthy full installation becomes discoverable by Obsidian.
+    model_health(runtime)
+    atomic_json(root / 'installation.json', receipt)
+    atomic_json(root / 'local-runtime.json', {'schemaVersion': 1, **runtime})
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--root', type=Path, default=DEFAULT_ROOT)
+    parser.add_argument('--phase', choices=['all', 'environments'], default='all')
+    parser.add_argument('--non-interactive', action='store_true')
+    parser.add_argument('--verify-only', action='store_true')
+    args = parser.parse_args()
+    if not args.root.is_absolute():
+        parser.error('--root must be absolute')
+    root = args.root.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    os.environ.update(HF_HUB_DISABLE_TELEMETRY='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true', UV_CACHE_DIR=str(root / 'cache/uv'))
+    recipe = json.loads((HERE / 'recipe.json').read_text())
+    version = json.loads((BUNDLE / 'support/support-version.json').read_text())['version']
+    with (root / '.setup.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.') from None
+        if args.verify_only:
+            runtime = json.loads((root / 'local-runtime.json').read_text())
+            install_support(root, version)
+            model_health(runtime)
+            print('기존 설치 검증 완료. 설정을 변경하지 않았습니다.', flush=True)
+            return
+        print('[2/5] 지원 파일 및 두 실행 환경 준비', flush=True)
+        support = install_support(root, version)
+        python = environment(root, 'asr', recipe)
+        community_python = environment(root, 'community', recipe)
+        if args.phase == 'environments':
+            print('실행 환경 준비 완료. 모델은 미설치 상태이며 활성 연결 정보는 변경하지 않았습니다.', flush=True)
+            return
+        print('[3/5] 모델 다운로드 — 중단 후 재실행하면 캐시를 재사용합니다.', flush=True)
+        models_file = root / ('model-snapshots-' + recipe['id'] + '.json')
+        # Hugging Face runs in the isolated ASR environment, which owns its dependencies.
+        run([python, HERE / 'setup_runtime.py', '--download-models', HERE / 'recipe.json', models_file, '0' if args.non_interactive else '1'])
+        models = json.loads(models_file.read_text())
+        output = root / 'models' / ('asr-' + recipe['models']['asr']['revision'][:12] + '-q8')
+        expected = {'sourceRevision': recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
+        conversion = output / 'installer-conversion.json'
+        print('[4/5] 한국어 음성 인식 모델 8비트 준비', flush=True)
+        if not conversion.exists():
+            if output.exists():
+                # Conversion completed but the receipt write was interrupted: validate its provenance.
+                saved = json.loads((output / 'conversion.json').read_text())
+                if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
+                    raise RuntimeError('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: ' + str(output))
+            else:
+                run([python, support / 'tools/prepare_model.py', '--source', models['asr'], '--output', output, '--bits', '8'])
+            atomic_json(conversion, expected)
+        elif json.loads(conversion.read_text()) != expected:
+            raise RuntimeError('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.')
+        runtime = {'python': str(python), 'model': str(output), 'communityPython': str(community_python), 'communityModel': models['community'], 'alignerModel': models['aligner']}
+        print('[5/5] 네트워크 없이 모델 검사 및 연결 정보 저장', flush=True)
+        finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': recipe, 'runtime': runtime})
+        print('\n설치 완료. Obsidian → Local Meeting 설정 → 자동으로 다시 연결을 누르세요.\n회의록·녹음·기존 설정은 변경하지 않았습니다.', flush=True)
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) > 1 and sys.argv[1] == '--download-models':
+            atomic_json(sys.argv[3], download_models(json.loads(Path(sys.argv[2]).read_text()), sys.argv[4] == '1'))
+        else:
+            main()
+    except KeyboardInterrupt:
+        print('\n설치를 중단했습니다. 같은 도구를 다시 실행하면 이어서 준비합니다.', file=sys.stderr)
+        sys.exit(130)
+    except Exception as error:
+        # No headers, login tokens, or subprocess output are serialized to a report.
+        print('설치 실패: ' + (str(error) if not isinstance(error, subprocess.CalledProcessError) else '위 단계가 완료되지 않았습니다. 오류를 확인하고 다시 실행하세요.') + '\n기존 활성 연결 정보는 유지했습니다.', file=sys.stderr)
+        sys.exit(1)
