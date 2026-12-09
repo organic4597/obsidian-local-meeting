@@ -1,14 +1,17 @@
 import {mountNavigation,createNavigationPanel} from './ui-navigation';
 import {AISkillHost,renderAISkillSettings} from './ai-skills-ui';
 import {AISkillSettings} from './ai-skills';
+import {AIPresetMode,SummaryPreset} from './ai-presets';
+import {AIPresetHost,AIPresetManagerModal} from './ai-presets-ui';
 import {App,Modal,Notice,Setting} from 'obsidian';
 import {AuthStatus,ModelChoice} from './openai-auth';
 import {AIProvider,DEFAULT_LOCAL_LLM_URL,LOCAL_LLM_PRESETS} from './local-llm';
 import {SummaryResult,MeetingEvent,MeetingTask,MeetingTerm} from './ai-summary';
 import {ReviewItem} from './summary-review';
 import {eventDateLabel} from './meeting-dates';
-export interface AIHost extends AISkillHost {
- settings:{aiSkills:AISkillSettings;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;dictionaryProject:string};
+export interface AIHost extends AISkillHost,AIPresetHost {
+ settings:{aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;dictionaryProject:string};
+ meetingPresetMode():AIPresetMode|undefined;setMeetingPresetMode(mode?:AIPresetMode):Promise<void>;setAIPresetMode(mode:AIPresetMode):Promise<void>;
  aiStatus():Promise<AuthStatus>;aiLogin(add?:boolean):Promise<void>;aiCancel():void;aiLogout():Promise<void>;aiSelect(id:string):Promise<void>;aiModels():Promise<ModelChoice[]>;saveAISettings():Promise<void>;
  testAIConnection():Promise<void>;generateSummary():Promise<void>;extractTerms():Promise<void>;currentSummary():Promise<SummaryResult|null>;openSummary():Promise<void>;refreshSummaryLayout():Promise<void>;createReviewedSummary():Promise<void>;openCalendarDraft(event:MeetingEvent):Promise<void>;
  reviewItems():Promise<ReviewItem[]>;updateReview(id:string,edited:ReviewItem['edited'],status:ReviewItem['status']):Promise<void>;saveTermCandidate(item:ReviewItem,canonical:string,scope:'meeting'|'project'|'vault'|'personal'):Promise<void>;addReviewedTask(item:ReviewItem):Promise<void>;clearUncertainTask(item:ReviewItem):Promise<void>;openReviewedCalendar(item:ReviewItem,allowSimilar?:boolean):Promise<void>;clearUncertainCalendar(item:ReviewItem):Promise<void>;summaryChanged():Promise<boolean>;reviewRanges(item:ReviewItem):Promise<string[]>;playReviewRange(item:ReviewItem,index:number):Promise<void>;
@@ -48,12 +51,37 @@ export class AIControlsModal extends Modal {
   if(!isLocal&&!status.planAllowed){this.action(root,'Continue with ChatGPT',()=>this.host.aiLogin(),true);root.createEl('button',{text:'로그인 취소'}).addEventListener('click',()=>this.host.aiCancel());}
   if(modelError)root.createEl('p',{text:(isLocal?'로컬 LLM 모델 목록을 불러오지 못했습니다. 서버 실행 상태를 확인하거나 모델 이름을 직접 입력하세요. ':'모델 목록을 불러오지 못했습니다. 연결을 확인한 뒤 정리를 다시 시도하세요. ')+modelError,cls:'lm-error'});
   const result=await this.host.currentSummary();if(this.closed||generation!==this.generation)return;
+  const presets=this.host.settings.aiPresets;
+  const globalMode=this.host.settings.aiPresetMode;
+  const globalPreset=globalMode==='auto'?undefined:presets.find(p=>p.id===globalMode);
+  const globalLabel=globalPreset?globalPreset.title:'자동 판별';
+  const meetingMode=this.host.meetingPresetMode();
+  const currentPresetValue=meetingMode===undefined?'__default__':(meetingMode==='auto'||presets.some(p=>p.id===meetingMode)?meetingMode:'__default__');
+  const presetSetting=new Setting(root).setName('이번 회의 템플릿').addDropdown(d=>{
+   d.addOption('__default__',`기본 설정 사용 (${globalLabel})`);
+   d.addOption('auto','자동 판별 (AI 추천)');
+   for(const preset of presets)d.addOption(preset.id,preset.title);
+   d.setValue(currentPresetValue).setDisabled(this.busy||this.host.isAIProcessing).onChange(async value=>{
+    if(this.dirty.size){d.setValue(currentPresetValue);new Notice('수정 중인 항목의 확인 또는 수정 저장을 먼저 눌러 주세요.');return;}
+    d.setDisabled(true);
+    try{await this.host.setMeetingPresetMode(value==='__default__'?undefined:value);if(!this.closed)void this.render();}
+    catch(error){d.setValue(currentPresetValue);d.setDisabled(this.busy||this.host.isAIProcessing);new Notice(String(error),8000);}
+   });
+  }).addButton(b=>b.setButtonText('템플릿 관리').onClick(()=>{
+   new AIPresetManagerModal(this.app,this.host,()=>{if(!this.closed&&!this.dirty.size)void this.render();}).open();
+  }));
+  presetSetting.settingEl.addClass('lm-preset-selector');
+  if(result?.preset){
+   const modeLabel=result.preset.mode==='auto'?'자동 판별':'수동 지정';
+   const detail=result.preset.reason?`${modeLabel} · ${result.preset.reason}`:modeLabel;
+   root.createEl('p',{text:`적용된 템플릿: ${result.preset.title} (${detail})`,cls:'lm-hint lm-preset-applied'});
+  }
   const actions=root.createDiv({cls:'lm-form-actions'});
   if(result)this.action(actions,'정리 노트 열기',async()=>{await this.host.openSummary();this.close();},true);
   const generate=this.action(actions,result?'최신 내용으로 다시 정리':'회의 정리 만들기 / 다시 시도',()=>this.host.generateSummary(),!result);generate.disabled=this.busy||!ready;
 
   let extractButton:HTMLButtonElement|undefined;
-  if(result){if(await this.host.summaryChanged())root.createEl('p',{text:'원문 또는 AI 스킬 설정이 변경됐습니다. 최신 내용으로 다시 정리할 수 있습니다.',cls:'lm-hint'});if(result.value.terms===undefined){root.createEl('p',{text:'이전 정리에는 용어 후보가 없습니다. 추출하면 회의 텍스트로 AI를 다시 요청합니다.',cls:'lm-hint'});extractButton=this.action(root,'용어 후보 추출',()=>this.host.extractTerms());extractButton.disabled=this.busy||!ready;}this.action(root,'검토한 내용으로 새 노트 만들기',async()=>{await this.host.createReviewedSummary();this.close();});const items=await this.host.reviewItems();if(this.closed||generation!==this.generation)return;const nav=root.createDiv({cls:'lm-review-navigation'}),reviewPanels:ReturnType<typeof createNavigationPanel>[]=[];
+  if(result){if(await this.host.summaryChanged())root.createEl('p',{text:'원문, 템플릿 또는 AI 스킬 설정이 변경됐습니다. 최신 내용으로 다시 정리할 수 있습니다.',cls:'lm-hint'});if(result.value.terms===undefined){root.createEl('p',{text:'이전 정리에는 용어 후보가 없습니다. 추출하면 회의 텍스트로 AI를 다시 요청합니다.',cls:'lm-hint'});extractButton=this.action(root,'용어 후보 추출',()=>this.host.extractTerms());extractButton.disabled=this.busy||!ready;}this.action(root,'검토한 내용으로 새 노트 만들기',async()=>{await this.host.createReviewedSummary();this.close();});const items=await this.host.reviewItems();if(this.closed||generation!==this.generation)return;const nav=root.createDiv({cls:'lm-review-navigation'}),reviewPanels:ReturnType<typeof createNavigationPanel>[]=[];
    root.createEl('p',{text:'항목을 수정한 뒤 확인 또는 수정 저장을 누르세요. 기존 정리 노트는 덮어쓰지 않습니다.',cls:'lm-hint'});for(const [kind,label] of [['decision','결정 사항'],['task','할 일'],['event','일정 후보'],['question','확인할 사항'],['term','새 용어 후보']] as const){const group=items.filter(i=>i.kind===kind),panel=createNavigationPanel(root,'lm-review-'+kind,label.replace(' 후보','').replace('새 ',''));reviewPanels.push(panel);const section=panel.element;section.addClass('lm-review-group');section.createEl('h3',{text:`${label} · ${group.length}개`});if(!group.length){section.createEl('p',{text:kind==='term'&&result.value.terms===undefined?'이전 정리에는 용어 추출 결과가 없습니다.':'확인할 항목이 없습니다.',cls:'lm-hint'});continue;}for(const item of group)this.renderReview(section,item);}
    this.navigationDispose=mountNavigation(nav,reviewPanels,this.activeReview,id=>this.activeReview=id);
   }
