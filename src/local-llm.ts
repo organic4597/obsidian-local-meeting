@@ -353,10 +353,7 @@ function readCompletionContent(text:string):string{
 }
 
 const LOCAL_JSON_GUIDE='\n\n반드시 설명 문장 없이 아래 키를 가진 단일 JSON 객체만 반환한다: {"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
-const LOCAL_JSON_PRESET_GUIDE=LOCAL_JSON_GUIDE.replace(
-  '{"summary":',
-  '{"sections":[{"id":string,"title":string,"items":[{"description":string,"evidence":[string]}]}],"summary":'
-);
+const LOCAL_JSON_PRESET_GUIDE='\n\n반드시 설명 문장 없이 아래 키를 가진 단일 JSON 객체만 반환한다: {"sections":[{"id":string,"title":string,"items":[{"heading":string|null,"description":string,"details":[string],"cells":[string],"evidence":[string]}]}],"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
 const LOCAL_ROUTE_JSON_GUIDE='\n\n반드시 설명 문장 없이 {"presetId":string,"reason":string} 형식의 단일 JSON 객체만 반환한다.';
 
 async function postLocalChatCompletion(

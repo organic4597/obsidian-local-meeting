@@ -5,6 +5,8 @@ import {
   PresetProfile,
   PresetSelectionMeta,
   RouteDecision,
+  SECTION_FORMAT_LABELS,
+  SectionItem,
   SummaryPreset,
   SummarySection,
   applyPresetIncludeFilters,
@@ -19,7 +21,7 @@ import {timedNotes} from './note-timing';
 import {dateContext,meetingDay,validDay,normalizeEvents,eventDateLabel} from './meeting-dates';
 import {createHash} from 'node:crypto';
 import {playbackRanges} from './summary-playback';
-import {hoverRecordingRanges} from './summary-content';
+import {audioContent,hoverRecordingRanges} from './summary-content';
 import {Meeting,timestamp,speakerName} from './model';
 import {OpenAITransport,openAIRequest,requireSuccess} from './openai-http';
 export interface EvidencePoint {description:string;evidence:string[];}
@@ -41,6 +43,18 @@ export const summarySchema={type:'object',additionalProperties:false,required:['
 /** Build a strict JSON Schema constraining dynamic `sections[].id` to the selected preset's sections. */
 export function summarySchemaForPreset(preset:SummaryPreset):Record<string,unknown>{
  const sectionIdSchema=preset.sections.length>0?{type:'string',enum:preset.sections.map(s=>s.id)}:str;
+ const sectionItem={
+  type:'object',
+  additionalProperties:false,
+  required:['heading','description','details','cells','evidence'],
+  properties:{
+   heading:nullable,
+   description:str,
+   details:{type:'array',items:str},
+   cells:{type:'array',items:str},
+   evidence,
+  },
+ };
  return {
   type:'object',
   additionalProperties:false,
@@ -55,7 +69,7 @@ export function summarySchemaForPreset(preset:SummaryPreset):Record<string,unkno
      properties:{
       id:sectionIdSchema,
       title:str,
-      items:{type:'array',items:point},
+      items:{type:'array',items:sectionItem},
      },
     },
    },
@@ -73,7 +87,8 @@ export function validateSummary(raw:unknown,ids:Set<string>):MeetingSummary{
  for(const e of x.events)if(e.start!==null||e.end!==null){if(!e.start||!e.end||!/(Z|[+-]\d\d:\d\d)$/.test(e.start)||!/(Z|[+-]\d\d:\d\d)$/.test(e.end)||!Number.isFinite(Date.parse(e.start))||!Number.isFinite(Date.parse(e.end))||Date.parse(e.end)<=Date.parse(e.start))throw new Error('AI 일정 날짜가 올바르지 않습니다. 원문은 변경하지 않았습니다.');}
  if(x.terms!==undefined&&(!Array.isArray(x.terms)||x.terms.length>100||x.terms.some(t=>!t||!string(t.canonicalCandidate,80)||!t.canonicalCandidate.trim()||!Array.isArray(t.observedForms)||t.observedForms.length>10||t.observedForms.some(v=>!string(v,80)||!v.trim())||!['technical','organization','product','person','abbreviation','other'].includes(t.category)||!proof(t.evidence))))throw new Error('AI 용어 후보를 확인하지 못했습니다. 원문과 사전은 변경하지 않았습니다.');
  if(x.speakerSummaries!==undefined&&(!Array.isArray(x.speakerSummaries)||x.speakerSummaries.length>64||x.speakerSummaries.some(g=>!g||!string(g.speakerId,200)||!g.points?.length||!points(g.points))||new Set(x.speakerSummaries.map(g=>g.speakerId)).size!==x.speakerSummaries.length))throw new Error('인물별 요약 형식을 확인하지 못했습니다.');
- if(x.sections!==undefined&&(!Array.isArray(x.sections)||x.sections.length>20||x.sections.some(sec=>!isObject(sec)||!string(sec.id,80)||!sec.id.trim()||!string(sec.title,100)||!sec.title.trim()||!points(sec.items))))throw new Error('AI 정리 섹션에 잘못된 항목 또는 근거가 있습니다. 원문은 변경하지 않았습니다.');
+ const sectionPoints=(a:unknown):a is SectionItem[]=>Array.isArray(a)&&a.length<=100&&a.every((p:unknown)=>isObject(p)&&string(p.description)&&proof(p.evidence)&&(p.heading===undefined||p.heading===null||string(p.heading,200))&&(p.details===undefined||Array.isArray(p.details)&&p.details.length<=8&&p.details.every(d=>string(d,1000)))&&(p.cells===undefined||Array.isArray(p.cells)&&p.cells.length<=5&&p.cells.every(c=>string(c,1000))));
+ if(x.sections!==undefined&&(!Array.isArray(x.sections)||x.sections.length>20||x.sections.some(sec=>!isObject(sec)||!string(sec.id,80)||!sec.id.trim()||!string(sec.title,100)||!sec.title.trim()||!sectionPoints(sec.items))))throw new Error('AI 정리 섹션에 잘못된 항목 또는 근거가 있습니다. 원문은 변경하지 않았습니다.');
  return x;
 }
 export function responseText(sse:string){let output='',completed=false;
@@ -94,14 +109,29 @@ const PRESET_BLOCK_LABELS:readonly [keyof SummaryPreset['include'],string][]=[
  ['terms','용어 후보(terms)'],
 ];
 function buildPresetInstructions(preset:SummaryPreset):string{
- const sectionsText=preset.sections.map((s,idx)=>`${idx+1}. id="${s.id}" · 제목="${s.title}": ${s.guidance||s.title}`).join('\n');
+ const sectionsText=preset.sections.map((s,idx)=>{
+  const fmt=s.format??'bullets';
+  const fmtLabel=SECTION_FORMAT_LABELS[fmt];
+  const extra=fmt==='table'&&s.columns?.length
+   ?` · 표 열=[${s.columns.join(' | ')}]`
+   :fmt==='callout'
+    ?` · 콜아웃=${s.calloutType??'info'}`
+    :'';
+  return `${idx+1}. id="${s.id}" · 제목="${s.title}" · 형식=${fmt}(${fmtLabel})${extra}\n   가이드: ${s.guidance||s.title}`;
+ }).join('\n');
  const enabled=PRESET_BLOCK_LABELS.filter(([k])=>preset.include[k]).map(([,label])=>label);
  const disabled=PRESET_BLOCK_LABELS.filter(([k])=>!preset.include[k]).map(([,label])=>label);
  return '\n'+[
   `<summary-preset id="${preset.id}" title="${preset.title}">`,
-  preset.rules?`템플릿 작성 규칙: ${preset.rules}`:'',
+  preset.rules?`템플릿 작성 규칙:\n${preset.rules}`:'',
   '템플릿 동적 섹션(sections) 구성 (아래 id와 순서대로 sections 배열에 작성하고, 각 items 항목마다 evidence에 발언 id 또는 note를 반드시 포함한다):',
   sectionsText,
+  '섹션 형식별 items 필드 작성 규칙:',
+  '- bullets: heading에 소주제/키워드(선택), description에 핵심 요지, details에 배경·근거·수치·구체적 사례 하위 항목(없으면 []), cells는 [].',
+  '- qa: heading에 제기된 질문, description에 답변 요지(미해결 시 보류 명시), details에 보충 근거(없으면 []), cells는 [].',
+  '- table: cells에 지정된 표 열 순서대로 각 셀 텍스트를 채우고, description에 행 핵심 요약 1줄, heading은 null, details는 [].',
+  '- callout: heading에 강조 키워드(선택), description에 핵심 메시지, details에 보충 포인트(없으면 []), cells는 [].',
+  '- numbered: heading에 단계·시점·우선순위 제목, description에 핵심 내용, details에 세부 설명(없으면 []), cells는 [].',
   `포함할 구조화 블록: ${enabled.length?enabled.join(', '):'없음'}`,
   `제외할 구조화 블록(반드시 빈 배열 []로 반환): ${disabled.length?disabled.join(', '):'없음'}`,
   '템플릿(프리셋) 구조 우선 규칙: 아래 AI 스킬 지침보다 선택된 템플릿의 섹션 구성(sections)과 포함 여부(include) 설정을 우선한다. 비활성화된 블록(false)은 반드시 빈 배열 []로 반환하고 관련 내용은 템플릿의 sections에 통합 정리하며, 활성화된 AI 스킬은 템플릿이 허용한 섹션과 문체·사실 보존에만 적용한다.',
@@ -172,6 +202,59 @@ const formatPoints=(items:EvidencePoint[],proof:(ids:string[])=>string)=>items.m
 const formatSpeakers=(items:SpeakerSummary[]|undefined,input:SummaryInput,proof:(ids:string[])=>string)=>items?.map(g=>`### ${line(input.sources.find(v=>(v.speakerId??v.speaker)===g.speakerId)?.speaker??g.speakerId)}\n\n${formatPoints(g.points,proof)}`).join('\n\n')??'';
 const formatTasks=(items:MeetingTask[],proof:(ids:string[])=>string)=>items.map(t=>`- [ ] ${line(t.title)}${t.assignee?' · 담당: '+line(t.assignee):''}${t.due?' · 기한: '+line(t.due):''}${proof(t.evidence)}`).join('\n');
 const formatEvents=(items:MeetingEvent[],proof:(ids:string[])=>string)=>items.map(e=>`- ${line(e.title)} · ${line(eventDateLabel(e))}${proof(e.evidence)}`).join('\n');
+const tableCell=(s:string)=>line(s).replace(/\|/g,'\\|');
+function formatSummarySection(sec:SummarySection,input:SummaryInput):string{
+ const fmt=sec.format??'bullets';
+ const linked=(text:string,ids:string[])=>audioContent(text,evidenceRanges(ids,input));
+ if(fmt==='callout'){
+  const style=sec.calloutType??'info';
+  const body=sec.items.map(item=>{
+   const head=item.heading?.trim()?`**${line(item.heading)}**: `:'';
+   const main=`> - ${head}${linked(line(item.description),item.evidence)}`;
+   const sub=(item.details??[]).map(d=>`>   - ${line(d)}`).join('\n');
+   return sub?`${main}\n${sub}`:main;
+  }).join('\n');
+  return `> [!${style}] ${line(sec.title)}\n${body}`;
+ }
+ if(fmt==='table'){
+  const cols=sec.columns?.length?sec.columns:['항목','내용','비고'];
+  const header=`| ${cols.map(tableCell).join(' | ')} |`;
+  const sep=`| ${cols.map(()=>'---').join(' | ')} |`;
+  const rows=sec.items.map(item=>{
+   const rawCells=item.cells&&item.cells.length>0?[...item.cells]:[item.heading?.trim()||'-',item.description,...(item.details?.length?[item.details.join(' / ')]:[])];
+   while(rawCells.length<cols.length)rawCells.push('');
+   const trimmed=rawCells.slice(0,cols.length).map(tableCell);
+   trimmed[0]=linked(trimmed[0]||tableCell(item.description),item.evidence);
+   return `| ${trimmed.join(' | ')} |`;
+  }).join('\n');
+  return `## ${line(sec.title)}\n\n${header}\n${sep}\n${rows}`;
+ }
+ if(fmt==='qa'){
+  const body=sec.items.map(item=>{
+   const q=item.heading?.trim()?line(item.heading):'질문';
+   const main=`- **Q.** ${q}\n  - **A.** ${linked(line(item.description),item.evidence)}`;
+   const sub=(item.details??[]).map(d=>`  - ${line(d)}`).join('\n');
+   return sub?`${main}\n${sub}`:main;
+  }).join('\n');
+  return `## ${line(sec.title)}\n\n${body}`;
+ }
+ if(fmt==='numbered'){
+  const body=sec.items.map((item,idx)=>{
+   const head=item.heading?.trim()?`**${line(item.heading)}** — `:'';
+   const main=`${idx+1}. ${head}${linked(line(item.description),item.evidence)}`;
+   const sub=(item.details??[]).map(d=>`   - ${line(d)}`).join('\n');
+   return sub?`${main}\n${sub}`:main;
+  }).join('\n');
+  return `## ${line(sec.title)}\n\n${body}`;
+ }
+ const body=sec.items.map(item=>{
+  const head=item.heading?.trim()?`**${line(item.heading)}**: `:'';
+  const main=`- ${head}${linked(line(item.description),item.evidence)}`;
+  const sub=(item.details??[]).map(d=>`  - ${line(d)}`).join('\n');
+  return sub?`${main}\n${sub}`:main;
+ }).join('\n');
+ return `## ${line(sec.title)}\n\n${body}`;
+}
 export function summaryMarkdown(result:SummaryResult,input:SummaryInput,originalNote:string,stale=false){
  const proof=(ids:string[])=>{const ranges=evidenceRanges(ids,input);return ranges?'  \n  '+ranges.split(', ').map(range=>'구간 녹음: '+range).join('  \n  '):'';},s=result.value;
  const noteLink=`[[${originalNote.replace(/\.md$/,'')}|원문 보기]]`;
@@ -180,10 +263,11 @@ export function summaryMarkdown(result:SummaryResult,input:SummaryInput,original
   return hoverRecordingRanges(`# 회의 정리\n\n회의일: ${meetingDay(input.started)} · ${noteLink}\n${staleNotice}\n## 요약\n\n${plain(s.summary)}\n\n## 인물별 발언 요약\n\n${formatSpeakers(s.speakerSummaries,input,proof)||'인물별 요약 없음 · 새로 정리하면 생성됩니다.'}\n\n## 결정사항\n\n${formatPoints(s.decisions,proof)||'확정된 결정사항 없음'}\n\n## 할 일\n\n${formatTasks(s.tasks,proof)||'확인된 할 일 없음'}\n\n## 일정 후보\n\n${formatEvents(s.events,proof)||'확인된 일정 없음'}\n\n## 확인할 사항\n\n${formatPoints(s.openQuestions,proof)||'추가 확인사항 없음'}\n`);
  }
  const header=result.preset?`회의일: ${meetingDay(input.started)} · 템플릿: ${line(result.preset.title)} · ${noteLink}`:`회의일: ${meetingDay(input.started)} · ${noteLink}`;
- const blocks:string[]=[`## 요약\n\n${plain(s.summary)}`];
+ const summaryLines=plain(s.summary).split('\n').map(l=>`> ${l}`).join('\n');
+ const blocks:string[]=[`> [!abstract] 요약\n${summaryLines}`];
  for(const sec of s.sections??[]){
   if(sec.items.length===0)continue;
-  blocks.push(`## ${line(sec.title)}\n\n${formatPoints(sec.items,proof)}`);
+  blocks.push(formatSummarySection(sec,input));
  }
  if(s.speakerSummaries&&s.speakerSummaries.length>0)blocks.push(`## 인물별 발언 요약\n\n${formatSpeakers(s.speakerSummaries,input,proof)}`);
  if(s.decisions.length>0)blocks.push(`## 결정사항\n\n${formatPoints(s.decisions,proof)}`);

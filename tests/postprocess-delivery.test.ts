@@ -153,7 +153,7 @@ test('2-stage local LLM auto preset orchestration routes, generates preset markd
         if(bodies.length===1){
           res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({presetId:'interview',reason:'채용 면접 질의응답 형식입니다.'})}}]}));
         }else{
-          res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({summary:'지원자의 분산 시스템 설계 경험을 확인했습니다.',sections:[{id:'star-evidence',title:'핵심 경력 · 사례 (STAR 근거)',items:[{description:'대규모 트래픽 장애를 10분 내 복구함',evidence:['a']}]}],decisions:[],tasks:[{title:'2차 면접 일정 조율',assignee:'채용담당',due:null,evidence:['a']}],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]}));
+          res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({summary:'지원자의 분산 시스템 설계 경험을 확인했습니다.',sections:[{id:'star-cases',title:'핵심 경력 · 프로젝트 사례 (STAR 근거)',items:[{heading:'트래픽 장애 대응',description:'대규모 트래픽 장애를 10분 내 복구함',details:['캐시 계층 분리 및 오토스케일링'],evidence:['a']}]}],decisions:[],tasks:[{title:'2차 면접 일정 조율',assignee:'채용담당',due:null,evidence:['a']}],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]}));
         }
         return;
       }
@@ -191,7 +191,7 @@ test('2-stage local LLM auto preset orchestration routes, generates preset markd
 
     const md=files.get(p.meeting.aiSummary.note)!;
     assert.match(md,/템플릿: 면접 · 인터뷰/);
-    assert.match(md,/## 핵심 경력 · 사례 \(STAR 근거\)/);
+    assert.match(md,/## 핵심 경력 · 프로젝트 사례 \(STAR 근거\)/);
     assert.match(md,/대규모 트래픽 장애를 10분 내 복구함/);
 
     // Second run uses cache with 0 network calls.

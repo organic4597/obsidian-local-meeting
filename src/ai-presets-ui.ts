@@ -1,14 +1,34 @@
 import {randomUUID} from 'node:crypto';
 import {App,Modal,Notice,Setting} from 'obsidian';
-import {AIPresetMode,PresetIncludeOptions,PresetSection,SummaryPreset} from './ai-presets';
+import {
+  AIPresetMode,
+  CALLOUT_STYLE_LABELS,
+  CalloutStyle,
+  PresetIncludeOptions,
+  PresetSection,
+  SECTION_FORMAT_LABELS,
+  SectionFormat,
+  SummaryPreset,
+  renderPresetPreviewMarkdown,
+  resetAllBuiltInPresets,
+} from './ai-presets';
 
 const MAX_PRESET_TITLE_LENGTH=60;
 const MAX_PRESET_DESCRIPTION_LENGTH=400;
-const MAX_PRESET_RULES_LENGTH=2000;
+const MAX_PRESET_RULES_LENGTH=4000;
 const MAX_SECTION_TITLE_LENGTH=80;
-const MAX_SECTION_GUIDANCE_LENGTH=500;
+const MAX_SECTION_GUIDANCE_LENGTH=1000;
 const MAX_PRESET_SECTIONS=12;
+const MAX_TABLE_COLUMNS=5;
 const SECTION_ID_PATTERN=/^[a-zA-Z0-9_-]{1,80}$/;
+
+const SHORT_FORMAT_BADGE:Record<SectionFormat,string>={
+  bullets:'불릿',
+  qa:'Q&A',
+  table:'표',
+  callout:'콜아웃',
+  numbered:'번호',
+};
 
 const INCLUDE_OPTION_ITEMS:readonly {key:keyof PresetIncludeOptions;name:string;desc:string}[]=[
   {key:'speakerSummaries',name:'인물별 발언 요약',desc:'화자별 주요 발언 요약을 정리 노트에 포함합니다.'},
@@ -29,17 +49,36 @@ export interface AIPresetHost {
   resetBuiltInPreset(id:string):Promise<void>;
 }
 
+function cloneSection(section:PresetSection):PresetSection {
+  return {
+    id:section.id,
+    title:section.title,
+    guidance:section.guidance,
+    format:section.format??'bullets',
+    ...(section.columns?.length?{columns:[...section.columns]}:{}),
+    ...(section.calloutType?{calloutType:section.calloutType}:{}),
+  };
+}
+
 function clonePreset(preset:SummaryPreset):SummaryPreset {
   return {
     id:preset.id,
     title:preset.title,
     description:preset.description,
     rules:preset.rules,
-    sections:preset.sections.map(section=>({...section})),
+    sections:preset.sections.map(cloneSection),
     include:{...preset.include},
     builtIn:preset.builtIn,
     enabledForAuto:preset.enabledForAuto,
   };
+}
+
+function parseColumnsInput(raw:string):string[] {
+  return raw
+    .split(',')
+    .map(part=>part.trim())
+    .filter(Boolean)
+    .slice(0,MAX_TABLE_COLUMNS);
 }
 
 function createNewPresetDraft():SummaryPreset {
@@ -125,6 +164,15 @@ export class AIPresetManagerModal extends Modal {
     }
 
     const toolbar=root.createDiv({cls:'lm-preset-toolbar'});
+    const refreshBuiltInsBtn=toolbar.createEl('button',{text:'내장 템플릿 전체 초기화'});
+    refreshBuiltInsBtn.disabled=locked;
+    refreshBuiltInsBtn.addEventListener('click',()=>{
+      void this.runMutation(async()=>{
+        const next=resetAllBuiltInPresets(this.host.settings.aiPresets);
+        await this.host.saveAIPresets(next);
+        new Notice('내장 템플릿 10종을 최신 기본값으로 초기화했습니다. (사용자 템플릿은 유지)');
+      });
+    });
     const addButton=toolbar.createEl('button',{text:'+ 새 템플릿 추가',cls:'mod-cta'});
     addButton.disabled=locked;
     addButton.addEventListener('click',()=>{
@@ -161,6 +209,22 @@ export class AIPresetManagerModal extends Modal {
     });
 
     card.createEl('p',{text:preset.description,cls:'lm-preset-desc'});
+
+    const chips=card.createDiv({cls:'lm-preset-section-chips'});
+    for(const sec of preset.sections){
+      const badge=SHORT_FORMAT_BADGE[sec.format??'bullets'];
+      chips.createSpan({
+        text:`${sec.title} · ${badge}`,
+        cls:'lm-preset-chip',
+      });
+    }
+
+    const previewDetails=card.createEl('details',{cls:'lm-preset-card-preview'});
+    previewDetails.createEl('summary',{text:'출력 양식 미리보기'});
+    previewDetails.createEl('pre',{
+      text:renderPresetPreviewMarkdown(preset),
+      cls:'lm-preset-preview-code',
+    });
 
     const footer=card.createDiv({cls:'lm-preset-card-footer'});
     const toggleSetting=new Setting(footer)
@@ -272,6 +336,7 @@ export class AIPresetEditorModal extends Modal {
   private sectionsListEl?:HTMLElement;
   private sectionsCountEl?:HTMLElement;
   private addSectionBtn?:HTMLButtonElement;
+  private previewEl?:HTMLElement;
   private saveBtn?:HTMLButtonElement;
   private errorEl?:HTMLElement;
 
@@ -313,6 +378,7 @@ export class AIPresetEditorModal extends Modal {
     titleInput.addEventListener('input',()=>{
       this.draft.title=titleInput.value;
       this.clearError();
+      this.updatePreview();
     });
 
     const descField=root.createEl('label',{cls:'lm-form-field'});
@@ -364,6 +430,7 @@ export class AIPresetEditorModal extends Modal {
       this.draft.sections.push({
         id:nextSectionId(this.draft.sections),
         title:'',
+        format:'bullets',
         guidance:'',
       });
       this.clearError();
@@ -382,9 +449,16 @@ export class AIPresetEditorModal extends Modal {
         .addToggle(toggle=>{
           toggle.setValue(this.draft.include[item.key]).onChange(enabled=>{
             this.draft.include[item.key]=enabled;
+            this.updatePreview();
           });
         });
     }
+
+    const previewBox=root.createEl('details',{cls:'lm-preset-editor-preview'});
+    previewBox.open=true;
+    previewBox.createEl('summary',{text:'실시간 출력 양식 미리보기'});
+    this.previewEl=previewBox.createEl('pre',{cls:'lm-preset-preview-code'});
+    this.updatePreview();
 
     this.errorEl=root.createEl('p',{cls:'lm-form-error',attr:{role:'alert'}});
 
@@ -428,6 +502,7 @@ export class AIPresetEditorModal extends Modal {
       titleInput.addEventListener('input',()=>{
         section.title=titleInput.value;
         this.clearError();
+        this.updatePreview();
       });
       if(focusIndex===index)focusTarget=titleInput;
 
@@ -471,12 +546,64 @@ export class AIPresetEditorModal extends Modal {
         this.renderSections();
       });
 
+      const formatRow=row.createDiv({cls:'lm-preset-section-format-row'});
+      const formatSelect=formatRow.createEl('select',{
+        attr:{'aria-label':`섹션 ${index+1} 출력 형식`},
+      });
+      for(const [value,label] of Object.entries(SECTION_FORMAT_LABELS)){
+        formatSelect.createEl('option',{value,text:label});
+      }
+      const activeFormat=section.format??'bullets';
+      formatSelect.value=activeFormat;
+      formatSelect.disabled=this.saving;
+      formatSelect.addEventListener('change',()=>{
+        const nextFormat=formatSelect.value as SectionFormat;
+        section.format=nextFormat;
+        if(nextFormat==='table'&&(!section.columns||section.columns.length<2)){
+          section.columns=['항목','내용','비고'];
+        }
+        if(nextFormat==='callout'&&!section.calloutType){
+          section.calloutType='info';
+        }
+        this.renderSections();
+      });
+
+      if(activeFormat==='table'){
+        const colsInput=formatRow.createEl('input',{
+          type:'text',
+          value:(section.columns?.length?section.columns:['항목','내용','비고']).join(', '),
+          attr:{
+            placeholder:'표 열 이름 (쉼표 구분, 2~5개 · 예: 항목, 내용, 비고)',
+            'aria-label':`섹션 ${index+1} 표 열 이름`,
+          },
+        });
+        colsInput.disabled=this.saving;
+        colsInput.addEventListener('input',()=>{
+          const parsed=parseColumnsInput(colsInput.value);
+          section.columns=parsed.length>=2?parsed:['항목','내용'];
+          this.updatePreview();
+        });
+      }else if(activeFormat==='callout'){
+        const calloutSelect=formatRow.createEl('select',{
+          attr:{'aria-label':`섹션 ${index+1} 콜아웃 스타일`},
+        });
+        for(const [value,label] of Object.entries(CALLOUT_STYLE_LABELS)){
+          calloutSelect.createEl('option',{value,text:label});
+        }
+        calloutSelect.value=section.calloutType??'info';
+        calloutSelect.disabled=this.saving;
+        calloutSelect.addEventListener('change',()=>{
+          section.calloutType=calloutSelect.value as CalloutStyle;
+          this.updatePreview();
+        });
+      }
+
       const guidanceInput=row.createEl('textarea',{
         cls:'lm-preset-section-guidance',
         attr:{
-          rows:'2',
+          rows:'3',
           maxlength:String(MAX_SECTION_GUIDANCE_LENGTH),
-          placeholder:'작성 가이드: 이 섹션에 무엇을 어떻게 정리할지 안내합니다.',
+          placeholder:'작성 가이드: 이 섹션에 어떤 기준으로, 어떤 깊이로 정리할지 구체적으로 안내합니다.',
           'aria-label':`섹션 ${index+1} 작성 가이드`,
         },
       });
@@ -486,7 +613,12 @@ export class AIPresetEditorModal extends Modal {
       });
     });
 
+    this.updatePreview();
     focusTarget?.focus();
+  }
+
+  private updatePreview(){
+    this.previewEl?.setText(renderPresetPreviewMarkdown(this.draft));
   }
 
   private clearError(){
@@ -539,11 +671,21 @@ export class AIPresetEditorModal extends Modal {
         }
       }
       usedIds.add(sectionId);
-      sections.push({
+      const fmt=section.format??'bullets';
+      const cleanedSection:PresetSection={
         id:sectionId,
         title:sectionTitle.slice(0,MAX_SECTION_TITLE_LENGTH),
+        format:fmt,
         guidance:section.guidance.trim().slice(0,MAX_SECTION_GUIDANCE_LENGTH),
-      });
+      };
+      if(fmt==='table'){
+        cleanedSection.columns=section.columns&&section.columns.length>=2
+          ?section.columns.slice(0,MAX_TABLE_COLUMNS)
+          :['항목','내용','비고'];
+      }else if(fmt==='callout'){
+        cleanedSection.calloutType=section.calloutType??'info';
+      }
+      sections.push(cleanedSection);
     }
 
     const updated:SummaryPreset={

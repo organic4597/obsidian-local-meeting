@@ -7,6 +7,8 @@ import {
   DEFAULT_AI_PRESETS,
   normalizeAIPresets,
   resetBuiltInPreset,
+  resetAllBuiltInPresets,
+  renderPresetPreviewMarkdown,
   resolveEffectivePreset,
   presetContentHash,
   presetProfile,
@@ -32,6 +34,7 @@ import {
   type SummaryInput,
   type SummaryResult,
 } from '../src/ai-summary';
+import {contentLinks} from '../src/summary-content';
 import type {Meeting} from '../src/model';
 import {DEFAULT_AI_SKILLS} from '../src/ai-skills';
 import {
@@ -92,7 +95,7 @@ test('normalizeAIPresets preserves edits and custom presets, merges missing buil
     id: 'custom_abcd1234',
     title: 'A'.repeat(100),
     description: 'B'.repeat(500),
-    rules: 'C'.repeat(2500),
+    rules: 'C'.repeat(4500),
     sections: [],
     include: {
       speakerSummaries: true,
@@ -114,7 +117,7 @@ test('normalizeAIPresets preserves edits and custom presets, merges missing buil
     sections: Array.from({length: 15}, (_, i) => ({
       id: `s-${i}`,
       title: `섹션 ${i}`,
-      guidance: 'G'.repeat(600),
+      guidance: 'G'.repeat(1200),
     })),
     include: {speakerSummaries: true},
     builtIn: false, // Should be forced true for built-in IDs
@@ -129,7 +132,7 @@ test('normalizeAIPresets preserves edits and custom presets, merges missing buil
   assert.equal(normOneOnOne.title, '커스텀 1:1');
   assert.equal(normOneOnOne.enabledForAuto, false);
   assert.equal(normOneOnOne.sections.length, 12);
-  assert.equal(normOneOnOne.sections[0]!.guidance.length, 500);
+  assert.equal(normOneOnOne.sections[0]!.guidance.length, 1000);
   assert.equal(normOneOnOne.include.speakerSummaries, true);
   assert.equal(normOneOnOne.include.decisions, false); // Default for one-on-one preserved
 
@@ -137,7 +140,7 @@ test('normalizeAIPresets preserves edits and custom presets, merges missing buil
   assert.equal(normCustom.builtIn, false);
   assert.equal(normCustom.title.length, 60);
   assert.equal(normCustom.description.length, 400);
-  assert.equal(normCustom.rules.length, 2000);
+  assert.equal(normCustom.rules.length, 4000);
   assert.equal(normCustom.sections.length, 1); // Empty sections clamped/populated to 1
   assert.equal(normCustom.enabledForAuto, false);
 
@@ -558,14 +561,14 @@ test('requestSummary with interview preset uses summarySchemaForPreset, enforces
     summary: '지원자 백엔드 역량 면접 요약입니다.',
     sections: [
       {
-        id: 'key-qa',
+        id: 'interview-qna',
         title: '임의 제목',
-        items: [{description: '캐시 도입으로 응답 지연 50% 개선', evidence: ['s2']}],
+        items: [{heading: '응답 지연 개선 경험은?', description: '캐시 도입으로 응답 지연 50% 개선', details: [], cells: [], evidence: ['s2']}],
       },
       {
-        id: 'star-evidence',
+        id: 'star-cases',
         title: '임의 STAR',
-        items: [{description: '트래픽 급증 장애 단독 대응', evidence: ['s2']}],
+        items: [{heading: '대규모 트래픽 장애 대응', description: '트래픽 급증 장애 단독 대응', details: ['원인 분석 및 오토스케일링 조정'], cells: [], evidence: ['s2']}],
       },
     ],
     speakerSummaries: [{speakerId: 'spk2', points: [{description: '답변', evidence: ['s2']}]}],
@@ -624,8 +627,8 @@ test('requestSummary with interview preset uses summarySchemaForPreset, enforces
   assert.deepEqual(
     result.value.sections?.map(s => [s.id, s.title]),
     [
-      ['star-evidence', '핵심 경력 · 사례 (STAR 근거)'],
-      ['key-qa', '주요 질문과 답변'],
+      ['star-cases', '핵심 경력 · 프로젝트 사례 (STAR 근거)'],
+      ['interview-qna', '주요 질문과 답변'],
     ],
   );
   assert.deepEqual(result.preset, selectionMeta);
@@ -849,9 +852,9 @@ test('local LLM 2-stage preset routing handles response_format fallback, <think>
             summary: '대시보드 데모 시연 후 개선 의견과 질의응답을 정리했습니다.',
             sections: [
               {
-                id: 'qa',
+                id: 'review-qna',
                 title: '임의 QA 제목',
-                items: [{description: '모바일 지원 일정 질문과 Q3 답변', evidence: ['s2']}],
+                items: [{heading: '모바일 지원 일정은?', description: '모바일 지원 일정 질문과 Q3 답변', evidence: ['s2']}],
               },
               {
                 id: 'unknown-section',
@@ -861,12 +864,12 @@ test('local LLM 2-stage preset routing handles response_format fallback, <think>
               {
                 id: 'presentation-core',
                 title: '발표 내용 임의 제목',
-                items: [{description: '신규 대시보드 시연 완료', evidence: ['s1']}],
+                items: [{heading: '데모 시연', description: '신규 대시보드 시연 완료', evidence: ['s1']}],
               },
               {
-                id: 'qa',
+                id: 'review-qna',
                 title: 'qa',
-                items: [{description: '권한 설정 질문 추가 확인 필요', evidence: ['bad-id']}],
+                items: [{heading: '권한 설정은?', description: '권한 설정 질문 추가 확인 필요', evidence: ['bad-id']}],
               },
             ],
             speakerSummaries: [
@@ -953,8 +956,8 @@ test('local LLM 2-stage preset routing handles response_format fallback, <think>
     assert.deepEqual(
       result.value.sections?.map(s => [s.id, s.title]),
       [
-        ['presentation-core', '발표 · 공유 핵심'],
-        ['qa', '질의응답 (Q&A)'],
+        ['presentation-core', '발표 · 시연 핵심 요약'],
+        ['review-qna', '질의응답 (Q&A)'],
       ],
     );
     assert.equal(result.value.sections?.[1]?.items.length, 2);
@@ -962,8 +965,9 @@ test('local LLM 2-stage preset routing handles response_format fallback, <think>
 
     const md = summaryMarkdown(result, input, 'review.md');
     assert.match(md, /템플릿: 발표 · 리뷰 · 피드백/);
-    assert.match(md, /## 발표 · 공유 핵심/);
+    assert.match(md, /> \[!abstract\] 발표 · 시연 핵심 요약/);
     assert.match(md, /## 질의응답 \(Q&amp;A\)/);
+    assert.match(md, /- \*\*Q\.\*\* 모바일 지원 일정은\?/);
     assert.match(md, /local-meeting:\/\/audio\?ranges=/);
 
     // Direct coerceLocalSummary also strips disabled blocks for presets like interview
@@ -972,7 +976,7 @@ test('local LLM 2-stage preset routing handles response_format fallback, <think>
       {
         summary: '면접 요약',
         sections: [
-          {id: 'star-evidence', title: '임의', items: [{description: '장애 복구', evidence: ['s2']}]},
+          {id: 'star-cases', title: '임의', items: [{description: '장애 복구', evidence: ['s2']}]},
         ],
         decisions: [{description: '임의 결정', evidence: ['s1']}],
         openQuestions: [{description: '임의 질문', evidence: ['s1']}],
@@ -984,7 +988,7 @@ test('local LLM 2-stage preset routing handles response_format fallback, <think>
     assert.deepEqual(coercedInterview.decisions, []);
     assert.deepEqual(coercedInterview.openQuestions, []);
     assert.deepEqual(coercedInterview.speakerSummaries, []);
-    assert.equal(coercedInterview.sections?.[0]?.title, '핵심 경력 · 사례 (STAR 근거)');
+    assert.equal(coercedInterview.sections?.[0]?.title, '핵심 경력 · 프로젝트 사례 (STAR 근거)');
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
@@ -1068,4 +1072,171 @@ test('requestLocalPresetRoute gracefully falls back on hallucinated presetId or 
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test('rich section formats (callout, bullets with details, table with pipe escaping, qa, numbered) all preserve clickable audio links', () => {
+  const richMeeting: Meeting = {
+    id: 'm-rich',
+    note: 'review.md',
+    directory: '/tmp/m-rich',
+    started: '2026-12-09T00:00:00Z',
+    speakers: {spk1: '민수', spk2: '지영'},
+    segments: [
+      {id: 's1', start: 0, end: 5000, text: '대시보드 v2 필터와 내보내기 시연입니다.', speaker: 'spk1'},
+      {id: 's2', start: 6000, end: 12000, text: '필터 초기화 버튼을 상단 우측에 고정하면 좋겠습니다.', speaker: 'spk2'},
+    ],
+    rendered: {},
+  };
+  const input = summaryInput(richMeeting, '신규 배포 리뷰 및 Q&A와 타임라인 논의');
+  const reviewPreset = DEFAULT_AI_PRESETS.find(p => p.id === 'presentation-review')!;
+  const result: SummaryResult = {
+    sourceHash: input.sourceHash,
+    model: 'gpt-test',
+    created: '2026-12-09T00:00:00Z',
+    preset: {
+      id: reviewPreset.id,
+      title: reviewPreset.title,
+      mode: 'manual',
+      hash: presetContentHash(reviewPreset),
+    },
+    value: {
+      summary: '배포 전 최종 디자인·기술 리뷰 요약입니다.',
+      sections: [
+        {
+          id: 'presentation-core',
+          title: '발표 · 시연 핵심 요약',
+          format: 'callout',
+          calloutType: 'abstract',
+          items: [
+            {
+              heading: '시연 범위',
+              description: '대시보드 v2 필터와 내보내기 기능 시연',
+              details: ['응답 속도 200ms 이하 달성'],
+              evidence: ['s1'],
+            },
+          ],
+        },
+        {
+          id: 'strengths-plus',
+          title: '잘된 점 · 유지할 강점 (+)',
+          format: 'bullets',
+          items: [
+            {
+              heading: '키보드 탐색',
+              description: '단축키 흐름이 직관적이라는 평가',
+              details: ['Tab 이동 순서 일관성 확보'],
+              evidence: ['s2'],
+            },
+          ],
+        },
+        {
+          id: 'improvements-delta',
+          title: '개선 제안 · 보완 피드백 (Δ)',
+          format: 'table',
+          columns: ['영역 · 대상', '지적된 문제 · 피드백', '제안된 개선안 · 비고'],
+          items: [
+            {
+              description: '필터 초기화 버튼 위치 개선',
+              cells: ['UX | 필터 바', '초기화 버튼이 스크롤 아래에 숨음', '상단 우측 고정 배치'],
+              evidence: ['s2'],
+            },
+          ],
+        },
+        {
+          id: 'review-qna',
+          title: '질의응답 (Q&A)',
+          format: 'qa',
+          items: [
+            {
+              heading: '모바일 뷰포트 지원 시점은?',
+              description: '데스크톱 안정화 후 Q3에 별도 착수',
+              details: ['우선 1280px 이상 기준 검증'],
+              evidence: ['s1'],
+            },
+          ],
+        },
+        {
+          id: 'revision-priority',
+          title: '수정 · 반영 우선순위',
+          format: 'numbered',
+          items: [
+            {
+              heading: '1순위 필터 바 고정',
+              description: '출시 전 이번 주 내 반영',
+              details: ['민수 담당'],
+              evidence: ['s2'],
+            },
+          ],
+        },
+      ],
+      decisions: [],
+      tasks: [],
+      events: [],
+      openQuestions: [],
+      terms: [],
+      speakerSummaries: [],
+    },
+  };
+
+  const md = summaryMarkdown(result, input, 'review.md');
+  assert.match(md, /> \[!abstract\] 요약/);
+  assert.match(md, /> \[!abstract\] 발표 · 시연 핵심 요약/);
+  assert.match(md, /- \*\*키보드 탐색\*\*: /);
+  assert.match(md, /  - Tab 이동 순서 일관성 확보/);
+  assert.match(md, /\| 영역 · 대상 \| 지적된 문제 · 피드백 \| 제안된 개선안 · 비고 \|/);
+  assert.match(md, /UX \\\| 필터 바/);
+  assert.match(md, /- \*\*Q\.\*\* 모바일 뷰포트 지원 시점은\?/);
+  assert.match(md, /1\. \*\*1순위 필터 바 고정\*\* — /);
+
+  // Every one of the 5 formats produced a clickable audio playback link
+  const links = contentLinks(md);
+  assert.equal(links.length, 5);
+  assert.ok(links.every(l => l.ranges.length > 0));
+
+  // Live preview generator covers all formats and enabled structured blocks
+  const preview = renderPresetPreviewMarkdown(reviewPreset);
+  assert.match(preview, /> \[!abstract\] 발표 · 시연 핵심 요약/);
+  assert.match(preview, /\| 영역 · 대상 \| 지적된 문제 · 피드백 \| 제안된 개선안 · 비고 \|/);
+  assert.match(preview, /- \*\*Q\.\*\*/);
+  assert.match(preview, /1\. \*\*1단계/);
+});
+
+test('normalizeAIPresets auto-upgrades unmodified v1 built-ins to rich v2 templates while preserving custom edits', () => {
+  const v1Untouched = {
+    id: 'team-meeting',
+    title: '팀 · 단체 회의',
+    description: '이전 v1 설명',
+    rules: '단순 경과 나열 대신 핵심 쟁점, 진행 장애요인(Blocker), 합의된 결정, 담당자·기한 중심의 후속 조치를 명확히 구분한다. 제안·검토와 확정 결정을 섞지 않으며, 다루지 않은 섹션은 빈 배열로 둔다.',
+    sections: [{id: 'agenda-discussion', title: '안건별 주요 논의', guidance: '짧은 가이드'}],
+    include: {speakerSummaries: false, decisions: true, tasks: true, events: true, openQuestions: true, terms: true},
+    builtIn: true,
+    enabledForAuto: false,
+  };
+  const customPreset: SummaryPreset = {
+    id: 'custom_keep123',
+    title: '내 커스텀 템플릿',
+    description: '사용자 전용',
+    rules: '내 규칙',
+    sections: [{id: 'sec-1', title: '내 섹션', format: 'table', columns: ['A', 'B'], guidance: '표로 정리'}],
+    include: {speakerSummaries: false, decisions: false, tasks: true, events: false, openQuestions: false, terms: true},
+    builtIn: false,
+    enabledForAuto: true,
+  };
+
+  const upgraded = normalizeAIPresets([v1Untouched, customPreset]);
+  const team = upgraded.find(p => p.id === 'team-meeting')!;
+  assert.equal(team.sections.length, 4);
+  assert.equal(team.sections[0]!.format, 'callout');
+  assert.equal(team.sections[2]!.format, 'table');
+  assert.equal(team.enabledForAuto, false); // User's enabledForAuto toggle preserved
+
+  const keptCustom = upgraded.find(p => p.id === 'custom_keep123')!;
+  assert.equal(keptCustom.sections[0]!.format, 'table');
+  assert.deepEqual(keptCustom.sections[0]!.columns, ['A', 'B']);
+
+  // resetAllBuiltInPresets restores all 10 built-ins while preserving user custom presets
+  const afterResetAll = resetAllBuiltInPresets(upgraded);
+  assert.equal(afterResetAll.length, 11);
+  assert.equal(afterResetAll.find(p => p.id === 'team-meeting')?.enabledForAuto, true);
+  assert.equal(afterResetAll.find(p => p.id === 'custom_keep123')?.title, '내 커스텀 템플릿');
 });
