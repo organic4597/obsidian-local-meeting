@@ -216,7 +216,7 @@ export class MeetingView extends ItemView {
     quick.createEl('button',{text:'할 일 추가'}).addEventListener('click',()=>new TaskModal(this.app).open());
     quick.createEl('button',{text:'처리 단계'}).addEventListener('click',()=>{void p.openPostprocess().catch(e=>new Notice(String(e)));});
     quick.createEl('button',{text:'필기 시점 검토'}).addEventListener('click',()=>{void p.openTimedNotes().catch(e=>new Notice(String(e)));});
-    quick.createEl('button',{text:'OpenAI 정리'}).addEventListener('click',()=>new AIControlsModal(this.app,p).open());
+    quick.createEl('button',{text:'AI 정리'}).addEventListener('click',()=>new AIControlsModal(this.app,p).open());
     quick.createEl('button',{text:`회의 사전 · ${p.settings.dictionaryEnabled?'켜짐':'꺼짐'}`}).addEventListener('click',()=>new DictionaryModal(this.app,p).open());
     quick.createEl('button',{text:'음성 프로필'}).addEventListener('click',()=>new VoiceProfilesModal(this.app,p).open());
     quick.createEl('button',{text:'기존 미확정 화자 번호 적용'}).addEventListener('click',()=>{void p.guard(()=>p.numberUnknownSpeakers());});

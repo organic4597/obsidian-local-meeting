@@ -25,3 +25,45 @@ test('speaker name save waits for persistence, rejects failures and preserves th
 test('a closed editor cannot report a speaker rename as saved',async()=>{const p=plugin({vault:{getAbstractFileByPath:()=>new File('meeting.md')}});p.meeting={id:'m',note:'meeting.md',speakers:{s:'기존 이름'},segments:[],rendered:{},presentation:'document'};p.editors={ready:async()=>false};p.showError=()=>{};await assert.rejects(()=>p.updateSpeaker('s','저장되지 않은 이름'),/편집기가 준비/);assert.equal(p.meeting.speakers.s,'기존 이름');});
 
 test('diarizationEnabled=false allows immediate summary generation without speakerPassId once committed',async()=>{const root=await mkdtemp(join(tmpdir(),'lm-nodia-summary-'));try{const files=new Map([['meeting.md','화자 구분 없이 확정된 전사 본문']]);const p=plugin({vault:{getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,read:async(f:File)=>files.get(f.path),create:async(path:string,body:string)=>{files.set(path,body);}}});p.editors={ready:async()=>true,find:()=>undefined};p.auth={status:async()=>{throw Error('offline: must use cache');}};p.saveMeeting=async()=>{};p.settings.aiModel='cached-model';p.meeting={id:'m',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',diarizationEnabled:false,transcriptMode:'text-only',speakers:{},segments:[{id:'a',text:'화자 구분 없이 확정된 전사 본문',start:0,end:2000,speaker:'pending'}],rendered:{},presentation:'document'};const input=summaryInput(p.meeting,files.get('meeting.md')!);await writeFile(p.summaryFile(root,input.sourceHash,'cached-model'),JSON.stringify({sourceHash:input.sourceHash,model:'cached-model',created:'2026-12-09',value:{summary:'고속 모드 요약 성공',decisions:[],tasks:[],events:[],openQuestions:[],terms:[]}}));await p.generateSummary();assert.equal(files.size,2);assert.match(files.get(p.meeting.aiSummary.note)!,/고속 모드 요약 성공/);}finally{await rm(root,{recursive:true,force:true});}});
+
+test('aiProvider=local summarizes via localhost endpoint without touching OpenAI auth and reuses local cache offline',async()=>{
+  const {createServer}=await import('node:http');
+  let requests=0;
+  const server=createServer((req,res)=>{
+    requests++;
+    if(req.method==='POST'&&req.url==='/v1/chat/completions'){
+      res.writeHead(200,{'content-type':'application/json'});
+      res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({summary:'로컬 서버로 생성한 회의 요약',decisions:[{description:'로컬 LLM 도입 확정',evidence:['a']}],tasks:[],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]}));
+      return;
+    }
+    res.writeHead(404);res.end();
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address() as {port:number};
+  const root=await mkdtemp(join(tmpdir(),'lm-local-llm-delivery-'));
+  try{
+    const files=new Map([['meeting.md','로컬 LLM 연결부 구현을 확정했습니다.']]);
+    const p=plugin({vault:{getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,read:async(f:File)=>files.get(f.path),create:async(path:string,body:string)=>{files.set(path,body);}}});
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.auth={status:async()=>{throw Error('local provider must never call OpenAI auth');},access:async()=>{throw Error('local provider must never request OpenAI token');}};
+    p.saveMeeting=async()=>{};
+    p.saveData=async()=>{};
+    p.settings.aiProvider='local';
+    p.settings.localLlmUrl=`http://127.0.0.1:${address.port}/v1`;
+    p.settings.localLlmModel='qwen2.5:7b';
+    p.meeting={id:'m-local',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',diarizationEnabled:false,transcriptMode:'text-only',speakers:{},segments:[{id:'a',text:'로컬 LLM 연결부 구현을 확정했습니다.',start:0,end:2000,speaker:'pending'}],rendered:{},presentation:'document'};
+
+    await p.generateSummary();
+    assert.equal(requests,1);
+    assert.equal(p.meeting.aiSummary.model,'local:qwen2.5:7b');
+    assert.match(files.get(p.meeting.aiSummary.note)!,/로컬 서버로 생성한 회의 요약/);
+
+    // Stop server and confirm second call reuses cached local summary without network.
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await p.generateSummary();
+    assert.equal(requests,1);
+  }finally{
+    if(server.listening)await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await rm(root,{recursive:true,force:true});
+  }
+});

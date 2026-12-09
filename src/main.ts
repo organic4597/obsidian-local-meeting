@@ -42,6 +42,7 @@ import {normalizeEvents,meetingDay} from './meeting-dates';
 import {ChatGPTAuth} from './openai-auth';
 import {MeetingSetupModal} from './meeting-setup';
 import {AIControlsModal,ChatGPTWelcomeModal} from './ai-ui';
+import {AIProvider,DEFAULT_LOCAL_LLM_URL,fetchLocalLlmModels,localModelCacheKey,normalizeLocalLlmUrl,requestLocalSummary,stripLocalModelPrefix} from './local-llm';
 import {summaryInput,requestSummary,summaryMarkdown,validateSummary,chooseSummaryPath,evidenceRanges,wrapExistingRecordingRanges,SummaryResult,MeetingEvent} from './ai-summary';
 import {VIEW,MeetingView} from './views/meeting-view';
 import {MeetingSettings,PostprocessConcurrencyMode,TranscriptStyle} from './views/meeting-settings';
@@ -49,8 +50,8 @@ import {PostProcessQueue,PostprocessJob,resolvePostprocessPolicy} from './orches
 import {SilenceMonitor} from './audio-health';
 import {scanIncompleteSessions} from './recovery-scan';
 
-interface Settings {aiSkills:AISkillSettings;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
-const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
+interface Settings {aiSkills:AISkillSettings;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
+const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
 export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT};
   meeting?:Meeting;
@@ -87,6 +88,9 @@ export default class LocalMeeting extends Plugin {
     if(![2,2.5,3].includes(this.settings.paragraphPauseSeconds))this.settings.paragraphPauseSeconds=2.5;
     if(!['maximum','exact'].includes(this.settings.speakerCountMode))this.settings.speakerCountMode='maximum';
     if(!['auto','concurrent','defer'].includes(this.settings.postprocessConcurrency))this.settings.postprocessConcurrency='auto';
+    if(!['openai','local'].includes(this.settings.aiProvider))this.settings.aiProvider='openai';
+    if(typeof this.settings.localLlmUrl!=='string'||!this.settings.localLlmUrl.trim())this.settings.localLlmUrl=DEFAULT_LOCAL_LLM_URL;
+    if(typeof this.settings.localLlmModel!=='string')this.settings.localLlmModel='';
     if(typeof this.settings.voiceAutoThreshold!=='string')this.settings.voiceAutoThreshold='';if(typeof this.settings.voiceAutoMargin!=='string')this.settings.voiceAutoMargin='';
     this.postprocessQueue=new PostProcessQueue({
       policy:()=>resolvePostprocessPolicy(this.settings.postprocessConcurrency,totalmem()),
@@ -166,7 +170,7 @@ export default class LocalMeeting extends Plugin {
     this.addCommand({id:'correction-candidates',name:'반복 오인식 사전 후보',callback:()=>{void this.guard(()=>this.openCorrectionCandidates());}});
     this.addCommand({id:'retranscription-candidates',name:'종료 후 재전사 후보',callback:()=>{void this.guard(()=>this.openRetranscriptionCandidates());}});
     this.addCommand({id:'review',name:'확인 필요한 발언 검토',callback:()=>new ReviewModal(this.app,this).open()});
-    this.addCommand({id:'ai-summary',name:'OpenAI 요약·할 일·일정 정리',callback:()=>new AIControlsModal(this.app,this).open()});
+    this.addCommand({id:'ai-summary',name:'AI 요약·할 일·일정 정리',callback:()=>new AIControlsModal(this.app,this).open()});
     this.addCommand({id:'refine-speakers',name:'현재 회의 종료 후 화자 재분석',callback:()=>{void this.guard(()=>this.reanalyseSpeakers());}});
     this.addCommand({id:'diagnostics',name:'현재 회의 진단 내보내기',callback:()=>{void this.guard(()=>this.exportDiagnostics());}});
   }
@@ -700,7 +704,7 @@ export default class LocalMeeting extends Plugin {
   async exportDiagnostics(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const target=join(m.directory,'diagnostics.json');await writeFile(target,JSON.stringify({schemaVersion:1,pluginVersion:this.manifest.version,pipelineVersion:m.pipelineVersion??1,session:m.id,diagnostics:this.diagnostics,segments:m.segments.length,review:m.segments.filter(needsReview).length,speakerCounts:m.segments.reduce<Record<string,number>>((counts,s)=>{counts[s.speaker]=(counts[s.speaker]??0)+1;return counts;},{})},null,2));desktopShell().showItemInFolder(target);}
   async exportEvaluation(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const target=join(m.directory,'reference-template.json');if(existsSync(target))throw new Error('기존 정답 양식을 덮어쓰지 않습니다. 파일명을 바꾼 뒤 다시 내보내세요.');await writeFile(target,JSON.stringify({schemaVersion:1,instructions:'원음을 듣고 referenceText와 referenceSpeakers를 채우세요. 비어 있는 양식은 정확도 점수를 계산하지 않습니다.',segments:m.segments.map(s=>({id:s.id,start:s.start,end:s.end,hypothesis:s.rawText??s.text,referenceText:null,referenceSpeakers:null}))},null,2),{flag:'wx'});desktopShell().showItemInFolder(target);}
   aiStatus(){return this.auth.status();}
-  aiModels(){return this.auth.models();}
+  aiModels(){return this.settings.aiProvider==='local'?fetchLocalLlmModels(this.settings.localLlmUrl):this.auth.models();}
   aiCancel(){this.auth.cancel();}
   async aiLogin(add=false){await this.auth.login(add);if(await this.auth.welcome())new ChatGPTWelcomeModal(this.app).open();this.refresh(true);}
   async aiSelect(id:string){if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 계정을 변경해 주세요.');await this.auth.select(id);this.settings.aiModel='';await this.saveAISettings();}
@@ -745,7 +749,7 @@ export default class LocalMeeting extends Plugin {
   }
   async currentSummary():Promise<SummaryResult|null>{const m=this.meeting;if(!m?.aiSummary)return null;try{const result=JSON.parse(await readFile(this.summaryFile(m.directory,m.aiSummary.sourceHash,m.aiSummary.model),'utf8')) as SummaryResult;result.value.events=normalizeEvents(result.value.events,m.started);if(result.value.terms===undefined){try{const extra=jsonObject(await readFile(this.termsFile(m.directory,result.sourceHash,result.model),'utf8'));if(extra.sourceHash===result.sourceHash&&extra.model===result.model&&Array.isArray(extra.terms))result.value.terms=validateSummary({...result.value,terms:extra.terms},new Set(m.segments.map(s=>s.id))).terms;}catch{/* Missing optional metadata is handled by the caller. */}}return result;}catch{return null;}}
   async extractTerms(){const m=this.meeting,result=await this.currentSummary();if(!m||!result)throw new Error('저장된 정리 결과가 없습니다.');if(this.summaryBusy||this.bridge)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');if(result.value.terms!==undefined)throw new Error('이미 용어 후보가 있습니다.');if(await this.summaryChanged())throw new Error('원문 또는 AI 스킬 설정이 변경됐습니다. 먼저 최신 내용으로 다시 정리하세요.');
-    this.summaryBusy=true;this.refresh(true);try{const input=await this.currentInput(),generated=await requestSummary(input,result.model,await this.auth.access());if(generated.value.terms===undefined)throw new Error('용어 후보를 받지 못했습니다.');const target=this.termsFile(m.directory,result.sourceHash,result.model);await writeFile(target+'.tmp',JSON.stringify({sourceHash:result.sourceHash,model:result.model,terms:generated.value.terms},null,2),{mode:0o600});await rename(target+'.tmp',target);}finally{this.summaryBusy=false;this.refresh(true);}}
+    this.summaryBusy=true;this.refresh(true);try{const input=await this.currentInput(),generated=this.settings.aiProvider==='local'?await requestLocalSummary(input,this.settings.localLlmUrl,this.settings.localLlmModel.trim()||stripLocalModelPrefix(result.model)):await requestSummary(input,result.model,await this.auth.access());if(generated.value.terms===undefined)throw new Error('용어 후보를 받지 못했습니다.');const target=this.termsFile(m.directory,result.sourceHash,result.model);await writeFile(target+'.tmp',JSON.stringify({sourceHash:result.sourceHash,model:result.model,terms:generated.value.terms},null,2),{mode:0o600});await rename(target+'.tmp',target);}finally{this.summaryBusy=false;this.refresh(true);}}
   async openTimedNotes(){
     const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))return;
     const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file),modal=new Modal(this.app);modal.setTitle('필기 시점과 주변 발언');
@@ -781,7 +785,26 @@ export default class LocalMeeting extends Plugin {
   async clearUncertainCalendar(item:ReviewItem){await this.reviews().update(item.id,i=>{if(!i.calendar||i.calendar.state==='saved')throw new Error('다시 시도할 일정이 아닙니다.');delete i.calendar;});}
   async clearUncertainTask(item:ReviewItem){await this.reviews().update(item.id,i=>{if(!i.noteWrite||i.noteWrite.state==='saved')throw new Error('다시 시도할 할 일이 아닙니다.');delete i.noteWrite;});}
   get isAIProcessing(){return this.summaryBusy;}
-  async testAIConnection(){if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 연결을 테스트해 주세요.');const models=await this.auth.models();if(!models.length)throw new Error('사용 가능한 모델이 없습니다.');const model=models.some(m=>m.id===this.settings.aiModel)?this.settings.aiModel:models[0]!.id;const result=await requestSummary({skills:aiSkillProfile(this.settings.aiSkills),sourceHash:'connection-test-v3',started:'2026-10-27T00:00:00Z',document:'내일 검토회의, 모레 현장점검, 다음 주 월요일 결과 공유 회의를 합니다. 세 일정 모두 시각은 미정입니다.',sources:[]},model,await this.auth.access());const dates=result.value.events.map(e=>e.date);if(!['2026-10-28','2026-10-29','2026-11-02'].every(d=>dates.includes(d)))throw new Error('연결됐지만 상대 날짜 결과를 확인하지 못했습니다.');const path=join(this.root(),'.local-meeting-quality','openai-connection-test.json');await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify({tested:new Date().toISOString(),model,passed:true,dates},null,2));new Notice('OpenAI 연결·요약 형식·상대 날짜 변환을 확인했습니다.',10000);}
+  async testAIConnection(){
+    if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 연결을 테스트해 주세요.');
+    if(this.settings.aiProvider==='local'){
+      const baseUrl=normalizeLocalLlmUrl(this.settings.localLlmUrl);
+      let model=this.settings.localLlmModel.trim();
+      if(!model){
+        const models=await fetchLocalLlmModels(baseUrl);
+        if(!models.length)throw new Error('로컬 LLM 서버에서 사용 가능한 모델을 찾지 못했습니다. 모델을 먼저 내려받거나 모델 이름을 입력하세요.');
+        model=models[0]!.id;this.settings.localLlmModel=model;await this.saveAISettings();
+      }
+      const result=await requestLocalSummary({skills:aiSkillProfile(this.settings.aiSkills),sourceHash:'local-connection-test-v1',started:'2026-10-27T00:00:00Z',document:'내일 검토회의를 진행하기로 했습니다. 담당자는 민수이며 결과 문서를 공유합니다.',sources:[]},baseUrl,model);
+      const dates=result.value.events.map(e=>e.date).filter((d):d is string=>!!d);
+      const path=join(this.root(),'.local-meeting-quality','local-llm-connection-test.json');
+      await mkdir(dirname(path),{recursive:true});
+      await writeFile(path,JSON.stringify({tested:new Date().toISOString(),endpoint:baseUrl,model,passed:true,dates},null,2));
+      new Notice(`로컬 LLM 연결 및 요약 형식을 확인했습니다 (${model}).`,10000);
+      return;
+    }
+    const models=await this.auth.models();if(!models.length)throw new Error('사용 가능한 모델이 없습니다.');const model=models.some(m=>m.id===this.settings.aiModel)?this.settings.aiModel:models[0]!.id;const result=await requestSummary({skills:aiSkillProfile(this.settings.aiSkills),sourceHash:'connection-test-v3',started:'2026-10-27T00:00:00Z',document:'내일 검토회의, 모레 현장점검, 다음 주 월요일 결과 공유 회의를 합니다. 세 일정 모두 시각은 미정입니다.',sources:[]},model,await this.auth.access());const dates=result.value.events.map(e=>e.date);if(!['2026-10-28','2026-10-29','2026-11-02'].every(d=>dates.includes(d)))throw new Error('연결됐지만 상대 날짜 결과를 확인하지 못했습니다.');const path=join(this.root(),'.local-meeting-quality','openai-connection-test.json');await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify({tested:new Date().toISOString(),model,passed:true,dates},null,2));new Notice('OpenAI 연결·요약 형식·상대 날짜 변환을 확인했습니다.',10000);
+  }
 
   async generateSummary(automatic=false){
     const m=this.meeting;
@@ -800,12 +823,30 @@ export default class LocalMeeting extends Plugin {
       await ledger.lock(async()=>{
         const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트가 없습니다.');
         const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);if(m.noteSnapshot!==undefined)rebaseAnchors(m,m.noteSnapshot,doc);
-        let reused=false;const input=summaryInput(m,doc,this.settings.aiSkills);let model=this.settings.aiModel||m.aiSummary?.model||'',result:SummaryResult|undefined;
+        let reused=false;const input=summaryInput(m,doc,this.settings.aiSkills);let model='',result:SummaryResult|undefined;
         const cached=async()=>{const target=this.summaryFile(m.directory,input.sourceHash,model);if(!existsSync(target))return;const value=JSON.parse(await readFile(target,'utf8')) as SummaryResult;if(value.sourceHash!==input.sourceHash||value.model!==model)throw new Error('저장된 AI 결과의 입력 버전이 다릅니다.');validateSummary(value.value,new Set(input.sources.map(s=>s.id)));return value;};
-        if(model){result=await cached();reused=!!result;}
-        if(!result){const status=await this.auth.status();if(!status.planAllowed){await ledger.mark('ai',{inputKey:stageKey([input.sourceHash,model]),status:'waiting_input',message:'OpenAI 로그인 필요'});throw new Error('OpenAI 연결에서 로그인한 뒤 이어서 처리하세요.');}
-          const models=await this.auth.models();if(!models.length)throw new Error('사용 가능한 ChatGPT 모델이 없습니다.');if(!models.some(x=>x.id===model)){model=models[0]!.id;this.settings.aiModel=model;await this.saveAISettings();result=await cached();reused=!!result;}
-          if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{if(isCurrent()){this.state='OpenAI 회의 정리 중';this.refresh();}const value=await requestSummary(input,model,await this.auth.access()),target=this.summaryFile(m.directory,input.sourceHash,model);await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;});
+        if(this.settings.aiProvider==='local'){
+          const baseUrl=normalizeLocalLlmUrl(this.settings.localLlmUrl);
+          let localModel=this.settings.localLlmModel.trim();
+          if(!localModel&&m.aiSummary?.model.startsWith('local:'))localModel=stripLocalModelPrefix(m.aiSummary.model);
+          if(localModel){model=localModelCacheKey(localModel);result=await cached();reused=!!result;}
+          if(!result){
+            if(!localModel){
+              const models=await fetchLocalLlmModels(baseUrl);
+              if(!models.length){await ledger.mark('ai',{inputKey:stageKey([input.sourceHash,baseUrl]),status:'waiting_input',message:'로컬 LLM 모델 설정 필요'});throw new Error('로컬 LLM 모델을 찾지 못했습니다. AI 설정에서 주소와 모델을 확인하세요.');}
+              localModel=models[0]!.id;this.settings.localLlmModel=localModel;await this.saveAISettings();
+              model=localModelCacheKey(localModel);result=await cached();reused=!!result;
+            }
+            if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{if(isCurrent()){this.state='로컬 LLM 회의 정리 중';this.refresh();}const value=await requestLocalSummary(input,baseUrl,localModel),target=this.summaryFile(m.directory,input.sourceHash,model);await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;});
+          }
+        }else{
+          const priorOpenAI=m.aiSummary?.model&&!m.aiSummary.model.startsWith('local:')?m.aiSummary.model:'';
+          model=this.settings.aiModel||priorOpenAI;
+          if(model){result=await cached();reused=!!result;}
+          if(!result){const status=await this.auth.status();if(!status.planAllowed){await ledger.mark('ai',{inputKey:stageKey([input.sourceHash,model]),status:'waiting_input',message:'OpenAI 로그인 필요'});throw new Error('OpenAI 연결에서 로그인한 뒤 이어서 처리하세요.');}
+            const models=await this.auth.models();if(!models.length)throw new Error('사용 가능한 ChatGPT 모델이 없습니다.');if(!models.some(x=>x.id===model)){model=models[0]!.id;this.settings.aiModel=model;await this.saveAISettings();result=await cached();reused=!!result;}
+            if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{if(isCurrent()){this.state='OpenAI 회의 정리 중';this.refresh();}const value=await requestSummary(input,model,await this.auth.access()),target=this.summaryFile(m.directory,input.sourceHash,model);await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;});
+          }
         }
         await ledger.mark('ai',{inputKey:stageKey([input.sourceHash,model]),status:'succeeded',cached:reused,artifact:this.summaryFile(m.directory,input.sourceHash,model)});
         const current=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file),stale=summaryInput(m,current,this.settings.aiSkills).sourceHash!==input.sourceHash;
