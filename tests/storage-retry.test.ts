@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,rename,cp,realpath} from 'node:fs/pr
 import {join} from 'node:path';import {tmpdir} from 'node:os';
 import {createMeetingNote,meetingDayFolder,meetingTimeFolder,meetingFolder,meetingNoteHeader,NotePreparation} from '../src/meeting-files';
 import {SessionRegistry,atomicJson} from '../src/session-registry';
-import {PostprocessLedger,stageKey} from '../src/postprocess';
+import {PostprocessLedger,resolveStageDisplay,stageKey} from '../src/postprocess';
 import {publishSummary} from '../src/summary-publish';
 import type {Meeting} from '../src/model';
 const id='dbd4fa44-ed21-487d-b0d3-68acf826b460';
@@ -29,3 +29,31 @@ test('legacy hour paths remain intact while new meetings use the Korean calendar
 test('an ambiguous folder creation stops and never adopts it or creates another meeting',async()=>{const v=new Vault(),mkdir=v.mkdir;v.folders.add('회의록');v.mkdir=async p=>{await mkdir(p);throw Error('folder acknowledgement lost');};const intent:NotePreparation={folder:'회의록',started:'2026-11-11T05:00Z'};await assert.rejects(()=>createMeetingNote(v,intent,async()=>{}),/생성 응답/);assert.equal(v.folders.size,2);assert.equal(v.files.size,0);await assert.rejects(()=>createMeetingNote(v,intent,async()=>{}),/폴더 준비/);assert.equal(v.folders.size,2);});
 
 test('date notes include a readable Korean start time and actual meeting options without moving older documents',async()=>{const v=new Vault();v.folders.add('회의록');v.folders.add('회의록/2026-11-13');v.files.set('회의록/2026-11-13/11-13.md','사용자가 편집한 이전 회의');const intent:NotePreparation={folder:'회의록',started:'2026-11-12T15:01:02Z',metadata:{speakerCount:4,speakerCountMode:'maximum',audio:'system'}};const path=await createMeetingNote(v,intent,async()=>{});assert.equal(path,'회의록/2026-11-13/11-13 2.md');assert.equal(v.files.get('회의록/2026-11-13/11-13.md'),'사용자가 편집한 이전 회의');const text=v.files.get(path)!;assert.match(text,/2026-11-13 00:01:02/);assert.match(text,/Asia\/Seoul/);assert.match(text,/4명 \(최대\)/);assert.match(text,/마이크 \+ 시스템 오디오/);assert.match(text,/## 필기/);});
+
+test('stage display distinguishes actively running, queued, and interrupted stages without ambiguity',async()=>temp(async root=>{
+ const runningState={inputKey:'k',status:'running' as const,updated:'2026-12-09T00:00:00Z'};
+ assert.deepEqual(resolveStageDisplay('diarization',runningState,{activeStages:new Set(['diarization']),queuedStages:new Set()}),{kind:'running',label:'실행 중',canContinue:false});
+ assert.deepEqual(resolveStageDisplay('diarization',runningState,{activeStages:new Set(),queuedStages:new Set()}),{kind:'interrupted',label:'중단됨',canContinue:true});
+ assert.deepEqual(resolveStageDisplay('diarization',runningState,{activeStages:new Set(),queuedStages:new Set(['diarization'])}),{kind:'queued',label:'대기 중 · 백그라운드 예약',canContinue:false});
+ assert.deepEqual(resolveStageDisplay('diarization',{inputKey:'k',status:'succeeded',cached:true,updated:'2026-12-09T00:00:00Z'},{activeStages:new Set(),queuedStages:new Set(['diarization'])}),{kind:'succeeded',label:'완료 · 저장 결과 재사용',canContinue:false});
+ assert.deepEqual(resolveStageDisplay('ai',{inputKey:'k',status:'failed',updated:'2026-12-09T00:00:00Z'},{activeStages:new Set(),queuedStages:new Set()}),{kind:'failed',label:'실패',canContinue:true});
+ assert.deepEqual(resolveStageDisplay('ai',{inputKey:'k',status:'waiting_input',updated:'2026-12-09T00:00:00Z'},{activeStages:new Set(),queuedStages:new Set()}),{kind:'waiting_input',label:'확인 필요',canContinue:true});
+ assert.deepEqual(resolveStageDisplay('ai',undefined,{activeStages:new Set(),queuedStages:new Set(),hasLegacyPass:true}),{kind:'legacy',label:'이전 기록',canContinue:false});
+ assert.deepEqual(resolveStageDisplay('ai',undefined,{activeStages:new Set(),queuedStages:new Set(),hasLegacyPass:false}),{kind:'pending',label:'대기',canContinue:false});
+
+ let changes=0;
+ const ledger=new PostprocessLedger(root,()=>{changes++;});
+ await ledger.track('ai',['hash','model'],async()=>{
+  assert.deepEqual(ledger.activeStages(),['ai']);
+  const during=(await ledger.read()).stages.ai;
+  assert.equal(resolveStageDisplay('ai',during,{activeStages:new Set(ledger.activeStages()),queuedStages:new Set()}).label,'실행 중');
+ });
+ assert.deepEqual(ledger.activeStages(),[]);
+ assert.ok(changes>=3);
+
+ // Simulate a stale running state left on disk after an unexpected crash or restart.
+ await ledger.mark('diarization',{inputKey:'crashed',status:'running'});
+ const freshLedger=new PostprocessLedger(root);
+ const stale=(await freshLedger.read()).stages.diarization;
+ assert.deepEqual(resolveStageDisplay('diarization',stale,{activeStages:new Set(freshLedger.activeStages()),queuedStages:new Set()}),{kind:'interrupted',label:'중단됨',canContinue:true});
+}));
