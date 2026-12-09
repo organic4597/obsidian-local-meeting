@@ -17,7 +17,21 @@ import {
   type SummaryPreset,
   type PresetCatalogEntry,
 } from '../src/ai-presets';
-import type {MeetingSummary, SummaryInput} from '../src/ai-summary';
+import {
+  summaryInput,
+  summarySchema,
+  summarySchemaForPreset,
+  buildSummaryInstructions,
+  requestPresetRoute,
+  requestSummary,
+  validateSummary,
+  summaryMarkdown,
+  type MeetingSummary,
+  type SummaryInput,
+  type SummaryResult,
+} from '../src/ai-summary';
+import type {Meeting} from '../src/model';
+import {DEFAULT_AI_SKILLS} from '../src/ai-skills';
 
 function makeInput(overrides: Partial<SummaryInput> = {}): SummaryInput {
   return {
@@ -363,4 +377,392 @@ test('applyPresetIncludeFilters zeroes disabled blocks and keeps terms: [] when 
   assert.deepEqual(filteredNoTerms.tasks, []);
   assert.deepEqual(filteredNoTerms.terms, []);
   assert.ok(Array.isArray(filteredNoTerms.terms));
+});
+
+const sseResponse = (payload: unknown) =>
+  `data: ${JSON.stringify({type: 'response.output_text.delta', delta: JSON.stringify(payload)})}\n\ndata: ${JSON.stringify({type: 'response.completed', response: {status: 'completed'}})}\n\n`;
+
+test('summaryInput omits presetProfile when undefined and updates sourceHash when provided', () => {
+  const meeting: Meeting = {
+    id: 'm1',
+    note: 'meeting.md',
+    directory: '/tmp/m1',
+    started: '2026-12-09T09:00:00+09:00',
+    speakers: {},
+    segments: [{id: 's1', start: 0, end: 5000, text: '발언 1', speaker: 'spk1'}],
+    rendered: {},
+  };
+  const presets = normalizeAIPresets(undefined);
+  const legacy = summaryInput(meeting, '회의 본문', DEFAULT_AI_SKILLS);
+  assert.equal('presetProfile' in legacy, false);
+
+  const withAuto = summaryInput(meeting, '회의 본문', DEFAULT_AI_SKILLS, presetProfile(presets, 'auto'));
+  const withInterview = summaryInput(meeting, '회의 본문', DEFAULT_AI_SKILLS, presetProfile(presets, 'interview'));
+  assert.ok(withAuto.presetProfile);
+  assert.notEqual(legacy.sourceHash, withAuto.sourceHash);
+  assert.notEqual(withAuto.sourceHash, withInterview.sourceHash);
+});
+
+test('requestPresetRoute sends store: false and catalog-only payload without rules or sections', async () => {
+  const presets = normalizeAIPresets(undefined);
+  const catalog: PresetCatalogEntry[] = presets.map(p => ({
+    id: p.id,
+    title: p.title,
+    description: p.description,
+  }));
+  const fallback = presets[0]!;
+  const input = makeInput({document: '지원자의 백엔드 장애 대응 STAR 경험 면접 기록'});
+
+  let capturedBody = '';
+  const decision = await requestPresetRoute(
+    input,
+    catalog,
+    fallback,
+    'gpt-test',
+    'bearer-token',
+    async (url, method, _headers, body) => {
+      assert.equal(url, 'https://api.openai.com/v1/responses');
+      assert.equal(method, 'POST');
+      capturedBody = body ?? '';
+      return {
+        status: 200,
+        headers: {},
+        text: sseResponse({presetId: 'interview', reason: '지원자 STAR 경험 질의응답입니다.'}),
+      };
+    },
+  );
+
+  const parsedBody = JSON.parse(capturedBody);
+  assert.equal(parsedBody.store, false);
+  assert.equal(parsedBody.stream, true);
+  assert.equal(parsedBody.text.format.type, 'json_schema');
+  assert.equal(parsedBody.text.format.strict, true);
+  assert.deepEqual(parsedBody.text.format.schema, routingSchema(catalog));
+
+  const userPayload = JSON.parse(parsedBody.input[0].content);
+  assert.equal(userPayload.catalog.length, catalog.length);
+  for (const item of userPayload.catalog) {
+    assert.deepEqual(Object.keys(item).sort(), ['description', 'id', 'title']);
+  }
+  assert.equal('rules' in userPayload.catalog[0], false);
+  assert.equal('sections' in userPayload.catalog[0], false);
+
+  assert.deepEqual(decision, {
+    presetId: 'interview',
+    reason: '지원자 STAR 경험 질의응답입니다.',
+    fallback: false,
+  });
+
+  // Malformed JSON inside completed SSE falls back safely to fallback preset
+  const fallbackDecision = await requestPresetRoute(
+    input,
+    catalog,
+    fallback,
+    'gpt-test',
+    'bearer-token',
+    async () => ({
+      status: 200,
+      headers: {},
+      text: `data: ${JSON.stringify({type: 'response.output_text.delta', delta: 'not-json'})}\n\ndata: ${JSON.stringify({type: 'response.completed', response: {status: 'completed'}})}\n\n`,
+    }),
+  );
+  assert.equal(fallbackDecision.presetId, fallback.id);
+  assert.equal(fallbackDecision.fallback, true);
+
+  // Auth / HTTP error still propagates
+  await assert.rejects(
+    () =>
+      requestPresetRoute(input, catalog, fallback, 'gpt-test', 'bad-token', async () => ({
+        status: 401,
+        headers: {},
+        text: JSON.stringify({error: {message: 'unauthorized'}}),
+      })),
+  );
+});
+
+test('requestSummary with interview preset uses summarySchemaForPreset, enforces preset-over-skill priority, strips disabled blocks, and attaches preset meta', async () => {
+  const presets = normalizeAIPresets(undefined);
+  const interview = presets.find(p => p.id === 'interview')!;
+  const input = makeInput({
+    skills: undefined,
+    document: '면접자가 트래픽 급증 장애를 캐시 계층 도입으로 해결했다고 설명했다.',
+  });
+  // Enable skills on input to verify preset-over-skill priority injection
+  const skilledInput: SummaryInput = {
+    ...input,
+    skills: {
+      version: 1,
+      hash: '',
+      enabled: ['summarize-meeting', 'stop-slop-ko', 'im-not-ai', 'k-humanizer'],
+    },
+  };
+  // Re-create via summaryInput to get valid skill profile hash
+  const meeting: Meeting = {
+    id: 'm2',
+    note: 'interview.md',
+    directory: '/tmp/m2',
+    started: '2026-12-09T09:00:00+09:00',
+    speakers: {spk1: '면접관', spk2: '지원자'},
+    segments: [
+      {id: 's1', start: 0, end: 5000, text: '질문', speaker: 'spk1'},
+      {id: 's2', start: 5000, end: 15000, text: '트래픽 장애를 해결했습니다', speaker: 'spk2'},
+    ],
+    rendered: {},
+  };
+  const realInput = summaryInput(
+    meeting,
+    skilledInput.document,
+    DEFAULT_AI_SKILLS,
+    presetProfile(presets, 'interview'),
+  );
+
+  // Verify summarySchema stays untouched
+  assert.equal('sections' in (summarySchema.properties as Record<string, unknown>), false);
+
+  const schema = summarySchemaForPreset(interview) as {
+    required: string[];
+    properties: {
+      sections: {
+        items: {
+          required: string[];
+          properties: {id: {enum: string[]}};
+        };
+      };
+    };
+  };
+  assert.ok(schema.required.includes('sections'));
+  assert.deepEqual(
+    schema.properties.sections.items.properties.id.enum,
+    interview.sections.map(s => s.id),
+  );
+
+  let sentReq: Record<string, unknown> | undefined;
+  const selectionMeta = {
+    id: interview.id,
+    title: interview.title,
+    mode: 'auto' as const,
+    reason: '채용 면접 발화 구조입니다.',
+    hash: presetContentHash(interview),
+  };
+
+  // Model returns disabled decisions/openQuestions/speakerSummaries despite instructions
+  const modelPayload = {
+    summary: '지원자 백엔드 역량 면접 요약입니다.',
+    sections: [
+      {
+        id: 'key-qa',
+        title: '임의 제목',
+        items: [{description: '캐시 도입으로 응답 지연 50% 개선', evidence: ['s2']}],
+      },
+      {
+        id: 'star-evidence',
+        title: '임의 STAR',
+        items: [{description: '트래픽 급증 장애 단독 대응', evidence: ['s2']}],
+      },
+    ],
+    speakerSummaries: [{speakerId: 'spk2', points: [{description: '답변', evidence: ['s2']}]}],
+    decisions: [{description: '합격 확정', evidence: ['s2']}],
+    tasks: [{title: '2차 면접 일정 조율', assignee: '면접관', due: null, evidence: ['s1']}],
+    events: [],
+    openQuestions: [{description: '임의 확인사항', evidence: ['s1']}],
+    terms: [],
+  };
+
+  const result = await requestSummary(
+    realInput,
+    'gpt-test',
+    'bearer-token',
+    async (_url, _method, _headers, body) => {
+      sentReq = JSON.parse(body ?? '{}');
+      return {status: 200, headers: {}, text: sseResponse(modelPayload)};
+    },
+    interview,
+    selectionMeta,
+  );
+
+  assert.equal(sentReq?.store, false);
+  assert.equal(sentReq?.stream, true);
+  const textCfg = sentReq?.text as {format: {schema: unknown}};
+  assert.deepEqual(textCfg.format.schema, schema);
+
+  const instructions = String(sentReq?.instructions ?? '');
+  assert.match(instructions, /면접 · 인터뷰/);
+  assert.match(instructions, /우선/);
+  assert.match(instructions, /빈 배열/);
+  assert.equal(instructions, buildSummaryInstructions(realInput, interview));
+
+  // Disabled blocks stripped to [], terms kept as []
+  assert.deepEqual(result.value.speakerSummaries, []);
+  assert.deepEqual(result.value.decisions, []);
+  assert.deepEqual(result.value.openQuestions, []);
+  assert.deepEqual(result.value.terms, []);
+  assert.equal(result.value.tasks.length, 1);
+  // Sections aligned to preset order & titles
+  assert.deepEqual(
+    result.value.sections?.map(s => [s.id, s.title]),
+    [
+      ['star-evidence', '핵심 경력 · 사례 (STAR 근거)'],
+      ['key-qa', '주요 질문과 답변'],
+    ],
+  );
+  assert.deepEqual(result.preset, selectionMeta);
+
+  // When preset.include.terms is false, terms is still kept as []
+  const noTermsPreset: SummaryPreset = {
+    ...interview,
+    include: {...interview.include, terms: false},
+  };
+  const noTermsResult = await requestSummary(
+    realInput,
+    'gpt-test',
+    'bearer-token',
+    async () => ({
+      status: 200,
+      headers: {},
+      text: sseResponse({
+        ...modelPayload,
+        terms: [{canonicalCandidate: 'Redis', observedForms: ['Redis'], category: 'technical', evidence: ['s2']}],
+      }),
+    }),
+    noTermsPreset,
+  );
+  assert.deepEqual(noTermsResult.value.terms, []);
+  assert.equal(noTermsResult.preset?.id, 'interview');
+  assert.equal(noTermsResult.preset?.mode, 'manual');
+});
+
+test('summaryMarkdown renders preset template header, dynamic sections with audio links, omits empty blocks, and preserves legacy rendering', () => {
+  const input = makeInput();
+  const presetResult: SummaryResult = {
+    sourceHash: input.sourceHash,
+    model: 'gpt-test',
+    created: '2026-12-09T09:30:00Z',
+    preset: {
+      id: 'interview',
+      title: '면접 · 인터뷰',
+      mode: 'auto',
+      reason: '면접 대화',
+      hash: 'preset-hash',
+    },
+    value: {
+      summary: '핵심 요약 문장입니다.',
+      sections: [
+        {
+          id: 'star-evidence',
+          title: '핵심 경력 · 사례 (STAR 근거)',
+          items: [{description: '대규모 장애를 복구함', evidence: ['s1']}],
+        },
+        {
+          id: 'strengths',
+          title: '확인된 강점 · 긍정 신호',
+          items: [],
+        },
+      ],
+      speakerSummaries: [],
+      decisions: [],
+      tasks: [],
+      events: [],
+      openQuestions: [],
+      terms: [],
+    },
+  };
+
+  const md = summaryMarkdown(presetResult, input, 'meeting.md');
+  assert.match(md, /템플릿: 면접 · 인터뷰/);
+  assert.match(md, /## 핵심 경력 · 사례 \(STAR 근거\)/);
+  assert.match(md, /local-meeting:\/\/audio\?ranges=/);
+  assert.doesNotMatch(md, /확인된 강점 · 긍정 신호/);
+  assert.doesNotMatch(md, /## 인물별 발언 요약/);
+  assert.doesNotMatch(md, /## 결정사항/);
+  assert.doesNotMatch(md, /## 할 일/);
+  assert.doesNotMatch(md, /## 일정 후보/);
+  assert.doesNotMatch(md, /## 확인할 사항/);
+
+  const withTasksMd = summaryMarkdown(
+    {
+      ...presetResult,
+      value: {
+        ...presetResult.value,
+        tasks: [{title: '레퍼런스 체크 진행', assignee: '민수', due: '2026-12-12', evidence: ['s2']}],
+      },
+    },
+    input,
+    'meeting.md',
+  );
+  assert.match(withTasksMd, /## 할 일/);
+  assert.match(
+    withTasksMd,
+    /\[레퍼런스 체크 진행 · 담당: 민수 · 기한: 2026-12-12\]\(local-meeting:\/\/audio\?ranges=/,
+  );
+
+  const legacyResult: SummaryResult = {
+    sourceHash: input.sourceHash,
+    model: 'gpt-test',
+    created: '2026-12-09T09:30:00Z',
+    value: {
+      summary: '기존 요약입니다.',
+      decisions: [],
+      tasks: [],
+      events: [],
+      openQuestions: [],
+      terms: [],
+    },
+  };
+  const legacyMd = summaryMarkdown(legacyResult, input, 'meeting.md');
+  assert.doesNotMatch(legacyMd, /템플릿:/);
+  assert.match(legacyMd, /## 인물별 발언 요약/);
+  assert.match(legacyMd, /## 결정사항[\s\S]*확정된 결정사항 없음/);
+  assert.match(legacyMd, /## 할 일[\s\S]*확인된 할 일 없음/);
+  assert.match(legacyMd, /## 일정 후보[\s\S]*확인된 일정 없음/);
+  assert.match(legacyMd, /## 확인할 사항[\s\S]*추가 확인사항 없음/);
+});
+
+test('validateSummary rejects sections with invented evidence IDs or > 20 sections', () => {
+  const validIds = new Set(['s1']);
+  const base = {
+    summary: '요약',
+    decisions: [],
+    tasks: [],
+    events: [],
+    openQuestions: [],
+    terms: [],
+  };
+
+  assert.doesNotThrow(() =>
+    validateSummary(
+      {
+        ...base,
+        sections: [{id: 'sec-1', title: '섹션 1', items: [{description: '내용', evidence: ['s1']}]}],
+      },
+      validIds,
+    ),
+  );
+
+  assert.throws(
+    () =>
+      validateSummary(
+        {
+          ...base,
+          sections: [{id: 'sec-1', title: '섹션 1', items: [{description: '거짓', evidence: ['invented']}]}],
+        },
+        validIds,
+      ),
+    /원문은 변경하지 않았습니다/,
+  );
+
+  assert.throws(
+    () =>
+      validateSummary(
+        {
+          ...base,
+          sections: Array.from({length: 21}, (_, i) => ({
+            id: `sec-${i}`,
+            title: `섹션 ${i}`,
+            items: [],
+          })),
+        },
+        validIds,
+      ),
+    /섹션|원문은 변경하지 않았습니다/,
+  );
 });
