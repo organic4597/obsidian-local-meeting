@@ -54,16 +54,247 @@ test('aiProvider=local summarizes via localhost endpoint without touching OpenAI
     p.meeting={id:'m-local',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',diarizationEnabled:false,transcriptMode:'text-only',speakers:{},segments:[{id:'a',text:'로컬 LLM 연결부 구현을 확정했습니다.',start:0,end:2000,speaker:'pending'}],rendered:{},presentation:'document'};
 
     await p.generateSummary();
-    assert.equal(requests,1);
+    assert.equal(requests,2);
     assert.equal(p.meeting.aiSummary.model,'local:qwen2.5:7b');
     assert.match(files.get(p.meeting.aiSummary.note)!,/로컬 서버로 생성한 회의 요약/);
 
     // Stop server and confirm second call reuses cached local summary without network.
     await new Promise<void>(resolve=>server.close(()=>resolve()));
     await p.generateSummary();
-    assert.equal(requests,1);
+    assert.equal(requests,2);
   }finally{
     if(server.listening)await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test('per-meeting preset override isolates global default, updates summaryChanged and preserves edited summary notes',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'lm-preset-override-'));
+  try{
+    const files=new Map([['meeting.md','면접 지원자와의 심층 인터뷰 내용입니다.']]);
+    const p=plugin({vault:{getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,read:async(f:File)=>files.get(f.path),create:async(path:string,body:string)=>{assert.ok(!files.has(path));files.set(path,body);}}});
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.auth={status:async()=>{throw Error('must not contact provider');}};
+    p.saveMeeting=async()=>{};
+    p.saveData=async()=>{};
+    p.settings.aiModel='cached';
+    p.meeting={id:'m-override',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',speakers:{s1:'면접관'},segments:[{id:'a',text:'면접 지원자와의 심층 인터뷰 내용입니다.',start:0,end:2000,speaker:'s1'}],rendered:{},speakerPassId:'a'.repeat(64),presentation:'document'};
+
+    assert.equal(p.settings.aiPresetMode,'auto');
+    assert.equal(p.meetingPresetMode(),undefined);
+    assert.equal(p.effectivePresetMode(),'auto');
+
+    const seed=async(label:string,preset?:{id:string;title:string;mode:'auto'|'manual';hash:string})=>{
+      const input=await p.currentInput();
+      await writeFile(p.summaryFile(root,input.sourceHash,'cached'),JSON.stringify({skills:input.skills,...(preset?{preset}:{}),sourceHash:input.sourceHash,model:'cached',created:'now',value:{summary:label,sections:[{id:'key-points',title:'핵심 내용',items:[{description:label,evidence:['a']}]}],decisions:[],tasks:[],events:[],openQuestions:[],terms:[]}}));
+      return input;
+    };
+
+    const first=await seed('자동 템플릿 요약',{id:'team-meeting',title:'팀 · 단체 회의',mode:'auto',hash:'h1'});
+    await p.generateSummary();
+    const firstNote=p.meeting.aiSummary.note;
+    files.set(firstNote,'사용자가 직접 수정한 기존 요약 노트');
+    assert.equal(await p.summaryChanged(),false);
+
+    await p.setMeetingPresetMode('interview');
+    assert.equal(p.meetingPresetMode(),'interview');
+    assert.equal(p.effectivePresetMode(),'interview');
+    assert.equal(p.settings.aiPresetMode,'auto');
+    assert.equal(await p.summaryChanged(),true);
+
+    const second=await seed('면접 템플릿 요약',{id:'interview',title:'면접 · 인터뷰',mode:'manual',hash:'h2'});
+    assert.notEqual(first.sourceHash,second.sourceHash);
+    await p.generateSummary();
+    assert.notEqual(p.meeting.aiSummary.note,firstNote);
+    assert.equal(files.get(firstNote),'사용자가 직접 수정한 기존 요약 노트');
+    assert.match(files.get(p.meeting.aiSummary.note)!,/템플릿: 면접 · 인터뷰/);
+    assert.match(files.get(p.meeting.aiSummary.note)!,/면접 템플릿 요약/);
+    assert.equal(await p.summaryChanged(),false);
+
+    // Rollback on persistence failure & busy guard.
+    p.saveMeeting=async()=>{throw Error('disk full');};
+    await assert.rejects(()=>p.setMeetingPresetMode('retrospective'),/disk full/);
+    assert.equal(p.meetingPresetMode(),'interview');
+    p.saveMeeting=async()=>{};
+    p.summaryBusy=true;
+    await assert.rejects(()=>p.setMeetingPresetMode('retrospective'),/끝난 뒤/);
+    assert.equal(p.meetingPresetMode(),'interview');
+
+    // Global preset methods: setAIPresetMode, saveAIPresets, resetBuiltInPreset (busy guard + rollback + success).
+    await assert.rejects(()=>p.setAIPresetMode('retrospective'),/끝난 뒤/);
+    p.summaryBusy=false;
+    await p.setAIPresetMode('retrospective');
+    assert.equal(p.settings.aiPresetMode,'retrospective');
+    const edited=structuredClone(p.settings.aiPresets);
+    edited.find((x:any)=>x.id==='team-meeting').title='수정된 팀 회의';
+    await p.saveAIPresets(edited);
+    assert.equal(p.settings.aiPresets.find((x:any)=>x.id==='team-meeting').title,'수정된 팀 회의');
+    await p.resetBuiltInPreset('team-meeting');
+    assert.equal(p.settings.aiPresets.find((x:any)=>x.id==='team-meeting').title,'팀 · 단체 회의');
+    p.saveData=async()=>{throw Error('disk full');};
+    await assert.rejects(()=>p.setAIPresetMode('auto'),/disk full/);
+    assert.equal(p.settings.aiPresetMode,'retrospective');
+  }finally{
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test('2-stage local LLM auto preset orchestration routes, generates preset markdown and reuses cache offline',async()=>{
+  const {createServer}=await import('node:http');
+  const bodies:any[]=[];
+  const server=createServer((req,res)=>{
+    let raw='';
+    req.on('data',chunk=>{raw+=chunk;});
+    req.on('end',()=>{
+      if(req.method==='POST'&&req.url==='/v1/chat/completions'){
+        const parsed=JSON.parse(raw);
+        bodies.push(parsed);
+        res.writeHead(200,{'content-type':'application/json'});
+        if(bodies.length===1){
+          res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({presetId:'interview',reason:'채용 면접 질의응답 형식입니다.'})}}]}));
+        }else{
+          res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({summary:'지원자의 분산 시스템 설계 경험을 확인했습니다.',sections:[{id:'star-evidence',title:'핵심 경력 · 사례 (STAR 근거)',items:[{description:'대규모 트래픽 장애를 10분 내 복구함',evidence:['a']}]}],decisions:[],tasks:[{title:'2차 면접 일정 조율',assignee:'채용담당',due:null,evidence:['a']}],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]}));
+        }
+        return;
+      }
+      res.writeHead(404);res.end();
+    });
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address() as {port:number};
+  const root=await mkdtemp(join(tmpdir(),'lm-local-2stage-'));
+  try{
+    const files=new Map([['meeting.md','면접관: 가장 어려웠던 장애 대응 경험을 설명해 주세요. 지원자: 대규모 트래픽 장애를 10분 내 복구했습니다.']]);
+    const p=plugin({vault:{getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,read:async(f:File)=>files.get(f.path),create:async(path:string,body:string)=>{assert.ok(!files.has(path));files.set(path,body);}}});
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.auth={status:async()=>{throw Error('local provider must not call OpenAI auth');}};
+    p.saveMeeting=async()=>{};
+    p.saveData=async()=>{};
+    p.settings.aiProvider='local';
+    p.settings.aiPresetMode='auto';
+    p.settings.localLlmUrl=`http://127.0.0.1:${address.port}/v1`;
+    p.settings.localLlmModel='qwen2.5:7b';
+    p.meeting={id:'m-2stage',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',diarizationEnabled:false,transcriptMode:'text-only',speakers:{},segments:[{id:'a',text:'대규모 트래픽 장애를 10분 내 복구했습니다.',start:0,end:2000,speaker:'pending'}],rendered:{},presentation:'document'};
+
+    await p.generateSummary();
+    assert.equal(bodies.length,2);
+    const stage1User=JSON.parse(bodies[0].messages[1].content);
+    assert.ok(Array.isArray(stage1User.catalog)&&stage1User.catalog.length>=10);
+    assert.equal(typeof stage1User.excerpt,'string');
+    assert.match(bodies[1].messages[0].content,/<summary-preset id="interview"/);
+
+    const saved=await p.currentSummary();
+    assert.ok(saved?.preset);
+    assert.equal(saved.preset.id,'interview');
+    assert.equal(saved.preset.mode,'auto');
+    assert.equal(saved.preset.reason,'채용 면접 질의응답 형식입니다.');
+
+    const md=files.get(p.meeting.aiSummary.note)!;
+    assert.match(md,/템플릿: 면접 · 인터뷰/);
+    assert.match(md,/## 핵심 경력 · 사례 \(STAR 근거\)/);
+    assert.match(md,/대규모 트래픽 장애를 10분 내 복구함/);
+
+    // Second run uses cache with 0 network calls.
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await p.generateSummary();
+    assert.equal(bodies.length,2);
+  }finally{
+    if(server.listening)await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test('deleted custom preset ID in meeting.aiPresetMode falls back cleanly to auto',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'lm-deleted-preset-'));
+  try{
+    const files=new Map([['meeting.md','삭제된 커스텀 프리셋 폴백 테스트']]);
+    const p=plugin({vault:{getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,read:async(f:File)=>files.get(f.path),create:async(path:string,body:string)=>{files.set(path,body);}}});
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.meeting={id:'m-deleted',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',aiPresetMode:'deleted-custom-id',speakers:{},segments:[{id:'a',text:'삭제된 커스텀 프리셋 폴백 테스트',start:0,end:1000,speaker:'s1'}],rendered:{},speakerPassId:'a'.repeat(64),presentation:'document'};
+
+    assert.equal(p.meetingPresetMode(),'deleted-custom-id');
+    assert.equal(p.effectivePresetMode(),'auto');
+    const input=await p.currentInput();
+    assert.equal(input.presetProfile?.mode,'auto');
+  }finally{
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test('createReviewedSummary preserves preset sections and title, and legacy v4 cached summary loads and publishes cleanly',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'lm-reviewed-preset-'));
+  try{
+    const files=new Map([['meeting.md','면접 및 검토 테스트 원문']]);
+    const opened:string[]=[];
+    const p=plugin({
+      vault:{
+        getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,
+        read:async(f:File)=>files.get(f.path),
+        create:async(path:string,body:string)=>{assert.ok(!files.has(path));files.set(path,body);}
+      },
+      workspace:{getLeaf:()=>({openFile:async(f:File)=>{opened.push(f.path);}})}
+    });
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.auth={status:async()=>{throw Error('offline');}};
+    p.saveMeeting=async()=>{};
+    p.settings.aiModel='cached';
+    p.meeting={id:'m-review',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',speakers:{s1:'면접관'},segments:[{id:'a',text:'면접 및 검토 테스트 원문',start:0,end:1000,speaker:'s1'}],rendered:{},speakerPassId:'a'.repeat(64),presentation:'document'};
+
+    // Part 1: preset summary with sections + preset metadata -> createReviewedSummary preserves both.
+    await p.setMeetingPresetMode('interview');
+    const presetInput=await p.currentInput();
+    await writeFile(p.summaryFile(root,presetInput.sourceHash,'cached'),JSON.stringify({
+      skills:presetInput.skills,
+      preset:{id:'interview',title:'면접 · 인터뷰',mode:'manual',hash:'preset-hash'},
+      sourceHash:presetInput.sourceHash,
+      model:'cached',
+      created:'2026-12-09',
+      value:{
+        summary:'면접 요약 본문',
+        sections:[{id:'star-evidence',title:'핵심 경력 · 사례 (STAR 근거)',items:[{description:'보존될 STAR 항목',evidence:['a']}]}],
+        decisions:[],
+        tasks:[{title:'유지할 할 일',assignee:'민수',due:null,evidence:['a']}],
+        events:[],
+        openQuestions:[],
+        terms:[]
+      }
+    }));
+    await p.generateSummary();
+    await p.createReviewedSummary();
+    const reviewedNote=p.meeting.aiSummary.note;
+    assert.match(reviewedNote,/\(검토\)\.md$/);
+    const reviewedMd=files.get(reviewedNote)!;
+    assert.match(reviewedMd,/템플릿: 면접 · 인터뷰/);
+    assert.match(reviewedMd,/## 핵심 경력 · 사례 \(STAR 근거\)/);
+    assert.match(reviewedMd,/보존될 STAR 항목/);
+    assert.match(reviewedMd,/유지할 할 일/);
+    assert.equal(opened.at(-1),reviewedNote);
+
+    // Part 2: legacy v4 cached summary (no sections, no preset) still loads and publishes cleanly.
+    const legacyRoot=await mkdtemp(join(tmpdir(),'lm-legacy-v4-'));
+    try{
+      files.clear();
+      files.set('legacy.md','레거시 v4 캐시 원문');
+      p.meeting={id:'m-legacy',directory:legacyRoot,note:'legacy.md',started:'2026-11-04T00:00Z',speakers:{},segments:[{id:'a',text:'레거시 v4 캐시 원문',start:0,end:1000,speaker:'s1'}],rendered:{},speakerPassId:'a'.repeat(64),presentation:'document'};
+      const legacyInput=summaryInput(p.meeting,files.get('legacy.md')!);
+      await writeFile(p.summaryFile(legacyRoot,legacyInput.sourceHash,'cached'),JSON.stringify({
+        sourceHash:legacyInput.sourceHash,
+        model:'cached',
+        created:'2026-11-04',
+        value:{summary:'레거시 요약 내용',decisions:[{description:'레거시 결정',evidence:['a']}],tasks:[],events:[],openQuestions:[],terms:[]}
+      }));
+      await p.generateSummary();
+      const loaded=await p.currentSummary();
+      assert.equal(loaded?.preset,undefined);
+      assert.equal(loaded?.value.sections,undefined);
+      const legacyMd=files.get(p.meeting.aiSummary.note)!;
+      assert.match(legacyMd,/레거시 요약 내용/);
+      assert.match(legacyMd,/레거시 결정/);
+      assert.doesNotMatch(legacyMd,/템플릿:/);
+    }finally{
+      await rm(legacyRoot,{recursive:true,force:true});
+    }
+  }finally{
     await rm(root,{recursive:true,force:true});
   }
 });

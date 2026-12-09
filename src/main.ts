@@ -4,6 +4,7 @@ import {jsonObject,isObject} from './json-value';
 import {supportFile} from './support-files';
 import {discoverRuntime,rememberRuntime,missingRuntime,RUNTIME_LABELS,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
+import {AIPresetMode,DEFAULT_AI_PRESETS,PresetSelectionMeta,SummaryPreset,normalizeAIPresets,presetContentHash,presetProfile,resetBuiltInPreset as resetBuiltInPresetList,resolveEffectivePreset} from './ai-presets';
 import {publishSummary} from './summary-publish';
 import {PostprocessLedger,resolveStageDisplay,stageKey,StageRuntimeContext} from './postprocess';
 import {homedir,release as osRelease,totalmem} from 'node:os';
@@ -42,18 +43,18 @@ import {normalizeEvents,meetingDay} from './meeting-dates';
 import {ChatGPTAuth} from './openai-auth';
 import {MeetingSetupModal} from './meeting-setup';
 import {AIControlsModal,ChatGPTWelcomeModal} from './ai-ui';
-import {AIProvider,DEFAULT_LOCAL_LLM_URL,fetchLocalLlmModels,localModelCacheKey,normalizeLocalLlmUrl,requestLocalSummary,stripLocalModelPrefix} from './local-llm';
-import {summaryInput,requestSummary,summaryMarkdown,validateSummary,chooseSummaryPath,evidenceRanges,wrapExistingRecordingRanges,SummaryResult,MeetingEvent} from './ai-summary';
+import {AIProvider,DEFAULT_LOCAL_LLM_URL,fetchLocalLlmModels,localModelCacheKey,normalizeLocalLlmUrl,requestLocalPresetRoute,requestLocalSummary,stripLocalModelPrefix} from './local-llm';
+import {summaryInput,requestPresetRoute,requestSummary,summaryMarkdown,validateSummary,chooseSummaryPath,evidenceRanges,wrapExistingRecordingRanges,SummaryResult,MeetingEvent} from './ai-summary';
 import {VIEW,MeetingView} from './views/meeting-view';
 import {MeetingSettings,PostprocessConcurrencyMode,TranscriptStyle} from './views/meeting-settings';
 import {PostProcessQueue,PostprocessJob,resolvePostprocessPolicy} from './orchestrator/postprocess-queue';
 import {SilenceMonitor} from './audio-health';
 import {scanIncompleteSessions} from './recovery-scan';
 
-interface Settings {aiSkills:AISkillSettings;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
-const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
+interface Settings {aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
+const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
 export default class LocalMeeting extends Plugin {
-  settings:Settings={...DEFAULT};
+  settings:Settings={...DEFAULT,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS)};
   meeting?:Meeting;
   bridge?:WorkerBridge;
   state='대기'; pending=0; lag=0; error='';silenceWarning='';typingPaused=false;
@@ -84,7 +85,7 @@ export default class LocalMeeting extends Plugin {
       const stale=['diarModel','diarLibrary','finalizeSpeakers'];
       if(stale.some(key=>key in saved)){for(const key of stale)delete saved[key];await this.saveData(saved);}
     }
-    this.settings=Object.assign({},DEFAULT,saved);this.settings.aiSkills=normalizeAISkills(saved?.aiSkills);if(!validSession(this.settings.vaultId))this.settings.vaultId=randomUUID();if(!this.settings.qualityStorage&&isAbsolute(this.settings.storage))this.settings.qualityStorage=this.settings.storage;await this.saveData(this.settings);
+    this.settings=Object.assign({},DEFAULT,saved);this.settings.aiSkills=normalizeAISkills(saved?.aiSkills);this.settings.aiPresets=normalizeAIPresets(saved?.aiPresets);const rawPresetMode=typeof saved?.aiPresetMode==='string'?saved.aiPresetMode.trim():'';this.settings.aiPresetMode=rawPresetMode==='auto'||this.settings.aiPresets.some(p=>p.id===rawPresetMode)?rawPresetMode:'auto';if(!validSession(this.settings.vaultId))this.settings.vaultId=randomUUID();if(!this.settings.qualityStorage&&isAbsolute(this.settings.storage))this.settings.qualityStorage=this.settings.storage;await this.saveData(this.settings);
     if(!Number.isInteger(this.settings.expectedSpeakers)||this.settings.expectedSpeakers<0||this.settings.expectedSpeakers>32)this.settings.expectedSpeakers=0;
     if(![2,2.5,3].includes(this.settings.paragraphPauseSeconds))this.settings.paragraphPauseSeconds=2.5;
     if(!['maximum','exact'].includes(this.settings.speakerCountMode))this.settings.speakerCountMode='maximum';
@@ -780,6 +781,53 @@ export default class LocalMeeting extends Plugin {
     if(!AI_SKILL_IDS.includes(id)||typeof enabled!=='boolean')throw new Error('알 수 없는 AI 스킬 설정입니다.');
     const work=this.aiSkillWrites.then(async()=>{if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 스킬 설정을 변경하세요.');const previous=normalizeAISkills(this.settings.aiSkills),next={...previous,[id]:enabled};this.settings.aiSkills=next;try{await this.saveAISettings();}catch(error){if(this.settings.aiSkills===next)this.settings.aiSkills=previous;throw error;}});this.aiSkillWrites=work.catch(()=>{});await work;
   }
+  meetingPresetMode():AIPresetMode|undefined{return this.meeting?.aiPresetMode;}
+  effectivePresetMode(meeting=this.meeting):AIPresetMode{
+    const raw=meeting?.aiPresetMode??this.settings.aiPresetMode;
+    if(!raw||raw==='auto')return 'auto';
+    return this.settings.aiPresets.some(p=>p.id===raw)?raw:'auto';
+  }
+  async saveAIPresets(presets:SummaryPreset[]){
+    const work=this.aiSkillWrites.then(async()=>{
+      if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 템플릿 설정을 변경하세요.');
+      const previousPresets=normalizeAIPresets(this.settings.aiPresets),previousMode=this.settings.aiPresetMode;
+      const nextPresets=normalizeAIPresets(presets);
+      const nextMode=previousMode==='auto'||nextPresets.some(p=>p.id===previousMode)?previousMode:'auto';
+      this.settings.aiPresets=nextPresets;this.settings.aiPresetMode=nextMode;
+      try{await this.saveAISettings();}catch(error){if(this.settings.aiPresets===nextPresets){this.settings.aiPresets=previousPresets;this.settings.aiPresetMode=previousMode;}throw error;}
+    });this.aiSkillWrites=work.catch(()=>{});await work;
+  }
+  async setAIPresetMode(mode:AIPresetMode){
+    const cleaned=typeof mode==='string'?mode.trim():'';
+    if(!cleaned)throw new Error('알 수 없는 AI 템플릿 설정입니다.');
+    const work=this.aiSkillWrites.then(async()=>{
+      if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 템플릿 설정을 변경하세요.');
+      if(cleaned!=='auto'&&!this.settings.aiPresets.some(p=>p.id===cleaned))throw new Error('알 수 없는 AI 템플릿 설정입니다.');
+      const previous=this.settings.aiPresetMode;this.settings.aiPresetMode=cleaned;
+      try{await this.saveAISettings();}catch(error){if(this.settings.aiPresetMode===cleaned)this.settings.aiPresetMode=previous;throw error;}
+    });this.aiSkillWrites=work.catch(()=>{});await work;
+  }
+  async setMeetingPresetMode(mode?:AIPresetMode){
+    const cleaned=mode===undefined?undefined:(typeof mode==='string'?mode.trim():'');
+    if(cleaned!==undefined&&!cleaned)throw new Error('알 수 없는 AI 템플릿 설정입니다.');
+    const work=this.aiSkillWrites.then(async()=>{
+      if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 템플릿 설정을 변경하세요.');
+      const m=this.meeting;if(!m)throw new Error('회의를 먼저 선택하세요.');
+      if(cleaned!==undefined&&cleaned!=='auto'&&!this.settings.aiPresets.some(p=>p.id===cleaned))throw new Error('알 수 없는 AI 템플릿 설정입니다.');
+      const previous=m.aiPresetMode;
+      if(cleaned===undefined)delete m.aiPresetMode;else m.aiPresetMode=cleaned;
+      try{await this.saveMeeting(m);}catch(error){if(previous===undefined)delete m.aiPresetMode;else m.aiPresetMode=previous;throw error;}
+    });this.aiSkillWrites=work.catch(()=>{});await work;
+  }
+  async resetBuiltInPreset(id:string){
+    if(!DEFAULT_AI_PRESETS.some(p=>p.id===id))throw new Error('기본 제공 템플릿이 아닙니다.');
+    const work=this.aiSkillWrites.then(async()=>{
+      if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 템플릿 설정을 변경하세요.');
+      const previous=normalizeAIPresets(this.settings.aiPresets),next=resetBuiltInPresetList(previous,id);
+      this.settings.aiPresets=next;
+      try{await this.saveAISettings();}catch(error){if(this.settings.aiPresets===next)this.settings.aiPresets=previous;throw error;}
+    });this.aiSkillWrites=work.catch(()=>{});await work;
+  }
   private summaryFile(directory:string,sourceHash:string,model:string){return join(directory,`ai-summary-${sourceHash}-${createHash('sha256').update(model).digest('hex').slice(0,8)}.json`);}
   private termsFile(directory:string,sourceHash:string,model:string){return join(directory,`ai-terms-${sourceHash}-${createHash('sha256').update(model).digest('hex').slice(0,8)}.json`);}
   private reviews(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');if(this.reviewDirectory!==m.directory){this.reviewDirectory=m.directory;this.reviewStore=new SummaryReviewStore(m.directory);}return this.reviewStore!;}
@@ -824,7 +872,7 @@ export default class LocalMeeting extends Plugin {
     for(const note of notes){const card=modal.contentEl.createEl('details');card.createEl('summary',{text:`${timestamp(note.start)} · ${note.text.slice(0,80)}`});card.createEl('p',{text:note.text});card.createEl('p',{text:`시간 오차 추정 ±${Math.ceil(note.uncertaintyMs/1000)}초`,cls:'lm-hint'});for(const id of note.nearbySpeech){const s=m.segments.find(s=>s.id===id)!;card.createEl('p',{text:`${timestamp(s.start)} ${m.speakers[s.speaker]??s.speaker}: ${s.text}`});}const start=Math.max(0,note.start-10000),end=Math.min(Number(this.diagnostics.samples||0)/Number(this.diagnostics.sampleRate||16000)*1000||Math.max(...m.segments.map(s=>s.end),note.end),note.end+10000);if(end>start)card.createEl('button',{text:'주변 녹음 듣기'}).addEventListener('click',()=>{void this.summaryAudio?.play(m.id,{start,end,label:`${timestamp(start)}–${timestamp(end)}`,from:0,to:0});});}
     modal.open();
   }
-  private async currentInput(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트가 없습니다.');const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);return summaryInput(m,doc,this.settings.aiSkills);}
+  private async currentInput(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트가 없습니다.');const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);return summaryInput(m,doc,this.settings.aiSkills,presetProfile(this.settings.aiPresets,this.effectivePresetMode(m)));}
   async summaryChanged(){const m=this.meeting;if(!m?.aiSummary)return false;const input=await this.currentInput();return !!m.aiSummary.stale||m.aiSummary.sourceHash!==input.sourceHash;}
   async reviewRanges(item:ReviewItem){const input=await this.currentInput();return playbackRanges(evidenceRanges(item.edited.evidence,input)).map(r=>r.label);}
   async playReviewRange(item:ReviewItem,index:number){const m=this.meeting;if(!m||!this.summaryAudio)throw new Error('회의 녹음을 찾을 수 없습니다.');const input=await this.currentInput(),range=playbackRanges(evidenceRanges(item.edited.evidence,input))[index];if(!range)throw new Error('녹음 구간을 찾을 수 없습니다.');await this.summaryAudio.play(m.id,range);}
@@ -889,8 +937,24 @@ export default class LocalMeeting extends Plugin {
       await ledger.lock(async()=>{
         const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트가 없습니다.');
         const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);if(m.noteSnapshot!==undefined)rebaseAnchors(m,m.noteSnapshot,doc);
-        let reused=false;const input=summaryInput(m,doc,this.settings.aiSkills);let model='',result:SummaryResult|undefined;
-        const cached=async()=>{const target=this.summaryFile(m.directory,input.sourceHash,model);if(!existsSync(target))return;const value=JSON.parse(await readFile(target,'utf8')) as SummaryResult;if(value.sourceHash!==input.sourceHash||value.model!==model)throw new Error('저장된 AI 결과의 입력 버전이 다릅니다.');validateSummary(value.value,new Set(input.sources.map(s=>s.id)));return value;};
+        let reused=false;
+        const mode=this.effectivePresetMode(m),profile=presetProfile(this.settings.aiPresets,mode),effective=resolveEffectivePreset(this.settings.aiPresets,mode);
+        const input=summaryInput(m,doc,this.settings.aiSkills,profile),legacyInput=summaryInput(m,doc,this.settings.aiSkills);
+        let model='',result:SummaryResult|undefined;
+        const readCached=async(expectedHash:string)=>{const target=this.summaryFile(m.directory,expectedHash,model);if(!existsSync(target))return;const value=JSON.parse(await readFile(target,'utf8')) as SummaryResult;if(value.sourceHash!==expectedHash||value.model!==model)throw new Error('저장된 AI 결과의 입력 버전이 다릅니다.');validateSummary(value.value,new Set(input.sources.map(s=>s.id)));return value;};
+        const cached=async()=>await readCached(input.sourceHash)??(m.aiPresetMode===undefined?await readCached(legacyInput.sourceHash):undefined);
+        const resolveStage1=async(routeFn:()=>Promise<{presetId:string;reason:string}>)=>{
+          if(effective.mode==='auto'&&effective.catalog.length>1){
+            if(isCurrent()){this.state='AI 템플릿 판별 중';this.refresh();}
+            const decision=await routeFn();
+            const chosen=this.settings.aiPresets.find(p=>p.id===decision.presetId)??effective.fallback;
+            const meta:PresetSelectionMeta={id:chosen.id,title:chosen.title,mode:'auto',reason:decision.reason,hash:presetContentHash(chosen)};
+            return {preset:chosen,meta};
+          }
+          const chosen=effective.preset??effective.fallback;
+          const meta:PresetSelectionMeta={id:chosen.id,title:chosen.title,mode:effective.mode,hash:presetContentHash(chosen)};
+          return {preset:chosen,meta};
+        };
         if(this.settings.aiProvider==='local'){
           const baseUrl=normalizeLocalLlmUrl(this.settings.localLlmUrl);
           let localModel=this.settings.localLlmModel.trim();
@@ -903,7 +967,12 @@ export default class LocalMeeting extends Plugin {
               localModel=models[0]!.id;this.settings.localLlmModel=localModel;await this.saveAISettings();
               model=localModelCacheKey(localModel);result=await cached();reused=!!result;
             }
-            if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{if(isCurrent()){this.state='로컬 LLM 회의 정리 중';this.refresh();}const value=await requestLocalSummary(input,baseUrl,localModel),target=this.summaryFile(m.directory,input.sourceHash,model);await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;});
+            if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{
+              const {preset:selectedPreset,meta}=await resolveStage1(()=>requestLocalPresetRoute(input,effective.catalog,effective.fallback,baseUrl,localModel));
+              if(isCurrent()){this.state=`로컬 LLM 회의 정리 중 (${selectedPreset.title})`;this.refresh();}
+              const value=await requestLocalSummary(input,baseUrl,localModel,undefined,selectedPreset,meta),target=this.summaryFile(m.directory,input.sourceHash,model);
+              await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;
+            });
           }
         }else{
           const priorOpenAI=m.aiSummary?.model&&!m.aiSummary.model.startsWith('local:')?m.aiSummary.model:'';
@@ -911,16 +980,25 @@ export default class LocalMeeting extends Plugin {
           if(model){result=await cached();reused=!!result;}
           if(!result){const status=await this.auth.status();if(!status.planAllowed){await ledger.mark('ai',{inputKey:stageKey([input.sourceHash,model]),status:'waiting_input',message:'OpenAI 로그인 필요'});throw new Error('OpenAI 연결에서 로그인한 뒤 이어서 처리하세요.');}
             const models=await this.auth.models();if(!models.length)throw new Error('사용 가능한 ChatGPT 모델이 없습니다.');if(!models.some(x=>x.id===model)){model=models[0]!.id;this.settings.aiModel=model;await this.saveAISettings();result=await cached();reused=!!result;}
-            if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{if(isCurrent()){this.state='OpenAI 회의 정리 중';this.refresh();}const value=await requestSummary(input,model,await this.auth.access()),target=this.summaryFile(m.directory,input.sourceHash,model);await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;});
+            if(!result)result=await ledger.track('ai',[input.sourceHash,model],async()=>{
+              const token=await this.auth.access();
+              const {preset:selectedPreset,meta}=await resolveStage1(()=>requestPresetRoute(input,effective.catalog,effective.fallback,model,token));
+              if(isCurrent()){this.state=`OpenAI 회의 정리 중 (${selectedPreset.title})`;this.refresh();}
+              const value=await requestSummary(input,model,token,undefined,selectedPreset,meta),target=this.summaryFile(m.directory,input.sourceHash,model);
+              await writeFile(target+'.tmp',JSON.stringify(value,null,2),{mode:0o600});await rename(target+'.tmp',target);return value;
+            });
           }
         }
-        await ledger.mark('ai',{inputKey:stageKey([input.sourceHash,model]),status:'succeeded',cached:reused,artifact:this.summaryFile(m.directory,input.sourceHash,model)});
-        const current=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file),stale=summaryInput(m,current,this.settings.aiSkills).sourceHash!==input.sourceHash;
-        const base=normalizePath(join(this.summaryDirectory(m),`${basename(m.note,'.md')} - 회의 정리.md`)),preferred=chooseSummaryPath(base,m.aiSummary,input.sourceHash,model,path=>!!this.app.vault.getAbstractFileByPath(path));
+        const effectiveHash=result.sourceHash;
+        await ledger.mark('ai',{inputKey:stageKey([effectiveHash,model]),status:'succeeded',cached:reused,artifact:this.summaryFile(m.directory,effectiveHash,model)});
+        const current=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);
+        const currentHash=effectiveHash===legacyInput.sourceHash?summaryInput(m,current,this.settings.aiSkills).sourceHash:summaryInput(m,current,this.settings.aiSkills,profile).sourceHash;
+        const stale=currentHash!==effectiveHash;
+        const base=normalizePath(join(this.summaryDirectory(m),`${basename(m.note,'.md')} - 회의 정리.md`)),preferred=chooseSummaryPath(base,m.aiSummary,effectiveHash,model,path=>!!this.app.vault.getAbstractFileByPath(path));
         await ledger.update(d=>{if(d.publish)d.publish.note=this.registry?.resolveNote(m.id,d.publish.note)??d.publish.note;});
-        const key=stageKey([input.sourceHash,model]),owned=m.aiSummary?.sourceHash===input.sourceHash&&m.aiSummary.model===model;
+        const key=stageKey([effectiveHash,model]),owned=m.aiSummary?.sourceHash===effectiveHash&&m.aiSummary.model===model;
         const note=await ledger.track('publish',[key,preferred],()=>publishSummary({exists:p=>!!this.app.vault.getAbstractFileByPath(p),read:async p=>{const f=this.app.vault.getAbstractFileByPath(p);if(!(f instanceof TFile))throw new Error('정리 노트가 없습니다.');return this.editors.find(p)?.state.doc.toString()??await this.app.vault.read(f);},create:(p,t)=>this.app.vault.create(p,t)},ledger,key,preferred,summaryMarkdown(result,input,m.note,stale),!!owned));
-        m.aiSummary={sourceHash:input.sourceHash,note,model,created:result.created,stale};await this.saveMeeting(m);if(isCurrent())this.state=stale?'AI 정리 완료 · 이후 원문 또는 스킬 설정 변경 있음':'AI 정리 완료';new Notice('회의 정리 노트를 저장했습니다. 이전 편집본은 유지됩니다.');
+        m.aiSummary={sourceHash:effectiveHash,note,model,created:result.created,stale};await this.saveMeeting(m);if(isCurrent())this.state=stale?'AI 정리 완료 · 이후 원문 또는 설정 변경 있음':'AI 정리 완료';new Notice('회의 정리 노트를 저장했습니다. 이전 편집본은 유지됩니다.');
       });
     }catch(e){if(isCurrent())this.state='정리 중단 · 처리 단계에서 계속 가능';throw e;}finally{this.summaryBusy=false;this.refresh(true);}
   }
