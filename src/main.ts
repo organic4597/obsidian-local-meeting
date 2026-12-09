@@ -872,8 +872,11 @@ export default class LocalMeeting extends Plugin {
     for(const note of notes){const card=modal.contentEl.createEl('details');card.createEl('summary',{text:`${timestamp(note.start)} · ${note.text.slice(0,80)}`});card.createEl('p',{text:note.text});card.createEl('p',{text:`시간 오차 추정 ±${Math.ceil(note.uncertaintyMs/1000)}초`,cls:'lm-hint'});for(const id of note.nearbySpeech){const s=m.segments.find(s=>s.id===id)!;card.createEl('p',{text:`${timestamp(s.start)} ${m.speakers[s.speaker]??s.speaker}: ${s.text}`});}const start=Math.max(0,note.start-10000),end=Math.min(Number(this.diagnostics.samples||0)/Number(this.diagnostics.sampleRate||16000)*1000||Math.max(...m.segments.map(s=>s.end),note.end),note.end+10000);if(end>start)card.createEl('button',{text:'주변 녹음 듣기'}).addEventListener('click',()=>{void this.summaryAudio?.play(m.id,{start,end,label:`${timestamp(start)}–${timestamp(end)}`,from:0,to:0});});}
     modal.open();
   }
-  private async currentInput(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트가 없습니다.');const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);return summaryInput(m,doc,this.settings.aiSkills,presetProfile(this.settings.aiPresets,this.effectivePresetMode(m)));}
-  async summaryChanged(){const m=this.meeting;if(!m?.aiSummary)return false;const input=await this.currentInput();return !!m.aiSummary.stale||m.aiSummary.sourceHash!==input.sourceHash;}
+  private allowsLegacySummary(m:Meeting){return m.aiPresetMode===undefined&&this.settings.aiPresetMode==='auto';}
+  private legacySummaryInput(m:Meeting,doc:string){return summaryInput(m,doc,this.settings.aiSkills);}
+  private async currentInputWithDoc(){const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트가 없습니다.');const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);return {doc,input:summaryInput(m,doc,this.settings.aiSkills,presetProfile(this.settings.aiPresets,this.effectivePresetMode(m)))};}
+  private async currentInput(){return (await this.currentInputWithDoc()).input;}
+  async summaryChanged(){const m=this.meeting;if(!m?.aiSummary)return false;if(m.aiSummary.stale)return true;const {doc,input}=await this.currentInputWithDoc();if(m.aiSummary.sourceHash===input.sourceHash)return false;return !(this.allowsLegacySummary(m)&&m.aiSummary.sourceHash===this.legacySummaryInput(m,doc).sourceHash);}
   async reviewRanges(item:ReviewItem){const input=await this.currentInput();return playbackRanges(evidenceRanges(item.edited.evidence,input)).map(r=>r.label);}
   async playReviewRange(item:ReviewItem,index:number){const m=this.meeting;if(!m||!this.summaryAudio)throw new Error('회의 녹음을 찾을 수 없습니다.');const input=await this.currentInput(),range=playbackRanges(evidenceRanges(item.edited.evidence,input))[index];if(!range)throw new Error('녹음 구간을 찾을 수 없습니다.');await this.summaryAudio.play(m.id,range);}
   private summaryDirectory(m:Meeting){if(m.filesInMeetingFolder)return dirname(m.note);const value=this.settings.summaryFolder.trim();if(!value)return dirname(m.note);if(value.startsWith('/')||value.split('/').some(part=>part==='..'))throw new Error('정리 저장 폴더는 Vault 내부의 상대 경로로 지정하세요.');const folder=normalizePath(value),entry=this.app.vault.getAbstractFileByPath(folder);if(!(entry instanceof TFolder))throw new Error('정리 저장 폴더가 없습니다. Obsidian에서 폴더를 만들거나 설정을 확인하세요.');return folder;}
@@ -939,15 +942,15 @@ export default class LocalMeeting extends Plugin {
         const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);if(m.noteSnapshot!==undefined)rebaseAnchors(m,m.noteSnapshot,doc);
         let reused=false;
         const mode=this.effectivePresetMode(m),profile=presetProfile(this.settings.aiPresets,mode),effective=resolveEffectivePreset(this.settings.aiPresets,mode);
-        const input=summaryInput(m,doc,this.settings.aiSkills,profile),legacyInput=summaryInput(m,doc,this.settings.aiSkills);
+        const input=summaryInput(m,doc,this.settings.aiSkills,profile),legacyInput=this.legacySummaryInput(m,doc);
         let model='',result:SummaryResult|undefined;
         const readCached=async(expectedHash:string)=>{const target=this.summaryFile(m.directory,expectedHash,model);if(!existsSync(target))return;const value=JSON.parse(await readFile(target,'utf8')) as SummaryResult;if(value.sourceHash!==expectedHash||value.model!==model)throw new Error('저장된 AI 결과의 입력 버전이 다릅니다.');validateSummary(value.value,new Set(input.sources.map(s=>s.id)));return value;};
-        const cached=async()=>await readCached(input.sourceHash)??(m.aiPresetMode===undefined&&this.settings.aiPresetMode==='auto'?await readCached(legacyInput.sourceHash):undefined);
+        const cached=async()=>await readCached(input.sourceHash)??(this.allowsLegacySummary(m)?await readCached(legacyInput.sourceHash):undefined);
         const resolveStage1=async(routeFn:()=>Promise<{presetId:string;reason:string}>)=>{
           if(effective.mode==='auto'&&effective.catalog.length>1){
             if(isCurrent()){this.state='AI 템플릿 판별 중';this.refresh();}
             const decision=await routeFn();
-            const chosen=this.settings.aiPresets.find(p=>p.id===decision.presetId)??effective.fallback;
+            const chosen=(effective.catalog.some(entry=>entry.id===decision.presetId)?this.settings.aiPresets.find(p=>p.id===decision.presetId):undefined)??effective.fallback;
             const meta:PresetSelectionMeta={id:chosen.id,title:chosen.title,mode:'auto',reason:decision.reason,hash:presetContentHash(chosen)};
             return {preset:chosen,meta};
           }
@@ -992,7 +995,7 @@ export default class LocalMeeting extends Plugin {
         const effectiveHash=result.sourceHash;
         await ledger.mark('ai',{inputKey:stageKey([effectiveHash,model]),status:'succeeded',cached:reused,artifact:this.summaryFile(m.directory,effectiveHash,model)});
         const current=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);
-        const currentHash=effectiveHash===legacyInput.sourceHash?summaryInput(m,current,this.settings.aiSkills).sourceHash:summaryInput(m,current,this.settings.aiSkills,profile).sourceHash;
+        const currentHash=effectiveHash===legacyInput.sourceHash?this.legacySummaryInput(m,current).sourceHash:summaryInput(m,current,this.settings.aiSkills,profile).sourceHash;
         const stale=currentHash!==effectiveHash;
         const base=normalizePath(join(this.summaryDirectory(m),`${basename(m.note,'.md')} - 회의 정리.md`)),preferred=chooseSummaryPath(base,m.aiSummary,effectiveHash,model,path=>!!this.app.vault.getAbstractFileByPath(path));
         await ledger.update(d=>{if(d.publish)d.publish.note=this.registry?.resolveNote(m.id,d.publish.note)??d.publish.note;});

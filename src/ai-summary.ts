@@ -153,10 +153,9 @@ export async function requestSummary(
  const r=await http('https://api.openai.com/v1/responses','POST',{'content-type':'application/json',authorization:'Bearer '+token},JSON.stringify(body));requireSuccess(r);
  let value:unknown;try{value=JSON.parse(responseText(r.text));}catch(e){if(e instanceof SyntaxError)throw new Error('AI 정리 JSON을 읽지 못했습니다.');throw e;}
  const ids=new Set(input.sources.map(s=>s.id));
- const prepared=preset&&isObject(value)?{...value,sections:normalizeSummarySections(value.sections,preset,ids,false)}:value;
- const valid=validateSummary(prepared,ids);
- if(valid.terms===undefined)throw new Error('AI 용어 후보를 확인하지 못했습니다. 원문과 사전은 변경하지 않았습니다.');
- const filtered=preset?applyPresetIncludeFilters(valid,preset):valid;
+ const prepared=preset&&isObject(value)?applyPresetIncludeFilters({...value,sections:normalizeSummarySections(value.sections,preset,ids,false)} as unknown as MeetingSummary,preset):value;
+ const filtered=validateSummary(prepared,ids);
+ if(filtered.terms===undefined)throw new Error('AI 용어 후보를 확인하지 못했습니다. 원문과 사전은 변경하지 않았습니다.');
  validateSpeakerEvidence(filtered,input);
  const terms=(filtered.terms??[]).map(t=>({...t,observedForms:t.observedForms.filter(form=>t.evidence.some(id=>id==='note'?input.document.includes(form):input.sources.find(s=>s.id===id)?.text?.includes(form)))}));
  const resolvedMeta:PresetSelectionMeta|undefined=selectionMeta?{...selectionMeta}:preset?{id:preset.id,title:preset.title,mode:'manual',hash:presetContentHash(preset)}:undefined;

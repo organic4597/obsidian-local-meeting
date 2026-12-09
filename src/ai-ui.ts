@@ -56,12 +56,13 @@ export class AIControlsModal extends Modal {
   const globalPreset=globalMode==='auto'?undefined:presets.find(p=>p.id===globalMode);
   const globalLabel=globalPreset?globalPreset.title:'자동 판별';
   const meetingMode=this.host.meetingPresetMode();
-  const currentPresetValue=meetingMode===undefined?'__default__':(meetingMode==='auto'||presets.some(p=>p.id===meetingMode)?meetingMode:'__default__');
+  const currentPresetValue=meetingMode===undefined?'__default__':(meetingMode==='auto'||presets.some(p=>p.id===meetingMode)?meetingMode:'auto');
   const presetSetting=new Setting(root).setName('이번 회의 템플릿').addDropdown(d=>{
    d.addOption('__default__',`기본 설정 사용 (${globalLabel})`);
    d.addOption('auto','자동 판별 (AI 추천)');
    for(const preset of presets)d.addOption(preset.id,preset.title);
    d.setValue(currentPresetValue).setDisabled(this.busy||this.host.isAIProcessing).onChange(async value=>{
+    if(this.busy||this.host.isAIProcessing){d.setValue(currentPresetValue);return;}
     if(this.dirty.size){d.setValue(currentPresetValue);new Notice('수정 중인 항목의 확인 또는 수정 저장을 먼저 눌러 주세요.');return;}
     d.setDisabled(true);
     try{await this.host.setMeetingPresetMode(value==='__default__'?undefined:value);if(!this.closed)void this.render();}

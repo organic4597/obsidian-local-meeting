@@ -588,6 +588,21 @@ test('requestSummary with interview preset uses summarySchemaForPreset, enforces
     selectionMeta,
   );
 
+  // Also verify malformed data inside a disabled block (speakerSummaries) does not fail validation.
+  const malformedDisabledPayload = {
+    ...modelPayload,
+    speakerSummaries: [{speakerId: 'pending', points: []}, {speakerId: 'ghost', points: [{description: 'bad', evidence: ['nonexistent']}]}],
+  };
+  const resilient = await requestSummary(
+    realInput,
+    'gpt-test',
+    'bearer-token',
+    async () => ({status: 200, headers: {}, text: sseResponse(malformedDisabledPayload)}),
+    interview,
+    selectionMeta,
+  );
+  assert.deepEqual(resilient.value.speakerSummaries, []);
+
   assert.equal(sentReq?.store, false);
   assert.equal(sentReq?.stream, true);
   const textCfg = sentReq?.text as {format: {schema: unknown}};

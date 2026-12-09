@@ -356,3 +356,76 @@ test('changing global settings.aiPresetMode away from auto bypasses legacy v4 ca
     await rm(root,{recursive:true,force:true});
   }
 });
+
+test('legacy v4 cached meeting under default auto settings is not stale in summaryChanged, createReviewedSummary, or extractTerms until preset mode changes',async()=>{
+  const {createServer}=await import('node:http');
+  let extractCalls=0;
+  const server=createServer((req,res)=>{
+    if(req.method==='POST'&&req.url==='/v1/chat/completions'){
+      extractCalls++;
+      res.writeHead(200,{'content-type':'application/json'});
+      res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({summary:'용어 추출용 요약',decisions:[],tasks:[],events:[],openQuestions:[],terms:[{canonicalCandidate:'OCR',observedForms:['OCR'],category:'abbreviation',evidence:['a']}],speakerSummaries:[]})}}]}));
+      return;
+    }
+    res.writeHead(404);res.end();
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address() as {port:number};
+  const root=await mkdtemp(join(tmpdir(),'lm-legacy-v4-sync-'));
+  try{
+    const files=new Map([['meeting.md','OCR 파이프라인 점검 회의 원문입니다.']]);
+    const p=plugin({
+      vault:{
+        getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,
+        read:async(f:File)=>files.get(f.path),
+        create:async(path:string,body:string)=>{assert.ok(!files.has(path));files.set(path,body);}
+      },
+      workspace:{getLeaf:()=>({openFile:async()=>{}})}
+    });
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.auth={status:async()=>{throw Error('local provider must not call OpenAI auth');}};
+    p.saveMeeting=async()=>{};
+    p.saveData=async()=>{};
+    p.settings.aiProvider='local';
+    p.settings.localLlmUrl=`http://127.0.0.1:${address.port}/v1`;
+    p.settings.localLlmModel='qwen2.5:7b';
+    p.meeting={id:'m-v4-sync',directory:root,note:'meeting.md',started:'2026-11-04T00:00Z',diarizationEnabled:false,transcriptMode:'text-only',speakers:{},segments:[{id:'a',text:'OCR 파이프라인 점검 회의 원문입니다.',start:0,end:1000,speaker:'pending'}],rendered:{},presentation:'document'};
+
+    // Seed pre-preset v4 cached summary (without terms so extractTerms can run).
+    const legacyInput=summaryInput(p.meeting,files.get('meeting.md')!);
+    await writeFile(p.summaryFile(root,legacyInput.sourceHash,'local:qwen2.5:7b'),JSON.stringify({
+      sourceHash:legacyInput.sourceHash,
+      model:'local:qwen2.5:7b',
+      created:'2026-11-04',
+      value:{summary:'기존 v4 요약',decisions:[],tasks:[],events:[],openQuestions:[]}
+    }));
+
+    await p.generateSummary();
+    assert.equal(extractCalls,0);
+    assert.equal(await p.summaryChanged(),false);
+
+    // createReviewedSummary must not mark stale or emit stale notice.
+    await p.createReviewedSummary();
+    assert.equal(p.meeting.aiSummary.stale,false);
+    assert.doesNotMatch(files.get(p.meeting.aiSummary.note)!,/정리 중 원문이 변경됐습니다/);
+
+    // extractTerms must not be blocked by summaryChanged().
+    await p.extractTerms();
+    assert.equal(extractCalls,1);
+    const afterExtract=await p.currentSummary();
+    assert.equal(afterExtract?.value.terms?.[0]?.canonicalCandidate,'OCR');
+
+    // Changing global aiPresetMode away from auto flips summaryChanged() to true.
+    await p.setAIPresetMode('interview');
+    assert.equal(await p.summaryChanged(),true);
+    await p.setAIPresetMode('auto');
+    assert.equal(await p.summaryChanged(),false);
+
+    // Setting a per-meeting override also flips summaryChanged() to true.
+    await p.setMeetingPresetMode('interview');
+    assert.equal(await p.summaryChanged(),true);
+  }finally{
+    if(server.listening)await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await rm(root,{recursive:true,force:true});
+  }
+});
