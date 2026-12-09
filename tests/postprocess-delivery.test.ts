@@ -298,3 +298,61 @@ test('createReviewedSummary preserves preset sections and title, and legacy v4 c
     await rm(root,{recursive:true,force:true});
   }
 });
+
+test('changing global settings.aiPresetMode away from auto bypasses legacy v4 cache and generates with selected preset',async()=>{
+  const {createServer}=await import('node:http');
+  const bodies:any[]=[];
+  const server=createServer((req,res)=>{
+    let raw='';
+    req.on('data',chunk=>{raw+=chunk;});
+    req.on('end',()=>{
+      if(req.method==='POST'&&req.url==='/v1/chat/completions'){
+        bodies.push(JSON.parse(raw));
+        res.writeHead(200,{'content-type':'application/json'});
+        res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify({summary:'전역 면접 템플릿으로 새로 생성한 요약',sections:[{id:'star-evidence',title:'핵심 경력 · 사례 (STAR 근거)',items:[{description:'신규 면접 근거 항목',evidence:['a']}]}],decisions:[],tasks:[],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]}));
+        return;
+      }
+      res.writeHead(404);res.end();
+    });
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address() as {port:number};
+  const root=await mkdtemp(join(tmpdir(),'lm-legacy-global-mode-'));
+  try{
+    const files=new Map([['meeting.md','면접 원문 내용입니다.']]);
+    const p=plugin({vault:{getAbstractFileByPath:(path:string)=>files.has(path)?new File(path):null,read:async(f:File)=>files.get(f.path),create:async(path:string,body:string)=>{assert.ok(!files.has(path));files.set(path,body);}}});
+    p.editors={ready:async()=>true,find:()=>undefined};
+    p.auth={status:async()=>{throw Error('local provider must not call OpenAI auth');}};
+    p.saveMeeting=async()=>{};
+    p.saveData=async()=>{};
+    p.settings.aiProvider='local';
+    p.settings.localLlmUrl=`http://127.0.0.1:${address.port}/v1`;
+    p.settings.localLlmModel='qwen2.5:7b';
+    p.meeting={id:'m-legacy-global',directory:root,note:'meeting.md',started:'2026-12-09T00:00Z',diarizationEnabled:false,transcriptMode:'text-only',speakers:{},segments:[{id:'a',text:'면접 원문 내용입니다.',start:0,end:2000,speaker:'pending'}],rendered:{},presentation:'document'};
+
+    // Seed a legacy v4 cached summary on disk (without presetProfile) for local:qwen2.5:7b.
+    const legacyInput=summaryInput(p.meeting,files.get('meeting.md')!);
+    await writeFile(p.summaryFile(root,legacyInput.sourceHash,'local:qwen2.5:7b'),JSON.stringify({
+      sourceHash:legacyInput.sourceHash,
+      model:'local:qwen2.5:7b',
+      created:'2026-11-04',
+      value:{summary:'오래된 레거시 v4 요약',decisions:[],tasks:[],events:[],openQuestions:[],terms:[]}
+    }));
+
+    // User changes global default preset mode to 'interview' (meeting.aiPresetMode stays undefined).
+    await p.setAIPresetMode('interview');
+    assert.equal(p.meetingPresetMode(),undefined);
+    await p.generateSummary();
+
+    assert.equal(bodies.length,1);
+    assert.match(bodies[0].messages[0].content,/<summary-preset id="interview"/);
+    const md=files.get(p.meeting.aiSummary.note)!;
+    assert.match(md,/템플릿: 면접 · 인터뷰/);
+    assert.match(md,/전역 면접 템플릿으로 새로 생성한 요약/);
+    assert.doesNotMatch(md,/오래된 레거시 v4 요약/);
+    assert.equal(await p.summaryChanged(),false);
+  }finally{
+    if(server.listening)await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await rm(root,{recursive:true,force:true});
+  }
+});

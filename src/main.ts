@@ -942,7 +942,7 @@ export default class LocalMeeting extends Plugin {
         const input=summaryInput(m,doc,this.settings.aiSkills,profile),legacyInput=summaryInput(m,doc,this.settings.aiSkills);
         let model='',result:SummaryResult|undefined;
         const readCached=async(expectedHash:string)=>{const target=this.summaryFile(m.directory,expectedHash,model);if(!existsSync(target))return;const value=JSON.parse(await readFile(target,'utf8')) as SummaryResult;if(value.sourceHash!==expectedHash||value.model!==model)throw new Error('저장된 AI 결과의 입력 버전이 다릅니다.');validateSummary(value.value,new Set(input.sources.map(s=>s.id)));return value;};
-        const cached=async()=>await readCached(input.sourceHash)??(m.aiPresetMode===undefined?await readCached(legacyInput.sourceHash):undefined);
+        const cached=async()=>await readCached(input.sourceHash)??(m.aiPresetMode===undefined&&this.settings.aiPresetMode==='auto'?await readCached(legacyInput.sourceHash):undefined);
         const resolveStage1=async(routeFn:()=>Promise<{presetId:string;reason:string}>)=>{
           if(effective.mode==='auto'&&effective.catalog.length>1){
             if(isCurrent()){this.state='AI 템플릿 판별 중';this.refresh();}
