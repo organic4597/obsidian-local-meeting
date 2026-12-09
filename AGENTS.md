@@ -33,3 +33,18 @@ RULES:
   docs authoring     build an integration package, and every field it holds
   upgrade --from <old version> --apply   run after a dependency bump
 <!-- ASTRYX:END -->
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues (`organic4597/obsidian-local-meeting`) via the `gh` CLI. See `docs/agents/issue-tracker.md` (한국어: `docs/agents/issue-tracker.ko.md`).
+
+### Triage labels
+
+Uses the five default canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md` (한국어: `docs/agents/triage-labels.ko.md`).
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md` (한국어: `docs/agents/domain.ko.md`).
+
