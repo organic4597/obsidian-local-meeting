@@ -18,6 +18,18 @@ import {
   validateSpeakerEvidence,
   validateSummary
 } from './ai-summary';
+import {
+  PresetCatalogEntry,
+  PresetSelectionMeta,
+  RouteDecision,
+  SummaryPreset,
+  applyPresetIncludeFilters,
+  buildRoutingExcerpt,
+  normalizeSummarySections,
+  parseRouteDecision,
+  presetContentHash,
+  routingInstructions
+} from './ai-presets';
 
 export type AIProvider='openai'|'local';
 export const DEFAULT_LOCAL_LLM_URL='http://127.0.0.1:11434/v1';
@@ -299,12 +311,13 @@ function cleanSpeakerSummaries(raw:unknown,input:SummaryInput):SpeakerSummary[]{
   return out;
 }
 
-export function coerceLocalSummary(raw:unknown,input:SummaryInput):MeetingSummary{
+export function coerceLocalSummary(raw:unknown,input:SummaryInput,preset?:SummaryPreset):MeetingSummary{
   if(!isObject(raw))throw new Error('로컬 LLM 정리 형식을 확인하지 못했습니다.');
   const summary=cleanText(raw.summary,30000);
   if(!summary)throw new Error('로컬 LLM 응답에 summary 항목이 비어 있습니다.');
   const ids=new Set(input.sources.map(s=>s.id));
   const candidate:MeetingSummary={
+    ...(preset?{sections:normalizeSummarySections(raw.sections,preset,ids,true)}:{}),
     summary,
     decisions:cleanPoints(raw.decisions,ids),
     tasks:cleanTasks(raw.tasks,ids),
@@ -314,12 +327,13 @@ export function coerceLocalSummary(raw:unknown,input:SummaryInput):MeetingSummar
     speakerSummaries:cleanSpeakerSummaries(raw.speakerSummaries,input)
   };
   const valid=validateSummary(candidate,ids);
-  validateSpeakerEvidence(valid,input);
-  const terms=(valid.terms??[]).map(t=>({
+  const filtered=preset?applyPresetIncludeFilters(valid,preset):valid;
+  validateSpeakerEvidence(filtered,input);
+  const terms=(filtered.terms??[]).map(t=>({
     ...t,
     observedForms:t.observedForms.filter(form=>t.evidence.some(id=>id==='note'?input.document.includes(form):input.sources.find(s=>s.id===id)?.text?.includes(form)))
   }));
-  return {...valid,terms,events:normalizeEvents(valid.events,input.started)};
+  return {...filtered,terms,events:normalizeEvents(filtered.events,input.started)};
 }
 
 function readCompletionContent(text:string):string{
@@ -339,20 +353,21 @@ function readCompletionContent(text:string):string{
 }
 
 const LOCAL_JSON_GUIDE='\n\n반드시 설명 문장 없이 아래 키를 가진 단일 JSON 객체만 반환한다: {"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
+const LOCAL_JSON_PRESET_GUIDE=LOCAL_JSON_GUIDE.replace(
+  '{"summary":',
+  '{"sections":[{"id":string,"title":string,"items":[{"description":string,"evidence":[string]}]}],"summary":'
+);
+const LOCAL_ROUTE_JSON_GUIDE='\n\n반드시 설명 문장 없이 {"presetId":string,"reason":string} 형식의 단일 JSON 객체만 반환한다.';
 
-export async function requestLocalSummary(
-  input:SummaryInput,
+async function postLocalChatCompletion(
   baseUrl:string,
   model:string,
-  http:OpenAITransport=localLlmRequest
-):Promise<SummaryResult>{
+  messages:Array<{role:string;content:string}>,
+  http:OpenAITransport
+):Promise<{modelName:string;text:string}>{
   const modelName=stripLocalModelPrefix(model).trim();
   if(!modelName)throw new Error('로컬 LLM 모델을 선택하거나 입력하세요.');
   const endpoint=normalizeLocalLlmUrl(baseUrl)+'/chat/completions';
-  const messages=[
-    {role:'system',content:buildSummaryInstructions(input)+LOCAL_JSON_GUIDE},
-    {role:'user',content:JSON.stringify({...input,dateContext:dateContext(input.started)})}
-  ];
   const makeBody=(withFormat:boolean)=>JSON.stringify({
     model:modelName,
     temperature:0.2,
@@ -365,10 +380,60 @@ export async function requestLocalSummary(
     r=await http(endpoint,'POST',{'content-type':'application/json'},makeBody(false));
   }
   requireLocalSuccess(r.status,r.text);
-  const rawJson=extractJsonObject(readCompletionContent(r.text));
-  const value=coerceLocalSummary(rawJson,input);
+  return {modelName,text:r.text};
+}
+
+/** Stage 1 local LLM call that selects a preset using catalog metadata and a bounded excerpt, falling back safely on malformed JSON. */
+export async function requestLocalPresetRoute(
+  input:SummaryInput,
+  catalog:PresetCatalogEntry[],
+  fallback:SummaryPreset,
+  baseUrl:string,
+  model:string,
+  http:OpenAITransport=localLlmRequest
+):Promise<RouteDecision>{
+  const cleanCatalog:PresetCatalogEntry[]=catalog.map(entry=>({
+    id:entry.id,
+    title:entry.title,
+    description:entry.description
+  }));
+  const messages=[
+    {role:'system',content:routingInstructions()+LOCAL_ROUTE_JSON_GUIDE},
+    {role:'user',content:JSON.stringify({catalog:cleanCatalog,excerpt:buildRoutingExcerpt(input)})}
+  ];
+  const {text}=await postLocalChatCompletion(baseUrl,model,messages,http);
+  let parsed:unknown=null;
+  try{
+    parsed=extractJsonObject(readCompletionContent(text));
+  }catch{
+    parsed=null;
+  }
+  return parseRouteDecision(parsed,cleanCatalog,fallback);
+}
+
+export async function requestLocalSummary(
+  input:SummaryInput,
+  baseUrl:string,
+  model:string,
+  http:OpenAITransport=localLlmRequest,
+  preset?:SummaryPreset,
+  selectionMeta?:PresetSelectionMeta
+):Promise<SummaryResult>{
+  const messages=[
+    {role:'system',content:buildSummaryInstructions(input,preset)+(preset?LOCAL_JSON_PRESET_GUIDE:LOCAL_JSON_GUIDE)},
+    {role:'user',content:JSON.stringify({...input,dateContext:dateContext(input.started)})}
+  ];
+  const {modelName,text}=await postLocalChatCompletion(baseUrl,model,messages,http);
+  const rawJson=extractJsonObject(readCompletionContent(text));
+  const value=coerceLocalSummary(rawJson,input,preset);
+  const resolvedMeta:PresetSelectionMeta|undefined=selectionMeta
+    ?{...selectionMeta}
+    :preset
+      ?{id:preset.id,title:preset.title,mode:'manual',hash:presetContentHash(preset)}
+      :undefined;
   return {
     ...(input.skills?{skills:structuredClone(input.skills)}:{}),
+    ...(resolvedMeta?{preset:resolvedMeta}:{}),
     sourceHash:input.sourceHash,
     model:localModelCacheKey(modelName),
     created:new Date().toISOString(),

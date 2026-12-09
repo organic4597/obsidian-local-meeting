@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {
   DEFAULT_PRESET_ID,
   DEFAULT_AI_PRESETS,
@@ -32,6 +34,12 @@ import {
 } from '../src/ai-summary';
 import type {Meeting} from '../src/model';
 import {DEFAULT_AI_SKILLS} from '../src/ai-skills';
+import {
+  coerceLocalSummary,
+  localModelCacheKey,
+  requestLocalPresetRoute,
+  requestLocalSummary,
+} from '../src/local-llm';
 
 function makeInput(overrides: Partial<SummaryInput> = {}): SummaryInput {
   return {
@@ -765,4 +773,284 @@ test('validateSummary rejects sections with invented evidence IDs or > 20 sectio
       ),
     /섹션|원문은 변경하지 않았습니다/,
   );
+});
+
+test('local LLM 2-stage preset routing handles response_format fallback, <think> fences, section coercion, include filtering, and audio-linked markdown', async () => {
+  const presets = normalizeAIPresets(undefined);
+  const catalog: PresetCatalogEntry[] = presets.map(p => ({
+    id: p.id,
+    title: p.title,
+    description: p.description,
+  }));
+  const fallback = presets.find(p => p.id === 'team-meeting')!;
+  const presentationPreset = presets.find(p => p.id === 'presentation-review')!;
+  const input = makeInput({
+    document: '신규 대시보드 데모 발표와 UI 개선 크리틱 및 Q&A를 진행했습니다.',
+  });
+
+  const requests: Array<Record<string, unknown>> = [];
+  let stage1Attempts = 0;
+  let seenAuth: string | undefined;
+
+  const server = createServer((req, res) => {
+    if (req.headers.authorization) seenAuth = req.headers.authorization;
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', chunk => {
+        raw += chunk;
+      });
+      req.on('end', () => {
+        const payload = JSON.parse(raw) as Record<string, unknown>;
+        requests.push(payload);
+        const messages = payload.messages as Array<{role: string; content: string}>;
+        const sysPrompt = messages[0]?.content ?? '';
+        const isStage1 = sysPrompt.includes('catalog');
+
+        if (isStage1) {
+          stage1Attempts++;
+          if (stage1Attempts === 1 && payload.response_format) {
+            res.writeHead(400, {'content-type': 'application/json'});
+            res.end(JSON.stringify({error: {message: 'unsupported parameter: response_format'}}));
+            return;
+          }
+          const content =
+            '<think>발표와 리뷰 피드백, Q&A 중심이므로 presentation-review가 적합함</think>\n' +
+            '```json\n' +
+            JSON.stringify({
+              presetId: 'presentation-review',
+              reason: '발표 데모 공유와 리뷰 피드백 및 Q&A 중심 세션입니다.',
+            }) +
+            '\n```';
+          res.writeHead(200, {'content-type': 'application/json'});
+          res.end(JSON.stringify({choices: [{message: {role: 'assistant', content}}]}));
+          return;
+        }
+
+        // Stage 2: return reordered, duplicate, and unknown sections + disabled speakerSummaries
+        const stage2Content =
+          '<think>섹션별 요약 생성</think>\n```json\n' +
+          JSON.stringify({
+            summary: '대시보드 데모 시연 후 개선 의견과 질의응답을 정리했습니다.',
+            sections: [
+              {
+                id: 'qa',
+                title: '임의 QA 제목',
+                items: [{description: '모바일 지원 일정 질문과 Q3 답변', evidence: ['s2']}],
+              },
+              {
+                id: 'unknown-section',
+                title: '임의 추가 섹션',
+                items: [{description: '무시되어야 할 항목', evidence: ['s1']}],
+              },
+              {
+                id: 'presentation-core',
+                title: '발표 내용 임의 제목',
+                items: [{description: '신규 대시보드 시연 완료', evidence: ['s1']}],
+              },
+              {
+                id: 'qa',
+                title: 'qa',
+                items: [{description: '권한 설정 질문 추가 확인 필요', evidence: ['bad-id']}],
+              },
+            ],
+            speakerSummaries: [
+              {speakerId: 'spk1', points: [{description: '비활성 블록 테스트', evidence: ['s1']}]},
+            ],
+            decisions: [{description: '차트 필터 UX를 다음 스프린트에서 개선', evidence: ['s2']}],
+            tasks: [{title: '대시보드 피드백 반영', assignee: '민수', due: null, evidence: ['s1']}],
+            events: [],
+            openQuestions: [],
+            terms: [],
+          }) +
+          '\n```';
+        res.writeHead(200, {'content-type': 'application/json'});
+        res.end(JSON.stringify({choices: [{message: {role: 'assistant', content: stage2Content}}]}));
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const {port} = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+
+  try {
+    const decision = await requestLocalPresetRoute(
+      input,
+      catalog,
+      fallback,
+      baseUrl,
+      'local:qwen2.5:7b',
+    );
+    assert.equal(stage1Attempts, 2);
+    assert.equal(seenAuth, undefined);
+    assert.deepEqual(decision, {
+      presetId: 'presentation-review',
+      reason: '발표 데모 공유와 리뷰 피드백 및 Q&A 중심 세션입니다.',
+      fallback: false,
+    });
+
+    // Verify Stage 1 request body contains only catalog metadata (id, title, description)
+    const stage1Messages = requests[0]!.messages as Array<{role: string; content: string}>;
+    const stage1UserPayload = JSON.parse(stage1Messages[1]!.content) as {
+      catalog: Array<Record<string, unknown>>;
+      excerpt: string;
+    };
+    assert.equal(stage1UserPayload.catalog.length, catalog.length);
+    for (const item of stage1UserPayload.catalog) {
+      assert.deepEqual(Object.keys(item).sort(), ['description', 'id', 'title']);
+      assert.equal('rules' in item, false);
+      assert.equal('sections' in item, false);
+    }
+
+    const selectionMeta = {
+      id: presentationPreset.id,
+      title: presentationPreset.title,
+      mode: 'auto' as const,
+      reason: decision.reason,
+      hash: presetContentHash(presentationPreset),
+    };
+
+    const result = await requestLocalSummary(
+      input,
+      baseUrl,
+      'local:qwen2.5:7b',
+      undefined,
+      presentationPreset,
+      selectionMeta,
+    );
+
+    // Stage 2 system prompt includes preset instructions and sections JSON guide
+    const stage2Messages = requests[2]!.messages as Array<{role: string; content: string}>;
+    assert.match(stage2Messages[0]!.content, /발표 · 리뷰 · 피드백/);
+    assert.match(stage2Messages[0]!.content, /"sections":/);
+
+    assert.equal(result.model, localModelCacheKey('qwen2.5:7b'));
+    assert.deepEqual(result.preset, selectionMeta);
+    assert.deepEqual(result.value.speakerSummaries, []);
+    assert.equal(result.value.decisions.length, 1);
+    assert.equal(result.value.tasks.length, 1);
+
+    // Sections aligned to preset order & titles, duplicates merged, unknown dropped, bad evidence coerced to ['note']
+    assert.deepEqual(
+      result.value.sections?.map(s => [s.id, s.title]),
+      [
+        ['presentation-core', '발표 · 공유 핵심'],
+        ['qa', '질의응답 (Q&A)'],
+      ],
+    );
+    assert.equal(result.value.sections?.[1]?.items.length, 2);
+    assert.deepEqual(result.value.sections?.[1]?.items[1]?.evidence, ['note']);
+
+    const md = summaryMarkdown(result, input, 'review.md');
+    assert.match(md, /템플릿: 발표 · 리뷰 · 피드백/);
+    assert.match(md, /## 발표 · 공유 핵심/);
+    assert.match(md, /## 질의응답 \(Q&amp;A\)/);
+    assert.match(md, /local-meeting:\/\/audio\?ranges=/);
+
+    // Direct coerceLocalSummary also strips disabled blocks for presets like interview
+    const interviewPreset = presets.find(p => p.id === 'interview')!;
+    const coercedInterview = coerceLocalSummary(
+      {
+        summary: '면접 요약',
+        sections: [
+          {id: 'star-evidence', title: '임의', items: [{description: '장애 복구', evidence: ['s2']}]},
+        ],
+        decisions: [{description: '임의 결정', evidence: ['s1']}],
+        openQuestions: [{description: '임의 질문', evidence: ['s1']}],
+        speakerSummaries: [{speakerId: 'spk1', points: [{description: '질문', evidence: ['s1']}]}],
+      },
+      input,
+      interviewPreset,
+    );
+    assert.deepEqual(coercedInterview.decisions, []);
+    assert.deepEqual(coercedInterview.openQuestions, []);
+    assert.deepEqual(coercedInterview.speakerSummaries, []);
+    assert.equal(coercedInterview.sections?.[0]?.title, '핵심 경력 · 사례 (STAR 근거)');
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('requestLocalPresetRoute gracefully falls back on hallucinated presetId or plain prose and propagates HTTP/URL errors', async () => {
+  const presets = normalizeAIPresets(undefined);
+  const catalog: PresetCatalogEntry[] = presets.map(p => ({
+    id: p.id,
+    title: p.title,
+    description: p.description,
+  }));
+  const fallback = presets.find(p => p.id === 'team-meeting')!;
+  const input = makeInput({document: '정기 주간 업무 회의 기록'});
+
+  let mode: 'hallucinated' | 'prose' | 'http500' = 'hallucinated';
+  const server = createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      if (mode === 'http500') {
+        res.writeHead(500, {'content-type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'internal server error'}}));
+        return;
+      }
+      const content =
+        mode === 'hallucinated'
+          ? JSON.stringify({presetId: 'hallucinated-id', reason: '임의 생성된 ID'})
+          : '이 회의는 일반적인 팀 회의에 해당합니다.';
+      res.writeHead(200, {'content-type': 'application/json'});
+      res.end(JSON.stringify({choices: [{message: {role: 'assistant', content}}]}));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const {port} = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+
+  try {
+    mode = 'hallucinated';
+    const hallucinatedDecision = await requestLocalPresetRoute(
+      input,
+      catalog,
+      fallback,
+      baseUrl,
+      'qwen2.5:7b',
+    );
+    assert.equal(hallucinatedDecision.presetId, 'team-meeting');
+    assert.equal(hallucinatedDecision.fallback, true);
+    assert.ok(hallucinatedDecision.reason.length > 0);
+
+    mode = 'prose';
+    const proseDecision = await requestLocalPresetRoute(
+      input,
+      catalog,
+      fallback,
+      baseUrl,
+      'qwen2.5:7b',
+    );
+    assert.equal(proseDecision.presetId, 'team-meeting');
+    assert.equal(proseDecision.fallback, true);
+    assert.ok(proseDecision.reason.length > 0);
+
+    mode = 'http500';
+    await assert.rejects(() =>
+      requestLocalPresetRoute(input, catalog, fallback, baseUrl, 'qwen2.5:7b'),
+    );
+
+    await assert.rejects(
+      () =>
+        requestLocalPresetRoute(
+          input,
+          catalog,
+          fallback,
+          'https://api.openai.com/v1',
+          'qwen2.5:7b',
+        ),
+      /localhost/,
+    );
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
