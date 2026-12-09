@@ -54,3 +54,9 @@ npm-debug.log*
 .idea/
 *.swp
 *~
+
+# Local AI agent instructions & scratch notes (never commit)
+AGENTS.md
+CLAUDE.md
+docs/agents/
+.scratch/
