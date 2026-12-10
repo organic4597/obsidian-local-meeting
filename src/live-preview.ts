@@ -58,3 +58,14 @@ export function recoverPreviewCommit(meeting:Meeting,doc:string){
  if(doc===pending.after){meeting.rendered=pending.rendered;meeting.anchors=pending.anchors;meeting.noteSnapshot=doc;meeting.presentation='document';delete meeting.previewCommit;return 'committed' as const;}
  return doc===pending.before?'pending' as const:'ambiguous' as const;
 }
+/** Rebuild a deleted meeting note from its saved snapshot (preserving user notes) or from transcribed segments. */
+export function buildRestoredMeetingNote(meeting:Meeting,header:string,showTime=false){
+ if((!meeting.presentation||meeting.presentation==='document')&&meeting.noteSnapshot&&meeting.noteSnapshot.trim().length>0){
+  return {text:meeting.noteSnapshot,rendered:{...meeting.rendered},anchors:structuredClone(meeting.anchors??{}),fromSnapshot:true};
+ }
+ if(!meeting.segments.length){
+  return {text:header,rendered:{},anchors:{},fromSnapshot:false};
+ }
+ const plan=planPreviewCommit(meeting,header,showTime);
+ return {text:plan.after,rendered:plan.rendered,anchors:plan.anchors,fromSnapshot:false};
+}

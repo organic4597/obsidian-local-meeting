@@ -22,7 +22,7 @@ export interface SummaryTargetInfo {
 }
 export interface AIHost extends AISkillHost,AIPresetHost {
  settings:{aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;dictionaryProject:string};
- prepareSummaryTarget():Promise<SummaryTargetInfo>;openNotePath(path:string):Promise<void>;
+ prepareSummaryTarget():Promise<SummaryTargetInfo>;openNotePath(path:string):Promise<void>;restoreDeletedMeetingNote?():Promise<void>;
  aiProgressText:string;onAIProgress(cb:()=>void):()=>void;logError?(source:string,error:unknown):void;
  meetingPresetMode():AIPresetMode|undefined;setMeetingPresetMode(mode?:AIPresetMode):Promise<void>;setAIPresetMode(mode:AIPresetMode):Promise<void>;
  aiStatus():Promise<AuthStatus>;aiLogin(add?:boolean):Promise<void>;aiCancel():void;aiLogout():Promise<void>;aiSelect(id:string):Promise<void>;aiModels():Promise<ModelChoice[]>;saveAISettings():Promise<void>;
@@ -89,8 +89,10 @@ export class AIControlsModal extends Modal {
    targetCard.createEl('strong',{text:target.title,cls:'lm-target-title'});
    targetCard.createEl('p',{text:`경로: ${target.path}`,cls:'lm-target-path'});
    if(target.kind==='session-summary'&&target.activePath)targetCard.createEl('p',{text:`열린 정리 노트: ${target.activePath}`,cls:'lm-hint'});
-   if(!target.exists)targetCard.createEl('p',{text:`원본 노트를 찾을 수 없습니다. Obsidian에서 정리할 문서를 열면 그 문서를 대상으로 작업할 수 있습니다.`,cls:'lm-error'});
-   else if(target.path!==target.activePath)this.action(targetCard,'원본 노트 열기',async()=>{await this.host.openNotePath(target.path);this.close();});
+   if(!target.exists){
+    targetCard.createEl('p',{text:'원본 노트를 찾을 수 없습니다. 로컬 녹음·전사 기록으로 복원하거나 Obsidian에서 다른 문서를 열어 정리할 수 있습니다.',cls:'lm-error'});
+    if(target.sessionId&&this.host.restoreDeletedMeetingNote&&!target.recordingActive)this.action(targetCard,'삭제된 회의록 복원',async()=>{await this.host.restoreDeletedMeetingNote!();});
+   }else if(target.path!==target.activePath)this.action(targetCard,'원본 노트 열기',async()=>{await this.host.openNotePath(target.path);this.close();});
   }else{
    targetCard.createEl('p',{text:'Obsidian에서 정리할 마크다운 문서를 열거나 회의를 먼저 녹음하세요.',cls:'lm-hint'});
   }

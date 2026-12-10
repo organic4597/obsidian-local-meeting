@@ -223,6 +223,10 @@ export class MeetingView extends ItemView {
         note.addEventListener('click',()=>{void p.openNotePath(workTarget.path).catch(e=>new Notice(String(e)));});
       }else{
         target.createEl('strong',{text:`${workTarget.title} (파일 없음)`});
+        if(workTarget.sessionId&&p.restoreDeletedMeetingNote&&!workTarget.recordingActive){
+          const restore=target.createEl('button',{text:'삭제된 회의록 복원'});
+          restore.addEventListener('click',()=>{void p.guard(()=>p.restoreDeletedMeetingNote!());});
+        }
       }
       target.createDiv({text:workTarget.path,cls:`lm-target-path${workTarget.exists?'':' is-missing'}`});
     }else target.setText(p.settings.meetingFolder?`새 회의록은 ${p.settings.meetingFolder}/년-월-일/에 생성합니다.`:'시작 창에서 회의록을 저장할 기본 폴더를 지정하세요.');

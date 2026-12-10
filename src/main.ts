@@ -9,7 +9,7 @@ import {publishSummary} from './summary-publish';
 import {PostprocessLedger,resolveStageDisplay,stageKey,StageRuntimeContext,summarizeStageDisplays} from './postprocess';
 import {homedir,release as osRelease,totalmem} from 'node:os';
 import {SessionRegistry} from './session-registry';
-import {createMeetingNote,meetingFolder,NotePreparation} from './meeting-files';
+import {createMeetingNote,meetingFolder,meetingNoteHeader,NotePreparation} from './meeting-files';
 import {CorrectionCandidates} from './correction-candidates';
 import {Transaction} from '@codemirror/state';
 import {noteClock,timeNoteDocument,timedNotes} from './note-timing';
@@ -37,7 +37,7 @@ import {DictionaryModal,TermModal,ReviewModal} from './quality-ui';
 import {acceptRevision,needsReview,reviewEdit,undoReview} from './quality-model';
 import {refineSpeakers} from './speaker-refinement';
 import {splitAlignedSpeakers} from './aligned-speakers';
-import {previewText,refinePreview,planPreviewCommit,recoverPreviewCommit} from './live-preview';
+import {previewText,refinePreview,planPreviewCommit,recoverPreviewCommit,buildRestoredMeetingNote} from './live-preview';
 import {participantIds,candidateGroups,compactStatus,numberCandidateGroups,removeParticipant,restoreDeletedGroups} from './meeting-presentation';
 import {normalizeEvents,meetingDay} from './meeting-dates';
 import {ChatGPTAuth} from './openai-auth';
@@ -151,6 +151,29 @@ export default class LocalMeeting extends Plugin {
       window.clearTimeout(this.persistTimer);this.persistTimer=window.setTimeout(()=>{this.writes=this.writes.then(()=>this.saveMeeting()).catch(error=>this.showError(String(error)));},400);
     }));
     this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{this.postprocessQueue?.renameNote(oldPath,file.path);this.writes=this.writes.then(async()=>{await this.registry?.renameNote(oldPath,file.path);this.audioIndex?.rename(oldPath,file.path);await this.audioIndex?.flush();const m=this.meeting;if(!m)return;const moved=(p:string)=>p===oldPath?file.path:p.startsWith(oldPath+'/')?file.path+p.slice(oldPath.length):p;const old=m.note;m.note=moved(m.note);if(m.aiSummary)m.aiSummary.note=moved(m.aiSummary.note);await this.ledger().update(d=>{if(d.publish)d.publish.note=moved(d.publish.note);});if(old!==m.note){this.editors.clearPreview(old);this.showPreview();}await this.saveMeeting();}).catch(e=>this.showError(String(e)));}));
+    this.registerEvent(this.app.vault.on('delete',file=>{
+      const deletedPath=file.path;
+      const matches=(p?:string)=>Boolean(p&&(p===deletedPath||p.startsWith(deletedPath+'/')));
+      this.editors.clearPreview(deletedPath);
+      const m=this.meeting;
+      if(!m)return;
+      if(matches(m.note)){
+        this.editors.clearPreview(m.note);
+        const recording=Boolean(this.bridge&&!this.closing);
+        this.logError('note-deleted',`회의록 파일이 삭제됨: ${m.note}`,{deletedPath,recording},'warn');
+        if(recording){
+          this.stop();
+          this.state='원본 노트 삭제됨 · 녹음 중지';
+          new Notice('전사 중인 회의록이 삭제되어 녹음을 안전하게 중지했습니다. 녹음과 전사 기록은 로컬에 보관되어 있으며 ‘삭제된 회의록 복원’으로 다시 만들 수 있습니다.',12000);
+        }else{
+          new Notice('연결된 회의록이 삭제되었습니다. 로컬 녹음·전사 기록은 유지되며 ‘삭제된 회의록 복원’으로 다시 만들 수 있습니다.',10000);
+        }
+        this.refresh(true);
+      }else if(matches(m.aiSummary?.note)){
+        this.logError('summary-note-deleted',`정리 노트가 삭제됨: ${m.aiSummary?.note??deletedPath}`,{deletedPath},'warn');
+        this.refresh(true);
+      }
+    }));
     this.addCommand({id:'postprocess',name:'회의 처리 단계와 이어서 처리',callback:()=>{void this.guard(()=>this.openPostprocess());}});
     this.addCommand({id:'session-locations',name:'회의 저장 위치 연결',callback:()=>{void this.guard(()=>this.openSessionLocations());}});
     this.addCommand({id:'pending-note-start',name:'미완료 회의록 준비 확인',callback:()=>{void this.guard(()=>this.openPendingStart());}});
@@ -179,6 +202,7 @@ export default class LocalMeeting extends Plugin {
     this.addCommand({id:'refine-speakers',name:'현재 회의 종료 후 화자 재분석',callback:()=>{void this.guard(()=>this.reanalyseSpeakers());}});
     this.addCommand({id:'diagnostics',name:'현재 회의 진단 내보내기',callback:()=>{void this.guard(()=>this.exportDiagnostics(),'diagnostics');}});
     this.addCommand({id:'error-log',name:'오류 로그 보기',callback:()=>{void this.guard(()=>this.openErrorLog(),'error-log');}});
+    this.addCommand({id:'restore-deleted-note',name:'삭제된 회의록 복원',callback:()=>{void this.guard(()=>this.restoreDeletedMeetingNote(),'restore-note');}});
   }
   logError(source:string,error:unknown,context?:Record<string,string|number|boolean|null>,level:'error'|'warn'='error'){
     const targetPath=this.summaryTarget().path||this.meeting?.note;
@@ -363,6 +387,12 @@ export default class LocalMeeting extends Plugin {
       targetCard.createDiv({text:'대상 회의록',cls:'lm-target-badge'});
       targetCard.createEl('strong',{text:basename(meeting.note,'.md'),cls:'lm-target-title'});
       targetCard.createEl('p',{text:`경로: ${meeting.note}`,cls:`lm-target-path${targetExists?'':' is-missing'}`});
+      if(!targetExists){
+        targetCard.createEl('p',{text:'원본 회의록 파일이 삭제되었거나 이동되었습니다. 아래 버튼으로 로컬 전사 기록에서 복원할 수 있습니다.',cls:'lm-error'});
+        const restoreBtn=targetCard.createEl('button',{text:'삭제된 회의록 복원'});
+        restoreBtn.disabled=sessionBusy;
+        restoreBtn.addEventListener('click',()=>{void this.guard(()=>this.restoreDeletedMeetingNote(meeting),'restore-note').then(()=>render());});
+      }
       if(isRunning){
         const progressBox=root.createDiv({cls:'lm-ai-progress',attr:{role:'status','aria-live':'polite'}});
         const head=progressBox.createDiv({cls:'lm-ai-progress-head'});
@@ -645,7 +675,7 @@ export default class LocalMeeting extends Plugin {
     meeting.diarizationEnabled=true;
     meeting.voiceFeaturesArtifact=event.voiceFeaturesArtifact;
     if(!await this.editors.ready(meeting.note))throw new Error('편집기가 종료되어 화자 적용을 보류했습니다. 세션 복구로 재시도하세요.');
-    const file=this.app.vault.getAbstractFileByPath(meeting.note);if(!(file instanceof TFile))throw new Error('회의 노트를 찾을 수 없습니다.');
+    const file=this.app.vault.getAbstractFileByPath(meeting.note);if(!(file instanceof TFile))throw new Error(`회의 노트가 삭제되었거나 찾을 수 없습니다: ${meeting.note} (‘삭제된 회의록 복원’으로 복구 가능)`);
     const doc=this.editors.find(meeting.note)?.state.doc.toString()??await this.app.vault.read(file);
     if(meeting.noteSnapshot!==undefined)rebaseAnchors(meeting,meeting.noteSnapshot,doc);
     const backup=structuredClone(meeting);
@@ -732,7 +762,7 @@ export default class LocalMeeting extends Plugin {
     if(!meeting)return;
     if(meeting.presentation&&meeting.presentation!=='document'){this.showPreview(meeting);if(checkpoint||this.persistFailed)await this.saveMeeting(meeting);else if(!this.checkpointTimer){const id=meeting.id;this.checkpointTimer=setTimeout(()=>{this.checkpointTimer=undefined;if(this.meeting?.id===id)this.writes=this.writes.then(()=>this.saveMeeting()).catch(e=>this.showError(String(e)));},3000);}this.refresh();return;}
     const file=this.app.vault.getAbstractFileByPath(normalizePath(meeting.note));
-    if(!(file instanceof TFile))throw new Error('회의 대상 노트를 찾을 수 없습니다. 원본 오디오는 저장됩니다.');
+    if(!(file instanceof TFile))throw new Error(`회의 대상 노트가 삭제되었거나 찾을 수 없습니다: ${meeting.note}. 원본 오디오와 전사는 보관되어 있으며 ‘삭제된 회의록 복원’으로 복구할 수 있습니다.`);
     if(!await this.editors.ready(meeting.note))throw new Error('회의 편집기가 준비되지 않았습니다. 노트를 연 뒤 다시 시도하세요.');
     const old={...meeting.rendered};const oldAnchors=structuredClone(meeting.anchors);const oldSnapshot=meeting.noteSnapshot;let committed=false;
     try {
@@ -747,7 +777,7 @@ export default class LocalMeeting extends Plugin {
   private async finishPreview(m=this.meeting){if(!m?.presentation||m.presentation==='document')return;const ledger=this.ledgerFor(m.directory);await ledger.lock(()=>ledger.track('commit',[m.id,m.refinementApplicationId,m.segments.map(s=>[s.id,s.revision,s.userRevision])],()=>this.finishPreviewBody(m)));}
   private async finishPreviewBody(m=this.meeting){
     if(!m?.presentation||m.presentation==='document')return;
-    const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error('회의 노트를 찾을 수 없습니다. 임시 전사는 저장돼 있습니다.');
+    const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error(`회의 노트가 삭제되었거나 찾을 수 없습니다: ${m.note}. 임시 전사는 보관되어 있으며 ‘삭제된 회의록 복원’으로 복구할 수 있습니다.`);
     const isCurrent=()=>this.meeting?.id===m.id;
     m.presentation='committing';await this.saveMeeting(m);if(isCurrent()){this.state='확정 기록 작성 중';this.refresh();}
     if(!await this.editors.finalPreview(m.note,m.id,previewText(m,this.settings.showTime)))return;
@@ -889,6 +919,43 @@ export default class LocalMeeting extends Plugin {
   }
   async prepareSummaryTarget():Promise<SummaryTargetInfo>{await this.syncMeetingToActiveFile().catch(()=>false);return this.summaryTarget();}
   async openNotePath(path:string){const file=this.app.vault.getAbstractFileByPath(path);if(!(file instanceof TFile))throw new Error('노트를 찾을 수 없습니다: '+path);await this.app.workspace.getLeaf(false).openFile(file);}
+  async restoreDeletedMeetingNote(targetMeeting=this.meeting){
+    const m=targetMeeting??this.meeting;
+    if(!m)throw new Error('복원할 회의 세션이 없습니다.');
+    if(this.bridge&&this.meeting?.id===m.id)throw new Error('녹음이 끝난 뒤 회의록을 복원하세요.');
+    const notePath=normalizePath(m.note);
+    const existing=this.app.vault.getAbstractFileByPath(notePath);
+    if(existing instanceof TFile){
+      await this.app.workspace.getLeaf(false).openFile(existing);
+      new Notice('회의록 파일이 이미 존재해 열었습니다.');
+      return;
+    }
+    if(existing)throw new Error(`복원 경로에 폴더가 있습니다: ${notePath}`);
+    const folder=dirname(notePath);
+    if(folder&&folder!=='.'){
+      let cur='';
+      for(const part of folder.split('/')){
+        cur=cur?`${cur}/${part}`:part;
+        const entry=this.app.vault.getAbstractFileByPath(cur);
+        if(entry instanceof TFile)throw new Error(`폴더 위치에 같은 이름의 파일이 있습니다: ${cur}`);
+        if(!entry)await this.app.vault.createFolder(cur);
+      }
+    }
+    const header=meetingNoteHeader({started:m.started,folder:folder&&folder!=='.'?folder:'회의록',metadata:{speakerCount:m.speakerCount??0,speakerCountMode:m.speakerCountMode??'maximum',audio:'microphone'}});
+    const restored=buildRestoredMeetingNote(m,header,this.settings.showTime);
+    const created=await this.app.vault.create(notePath,restored.text);
+    m.rendered=restored.rendered;
+    m.anchors=restored.anchors;
+    m.noteSnapshot=restored.text;
+    m.presentation='document';
+    delete m.previewCommit;
+    this.editors.clearPreview(notePath);
+    await this.saveMeeting(m);
+    if(this.meeting?.id===m.id){this.error='';this.state='회의록 복원 완료';}
+    this.refresh(true);
+    await this.app.workspace.getLeaf(false).openFile(created);
+    new Notice(`삭제된 회의록을 복원했습니다: ${notePath}`,8000);
+  }
   meetingPresetMode():AIPresetMode|undefined{return this.summaryTarget().kind==='active-note'?this.standalonePresetMode:this.meeting?.aiPresetMode;}
   effectivePresetMode(meeting=this.meeting):AIPresetMode{
     const raw=meeting?.aiPresetMode??this.settings.aiPresetMode;

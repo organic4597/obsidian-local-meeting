@@ -5,6 +5,7 @@ import {join} from 'node:path';import {tmpdir} from 'node:os';
 import {createMeetingNote,meetingDayFolder,meetingTimeFolder,meetingFolder,meetingNoteHeader,NotePreparation} from '../src/meeting-files';
 import {SessionRegistry,atomicJson} from '../src/session-registry';
 import {PostprocessLedger,resolveStageDisplay,stageKey,summarizeStageDisplays} from '../src/postprocess';
+import {buildRestoredMeetingNote} from '../src/live-preview';
 import {publishSummary} from '../src/summary-publish';
 import type {Meeting} from '../src/model';
 const id='dbd4fa44-ed21-487d-b0d3-68acf826b460';
@@ -85,3 +86,17 @@ test('SessionRegistry.findByNote resolves source, summary, and renamed note path
  assert.deepEqual(r.findByNote('아카이브/회의/정리.md'),{id,role:'summary',sourcePath:'아카이브/회의/원문.md',directory:m.directory});
  assert.equal(r.findByNote('회의/원문.md')?.id,id);
 }));
+
+test('buildRestoredMeetingNote recovers saved snapshot or reconstructs segments when deleted mid-transcription',()=>{
+ const completed={id,directory:'/tmp/m',note:'회의/원문.md',started:'2026-12-10T01:00:00Z',speakers:{s1:'민수'},segments:[{id:'u1',start:0,end:2000,text:'안녕하세요',speaker:'s1'}],rendered:{u1:'민수: 안녕하세요'},anchors:{u1:{from:20,to:30}},noteSnapshot:'# 회의록\n\n직접 쓴 필기\n\n민수: 안녕하세요',presentation:'document'} as unknown as Meeting;
+ const snapRestored=buildRestoredMeetingNote(completed,'# 헤더\n\n',false);
+ assert.equal(snapRestored.fromSnapshot,true);
+ assert.equal(snapRestored.text,completed.noteSnapshot);
+
+ const midRecording={id,directory:'/tmp/m',note:'회의/원문.md',started:'2026-12-10T01:00:00Z',speakers:{s1:'민수'},segments:[{id:'u1',start:0,end:2000,text:'녹음 중 발언입니다',speaker:'s1'}],rendered:{},presentation:'ghost'} as unknown as Meeting;
+ const rebuilt=buildRestoredMeetingNote(midRecording,'# 12-10 회의록\n\n## 필기\n\n',false);
+ assert.equal(rebuilt.fromSnapshot,false);
+ assert.match(rebuilt.text,/# 12-10 회의록/);
+ assert.match(rebuilt.text,/녹음 중 발언입니다/);
+ assert.ok(rebuilt.anchors.u1);
+});
