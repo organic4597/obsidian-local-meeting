@@ -5,7 +5,7 @@ import {needsReview} from '../quality-model';
 import {compactStatus,isUnconfirmedSpeaker,participantIds} from '../meeting-presentation';
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
-import {AIControlsModal,AIHost} from '../ai-ui';
+import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
 import {DictionaryModal,QualityHost,ReviewModal} from '../quality-ui';
 import {VoiceProfilesModal} from '../voice-profile-ui';
 import {VoiceFeatures,VoiceProfiles} from '../voice-profiles';
@@ -38,6 +38,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   toggleTime():Promise<void>;
   openCalendar():void;
   openPostprocess():Promise<void>;
+  summaryTarget():SummaryTargetInfo;
   openTimedNotes():Promise<void>;
   numberUnknownSpeakers():Promise<void>;
   updateSpeaker(id:string,name:string):Promise<void>;
@@ -194,10 +195,22 @@ export class MeetingView extends ItemView {
     record.disabled=p.isStopping;
     record.addEventListener('click',()=>p.toggleRecording());
     const target=container.createDiv({cls:'lm-recording-target'});
+    const workTarget=p.summaryTarget();
     if(p.bridge&&meeting){
       target.createSpan({text:'기록 중인 노트 · '});
       const note=target.createEl('button',{text:meeting.note.split('/').pop()?.replace(/\.md$/,'')??meeting.note});
       note.addEventListener('click',()=>{const f=p.app.vault.getAbstractFileByPath(meeting.note);if(f instanceof TFile)void p.app.workspace.getLeaf(false).openFile(f);});
+      target.createDiv({text:meeting.note,cls:'lm-target-path'});
+    }else if(workTarget.path){
+      const prefix=workTarget.kind==='active-note'?'작업 대상 (열린 문서) · ':workTarget.kind==='session-summary'?'작업 대상 (원본 회의록) · ':workTarget.kind==='session-source'?'작업 대상 (회의록) · ':'최근 회의록 · ';
+      target.createSpan({text:prefix});
+      if(workTarget.exists){
+        const note=target.createEl('button',{text:workTarget.title});
+        note.addEventListener('click',()=>{void p.openNotePath(workTarget.path).catch(e=>new Notice(String(e)));});
+      }else{
+        target.createEl('strong',{text:`${workTarget.title} (파일 없음)`});
+      }
+      target.createDiv({text:workTarget.path,cls:`lm-target-path${workTarget.exists?'':' is-missing'}`});
     }else target.setText(p.settings.meetingFolder?`새 회의록은 ${p.settings.meetingFolder}/년-월-일/에 생성합니다.`:'시작 창에서 회의록을 저장할 기본 폴더를 지정하세요.');
     this.editingHint=container.createDiv({cls:'lm-hint',attr:{role:'status','aria-live':'polite'}});
     this.editingHint.setText(p.typingPaused?'한글 조합 중 · 입력이 끝나면 전사를 반영합니다.':'전사 중에도 필기할 수 있습니다. 커서와 직접 수정한 내용은 유지됩니다.');

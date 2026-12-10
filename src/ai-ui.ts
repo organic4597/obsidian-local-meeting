@@ -9,8 +9,20 @@ import {AIProvider,DEFAULT_LOCAL_LLM_URL,LOCAL_LLM_PRESETS} from './local-llm';
 import {SummaryResult,MeetingEvent,MeetingTask,MeetingTerm} from './ai-summary';
 import {ReviewItem} from './summary-review';
 import {eventDateLabel} from './meeting-dates';
+export interface SummaryTargetInfo {
+ kind:'session-source'|'session-summary'|'active-note'|'fallback-session'|'none';
+ title:string;
+ path:string;
+ exists:boolean;
+ activePath?:string;
+ sessionId?:string;
+ recordingActive?:boolean;
+ readyForSummary:boolean;
+ reason?:string;
+}
 export interface AIHost extends AISkillHost,AIPresetHost {
  settings:{aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;dictionaryProject:string};
+ prepareSummaryTarget():Promise<SummaryTargetInfo>;openNotePath(path:string):Promise<void>;
  meetingPresetMode():AIPresetMode|undefined;setMeetingPresetMode(mode?:AIPresetMode):Promise<void>;setAIPresetMode(mode:AIPresetMode):Promise<void>;
  aiStatus():Promise<AuthStatus>;aiLogin(add?:boolean):Promise<void>;aiCancel():void;aiLogout():Promise<void>;aiSelect(id:string):Promise<void>;aiModels():Promise<ModelChoice[]>;saveAISettings():Promise<void>;
  testAIConnection():Promise<void>;generateSummary():Promise<void>;extractTerms():Promise<void>;currentSummary():Promise<SummaryResult|null>;openSummary():Promise<void>;refreshSummaryLayout():Promise<void>;createReviewedSummary():Promise<void>;openCalendarDraft(event:MeetingEvent):Promise<void>;
@@ -47,10 +59,34 @@ export class AIControlsModal extends Modal {
    return `로컬 LLM 연결됨 (${activeModel}) · 음성과 회의 텍스트 모두 내 Mac 안에서만 처리합니다.`;
   };
   const ready=isLocal?isLocalReady():status.planAllowed;
+  const target=await this.host.prepareSummaryTarget();if(this.closed||generation!==this.generation)return;
+  const targetCard=root.createDiv({cls:`lm-target-card${target.exists?'':' is-missing'}`});
+  const targetLabel=target.recordingActive
+   ?'녹음 중인 회의록'
+   :target.kind==='session-source'
+    ?'작업 대상 · 현재 열린 회의록 (녹음 연결)'
+    :target.kind==='session-summary'
+     ?'작업 대상 · 연결된 원본 회의록 (정리 노트에서 열림)'
+     :target.kind==='active-note'
+      ?'작업 대상 · 현재 열린 문서 (녹음 미연결 · 텍스트만 정리)'
+      :target.kind==='fallback-session'
+       ?'작업 대상 · 최근 회의록 (열린 문서 없음)'
+       :'작업 대상 없음';
+  targetCard.createDiv({text:targetLabel,cls:'lm-target-badge'});
+  if(target.path){
+   targetCard.createEl('strong',{text:target.title,cls:'lm-target-title'});
+   targetCard.createEl('p',{text:`경로: ${target.path}`,cls:'lm-target-path'});
+   if(target.kind==='session-summary'&&target.activePath)targetCard.createEl('p',{text:`열린 정리 노트: ${target.activePath}`,cls:'lm-hint'});
+   if(!target.exists)targetCard.createEl('p',{text:`원본 노트를 찾을 수 없습니다. Obsidian에서 정리할 문서를 열면 그 문서를 대상으로 작업할 수 있습니다.`,cls:'lm-error'});
+   else if(target.path!==target.activePath)this.action(targetCard,'원본 노트 열기',async()=>{await this.host.openNotePath(target.path);this.close();});
+  }else{
+   targetCard.createEl('p',{text:'Obsidian에서 정리할 마크다운 문서를 열거나 회의를 먼저 녹음하세요.',cls:'lm-hint'});
+  }
+  if(target.reason)targetCard.createEl('p',{text:target.reason,cls:'lm-hint'});
   const statusHint=root.createEl('p',{text:isLocal?localStatusText():(status.planAllowed?'ChatGPT 연결됨 · 음성은 로컬에 보관하고 회의 텍스트만 정리합니다.':'ChatGPT로 연결하거나 아래 설정에서 로컬 LLM을 선택해 요약·할 일·일정을 정리하세요.'),cls:'lm-hint'});
   if(!isLocal&&!status.planAllowed){this.action(root,'Continue with ChatGPT',()=>this.host.aiLogin(),true);root.createEl('button',{text:'로그인 취소'}).addEventListener('click',()=>this.host.aiCancel());}
   if(modelError)root.createEl('p',{text:(isLocal?'로컬 LLM 모델 목록을 불러오지 못했습니다. 서버 실행 상태를 확인하거나 모델 이름을 직접 입력하세요. ':'모델 목록을 불러오지 못했습니다. 연결을 확인한 뒤 정리를 다시 시도하세요. ')+modelError,cls:'lm-error'});
-  const result=await this.host.currentSummary();if(this.closed||generation!==this.generation)return;
+  const result=target.kind==='active-note'||target.kind==='none'?null:await this.host.currentSummary();if(this.closed||generation!==this.generation)return;
   const presets=this.host.settings.aiPresets;
   const globalMode=this.host.settings.aiPresetMode;
   const globalPreset=globalMode==='auto'?undefined:presets.find(p=>p.id===globalMode);
@@ -79,7 +115,8 @@ export class AIControlsModal extends Modal {
   }
   const actions=root.createDiv({cls:'lm-form-actions'});
   if(result)this.action(actions,'정리 노트 열기',async()=>{await this.host.openSummary();this.close();},true);
-  const generate=this.action(actions,result?'최신 내용으로 다시 정리':'회의 정리 만들기 / 다시 시도',()=>this.host.generateSummary(),!result);generate.disabled=this.busy||!ready;
+  const generateLabel=target.kind==='active-note'?'현재 열린 문서 정리하기':result?'최신 내용으로 다시 정리':'회의 정리 만들기 / 다시 시도';
+  const generate=this.action(actions,generateLabel,()=>this.host.generateSummary(),!result);generate.disabled=this.busy||!ready||!target.readyForSummary;
 
   let extractButton:HTMLButtonElement|undefined;
   if(result){if(await this.host.summaryChanged())root.createEl('p',{text:'원문, 템플릿 또는 AI 스킬 설정이 변경됐습니다. 최신 내용으로 다시 정리할 수 있습니다.',cls:'lm-hint'});if(result.value.terms===undefined){root.createEl('p',{text:'이전 정리에는 용어 후보가 없습니다. 추출하면 회의 텍스트로 AI를 다시 요청합니다.',cls:'lm-hint'});extractButton=this.action(root,'용어 후보 추출',()=>this.host.extractTerms());extractButton.disabled=this.busy||!ready;}this.action(root,'검토한 내용으로 새 노트 만들기',async()=>{await this.host.createReviewedSummary();this.close();});const items=await this.host.reviewItems();if(this.closed||generation!==this.generation)return;const nav=root.createDiv({cls:'lm-review-navigation'}),reviewPanels:ReturnType<typeof createNavigationPanel>[]=[];
@@ -95,7 +132,7 @@ export class AIControlsModal extends Modal {
    const syncLocalControls=()=>{
     const localReady=isLocalReady();
     statusHint.setText(localStatusText());
-    generate.disabled=this.busy||!localReady;
+    generate.disabled=this.busy||!localReady||!target.readyForSummary;
     if(extractButton)extractButton.disabled=this.busy||!localReady;
     if(localTestButton)localTestButton.disabled=this.busy||!this.host.settings.localLlmUrl.trim();
    };

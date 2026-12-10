@@ -23,6 +23,7 @@ import {
 } from '../src/ai-presets';
 import {
   summaryInput,
+  standaloneSummaryInput,
   summarySchema,
   summarySchemaForPreset,
   buildSummaryInstructions,
@@ -1260,4 +1261,45 @@ test('normalizeAIPresets auto-upgrades unmodified v1 built-ins to rich v2 templa
   assert.equal(afterResetAll.length, 11);
   assert.equal(afterResetAll.find(p => p.id === 'team-meeting')?.enabledForAuto, true);
   assert.equal(afterResetAll.find(p => p.id === 'custom_keep123')?.title, '내 커스텀 템플릿');
+});
+
+test('standaloneSummaryInput summarizes an open markdown document without recording sources', async () => {
+  const generalPreset = DEFAULT_AI_PRESETS.find(p => p.id === 'general-note')!;
+  const input = standaloneSummaryInput(
+    '# 프로젝트 메모\n내일까지 배포 체크리스트를 정리하기로 했다.',
+    '2026-12-10T01:00:00.000Z',
+    DEFAULT_AI_SKILLS,
+    presetProfile([...DEFAULT_AI_PRESETS], 'general-note'),
+  );
+  assert.deepEqual(input.sources, []);
+  assert.ok(input.sourceHash.length === 64);
+
+  const mockSummary = {
+    sections: [
+      {
+        id: 'highlights',
+        title: '핵심 요점',
+        items: [{heading: '배포 준비', description: '내일까지 배포 체크리스트를 정리한다.', details: [], cells: [], evidence: ['note']}],
+      },
+    ],
+    speakerSummaries: [],
+    summary: '배포 체크리스트 정리 메모',
+    decisions: [],
+    tasks: [{title: '배포 체크리스트 정리', assignee: null, due: '2026-12-11', evidence: ['note']}],
+    events: [],
+    openQuestions: [],
+    terms: [],
+  };
+  const sse = `data: ${JSON.stringify({type: 'response.output_text.delta', delta: JSON.stringify(mockSummary)})}\n\ndata: ${JSON.stringify({type: 'response.completed', response: {status: 'completed'}})}\n\n`;
+  const result = await requestSummary(
+    input,
+    'gpt-test',
+    'token',
+    async () => ({status: 200, headers: {}, text: sse}),
+    generalPreset,
+  );
+  const md = summaryMarkdown(result, input, '01-메모/프로젝트 메모.md', false);
+  assert.match(md, /\[\[01-메모\/프로젝트 메모\|원문 보기\]\]/);
+  assert.match(md, /> \[!abstract\] 핵심 요점/);
+  assert.match(md, /배포 체크리스트 정리/);
 });

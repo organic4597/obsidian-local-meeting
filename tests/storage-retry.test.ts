@@ -73,3 +73,15 @@ test('stage display distinguishes actively running, queued, and interrupted stag
   {label:'전사 마감',display:{kind:'succeeded',label:'완료',canContinue:false}},
  ]).tone,'idle');
 }));
+
+test('SessionRegistry.findByNote resolves source, summary, and renamed note paths to the owning session',async()=>temp(async root=>{
+ const m=await meeting(root),r=new SessionRegistry(join(root,'registry.json'));
+ await r.register(m);
+ assert.deepEqual(r.findByNote('회의/원문.md'),{id,role:'source',sourcePath:'회의/원문.md',directory:m.directory});
+ assert.deepEqual(r.findByNote('회의/정리.md'),{id,role:'summary',sourcePath:'회의/원문.md',directory:m.directory});
+ assert.equal(r.findByNote('다른/문서.md'),undefined);
+ await r.renameNote('회의','아카이브/회의');
+ assert.deepEqual(r.findByNote('아카이브/회의/원문.md'),{id,role:'source',sourcePath:'아카이브/회의/원문.md',directory:m.directory});
+ assert.deepEqual(r.findByNote('아카이브/회의/정리.md'),{id,role:'summary',sourcePath:'아카이브/회의/원문.md',directory:m.directory});
+ assert.equal(r.findByNote('회의/원문.md')?.id,id);
+}));
