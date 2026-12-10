@@ -278,4 +278,8 @@
 .lm-progress-bar-fill { position: absolute; top: 0; left: 0; width: 42%; height: 100%; border-radius: 999px; background: var(--interactive-accent); animation: lm-indeterminate 1.4s ease-in-out infinite; }
 @keyframes lm-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes lm-indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+.lm-error-log-entry { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); }
+.lm-error-log-meta { font-size: var(--font-ui-smaller); font-family: var(--font-monospace); color: var(--text-muted); }
+.lm-error-log-message { margin: 0; font-size: var(--font-ui-small); color: var(--text-error); overflow-wrap: anywhere; }
+.lm-error-log-stack { margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--background-primary); font-size: var(--font-ui-smaller); font-family: var(--font-monospace); white-space: pre-wrap; overflow-x: auto; max-height: 200px; }
 @media (max-width: 600px) { .lm-preset-section-row-head { flex-wrap: wrap; } .lm-preset-selector select { max-width: 100%; } }

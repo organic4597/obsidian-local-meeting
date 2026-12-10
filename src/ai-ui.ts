@@ -23,7 +23,7 @@ export interface SummaryTargetInfo {
 export interface AIHost extends AISkillHost,AIPresetHost {
  settings:{aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;dictionaryProject:string};
  prepareSummaryTarget():Promise<SummaryTargetInfo>;openNotePath(path:string):Promise<void>;
- aiProgressText:string;onAIProgress(cb:()=>void):()=>void;
+ aiProgressText:string;onAIProgress(cb:()=>void):()=>void;logError?(source:string,error:unknown):void;
  meetingPresetMode():AIPresetMode|undefined;setMeetingPresetMode(mode?:AIPresetMode):Promise<void>;setAIPresetMode(mode:AIPresetMode):Promise<void>;
  aiStatus():Promise<AuthStatus>;aiLogin(add?:boolean):Promise<void>;aiCancel():void;aiLogout():Promise<void>;aiSelect(id:string):Promise<void>;aiModels():Promise<ModelChoice[]>;saveAISettings():Promise<void>;
  testAIConnection():Promise<void>;generateSummary():Promise<void>;extractTerms():Promise<void>;currentSummary():Promise<SummaryResult|null>;openSummary():Promise<void>;refreshSummaryLayout():Promise<void>;createReviewedSummary():Promise<void>;openCalendarDraft(event:MeetingEvent):Promise<void>;
@@ -45,7 +45,7 @@ export class AIControlsModal extends Modal {
   void this.render();
  }
  onClose(){this.closed=true;this.navigationDispose?.();this.progressDispose?.();}
- private action(parent:HTMLElement,text:string,fn:()=>Promise<void>,primary=false){const b=parent.createEl('button',{text,cls:primary?'mod-cta':''});b.disabled=this.busy;b.addEventListener('click',()=>{if(this.busy||b.disabled)return;const id=parent.closest<HTMLElement>('.lm-event-candidate')?.dataset.reviewId;const keepOwn=id&&['확인','수정 저장','일정 확인','회의 원문에 추가','사전에 추가'].includes(text);if(!id&&this.dirty.size||id&&this.dirty.has(id)&&!keepOwn||text==='일정 확인'&&[...this.dirty].some(x=>x!==id)){new Notice('수정 중인 항목의 확인 또는 수정 저장을 먼저 눌러 주세요.');return;}this.busy=true;b.disabled=true;let succeeded=false;void Promise.resolve().then(fn).then(()=>{succeeded=true;if(id)this.dirty.delete(id);}).catch(e=>new Notice(String(e),10000)).finally(()=>{this.busy=false;if(succeeded&&!this.closed&&!this.dirty.size)void this.render();else b.disabled=b.dataset.completed==='true';});});return b;}
+ private action(parent:HTMLElement,text:string,fn:()=>Promise<void>,primary=false){const b=parent.createEl('button',{text,cls:primary?'mod-cta':''});b.disabled=this.busy;b.addEventListener('click',()=>{if(this.busy||b.disabled)return;const id=parent.closest<HTMLElement>('.lm-event-candidate')?.dataset.reviewId;const keepOwn=id&&['확인','수정 저장','일정 확인','회의 원문에 추가','사전에 추가'].includes(text);if(!id&&this.dirty.size||id&&this.dirty.has(id)&&!keepOwn||text==='일정 확인'&&[...this.dirty].some(x=>x!==id)){new Notice('수정 중인 항목의 확인 또는 수정 저장을 먼저 눌러 주세요.');return;}this.busy=true;b.disabled=true;let succeeded=false;void Promise.resolve().then(fn).then(()=>{succeeded=true;if(id)this.dirty.delete(id);}).catch(e=>{this.host.logError?.('ai-modal',e);new Notice(String(e),10000);}).finally(()=>{this.busy=false;if(succeeded&&!this.closed&&!this.dirty.size)void this.render();else b.disabled=b.dataset.completed==='true';});});return b;}
  private async render(){
   const generation=++this.generation,isLocal=this.host.settings.aiProvider==='local';
   const status:AuthStatus=isLocal?{connected:false,planAllowed:false,accounts:[]}:await this.host.aiStatus();
@@ -54,7 +54,7 @@ export class AIControlsModal extends Modal {
   this.navigationDispose?.();root.empty();
   let models:ModelChoice[]=[],modelError='';
   if(isLocal||status.planAllowed){
-   try{models=await this.host.aiModels();}catch(e){modelError=String(e);}
+   try{models=await this.host.aiModels();}catch(e){modelError=String(e);this.host.logError?.('ai-models',e);}
   }
   if(this.closed||generation!==this.generation)return;
   if(isLocal){

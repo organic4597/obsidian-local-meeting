@@ -50,6 +50,7 @@ import {MeetingSettings,PostprocessConcurrencyMode,TranscriptStyle} from './view
 import {PostProcessQueue,PostprocessJob,resolvePostprocessPolicy} from './orchestrator/postprocess-queue';
 import {SilenceMonitor} from './audio-health';
 import {scanIncompleteSessions} from './recovery-scan';
+import {ErrorLogStore} from './error-log';
 
 interface Settings {aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
 const DEFAULT:Settings={aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
@@ -60,7 +61,7 @@ export default class LocalMeeting extends Plugin {
   state='대기'; pending=0; lag=0; error='';silenceWarning='';typingPaused=false;
   private silenceMonitor?:SilenceMonitor;
   diagnostics:Record<string,unknown>={};private protocol=0;private dictionaryUpdates:Promise<unknown>=Promise.resolve();private persistFailed=false;
-  private ledgers=new Map<string,PostprocessLedger>();private registry?:SessionRegistry;private registryHome='';private summaryAudio?:SummaryAudio;private audioIndex?:SummaryAudioIndex;private reviewStore?:SummaryReviewStore;private reviewDirectory?:string;
+  private ledgers=new Map<string,PostprocessLedger>();private registry?:SessionRegistry;private registryHome='';private errorLog?:ErrorLogStore;private summaryAudio?:SummaryAudio;private audioIndex?:SummaryAudioIndex;private reviewStore?:SummaryReviewStore;private reviewDirectory?:string;
   private postprocessQueue!:PostProcessQueue;private captureAsrSucceeded=false;
   private activeWorkerStages=new Map<string,Set<string>>();private postprocessModalRefresh?:()=>void;
   private standalonePresetMode?:AIPresetMode;private activeSyncChain:Promise<unknown>=Promise.resolve();private aiProgressListeners=new Set<()=>void>();
@@ -100,7 +101,7 @@ export default class LocalMeeting extends Plugin {
       runRefine:(job,signal)=>this.runBackgroundRefine(job,signal),
       runRescan:(job,signal)=>this.runBackgroundRescan(job,signal),
       onChange:()=>this.refresh(),
-      onError:(_job,kind,error)=>this.showError((kind==='rescan'?'이전 회의 재전사 후보 보류: ':'이전 회의 후처리 오류: ')+String(error))
+      onError:(job,kind,error)=>this.showError((kind==='rescan'?'이전 회의 재전사 후보 보류: ':'이전 회의 후처리 오류: ')+String(error),`postprocess-${kind}`,{sessionId:job.sessionId,notePath:job.notePath})
     });
     const adapter=this.app.vault.adapter as FileSystemAdapter;
     await this.connectLocalRuntime();
@@ -109,6 +110,7 @@ export default class LocalMeeting extends Plugin {
     this.editors=new MeetingEditors(view=>view.state.field(editorInfoField,false)?.file?.path,paused=>{this.typingPaused=paused;this.refresh();},(path,update)=>{const m=this.meeting;if(!m||path!==m.note)return;const user=update.transactions.some(t=>t.docChanged&&t.annotation(Transaction.addToHistory)!==false);timeNoteDocument(m,update.startState.doc.toString(),update.state.doc.toString(),update.changes,this.bridge&&!this.closing?noteClock(this.diagnostics,Date.now()):null,user);});
     this.registerEditorExtension(this.editors.extension);
     this.registryHome=join(homedir(),'Library','Application Support','obsidian-local-meeting','vaults',this.settings.vaultId);
+    this.errorLog=new ErrorLogStore(join(this.registryHome,'logs','error-log.jsonl'));
     this.registry=new SessionRegistry(join(this.registryHome,'registry.json'));await this.registry.load();
     const roots=[this.settings.storage,this.settings.qualityStorage,...(this.settings.lastSession?[dirname(this.settings.lastSession)]:[])].filter(p=>isAbsolute(p));const indexes:Record<string,string>[]=[];
     for(const root of new Set(roots))try{indexes.push(JSON.parse(await readFile(join(root,'.local-meeting-quality',`summary-audio-${createHash('sha256').update(adapter.getBasePath()).digest('hex').slice(0,16)}.json`),'utf8')) as Record<string,string>);}catch{/* Missing optional metadata is handled by the caller. */}
@@ -139,7 +141,7 @@ export default class LocalMeeting extends Plugin {
       });
     });
     this.addSettingTab(new MeetingSettings(this.app,this));
-    this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.refresh();this.activeSyncChain=this.activeSyncChain.then(()=>this.syncMeetingToActiveFile()).catch(()=>{});}));
+    this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.refresh();this.activeSyncChain=this.activeSyncChain.then(()=>this.syncMeetingToActiveFile()).catch(e=>this.logError('active-sync',e,undefined,'warn'));}));
     this.registerEvent(this.app.workspace.on('layout-change',()=>this.refresh()));
     this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();}).catch(error=>this.showError(String(error)));});
     this.status=this.addStatusBarItem();this.createOverlay();this.refresh();
@@ -175,10 +177,63 @@ export default class LocalMeeting extends Plugin {
     this.addCommand({id:'review',name:'확인 필요한 발언 검토',callback:()=>new ReviewModal(this.app,this).open()});
     this.addCommand({id:'ai-summary',name:'AI 요약·할 일·일정 정리',callback:()=>new AIControlsModal(this.app,this).open()});
     this.addCommand({id:'refine-speakers',name:'현재 회의 종료 후 화자 재분석',callback:()=>{void this.guard(()=>this.reanalyseSpeakers());}});
-    this.addCommand({id:'diagnostics',name:'현재 회의 진단 내보내기',callback:()=>{void this.guard(()=>this.exportDiagnostics());}});
+    this.addCommand({id:'diagnostics',name:'현재 회의 진단 내보내기',callback:()=>{void this.guard(()=>this.exportDiagnostics(),'diagnostics');}});
+    this.addCommand({id:'error-log',name:'오류 로그 보기',callback:()=>{void this.guard(()=>this.openErrorLog(),'error-log');}});
   }
-  async guard(action:()=>Promise<void>){try{await action();}catch(error){this.showError(String(error));}}
-  showError(error:string){this.error=error;const now=Date.now();if(now-(this.errorNotices.get(error)??0)>60000){this.errorNotices.set(error,now);new Notice(error,8000);}this.refresh();}
+  logError(source:string,error:unknown,context?:Record<string,string|number|boolean|null>,level:'error'|'warn'='error'){
+    const targetPath=this.summaryTarget().path||this.meeting?.note;
+    void this.errorLog?.record({level,source,error,sessionId:this.meeting?.id,notePath:targetPath,state:this.state,pluginVersion:this.manifest?.version,context});
+  }
+  async guard(action:()=>Promise<void>,source='action'){try{await action();}catch(error){this.showError(error,source);}}
+  showError(error:unknown,source='runtime',context?:Record<string,string|number|boolean|null>){
+    const message=error instanceof Error?(error.message||String(error)):String(error);
+    this.logError(source,error,context);
+    this.error=message;const now=Date.now();if(now-(this.errorNotices.get(message)??0)>60000){this.errorNotices.set(message,now);new Notice(message,8000);}this.refresh();
+  }
+  async openErrorLog(){
+    const store=this.errorLog;
+    if(!store)throw new Error('오류 로그 저장소가 초기화되지 않았습니다.');
+    const modal=new Modal(this.app);
+    modal.setTitle('오류 로그');
+    modal.modalEl.addClass('lm-process-modal');
+    const render=async()=>{
+      const entries=await store.recent(50);
+      const root=modal.contentEl;root.empty();
+      root.createEl('p',{text:`저장 위치: ${store.file}`,cls:'lm-target-path'});
+      const actions=root.createDiv({cls:'lm-form-actions'});
+      actions.createEl('button',{text:'로그 파일 위치 열기'}).addEventListener('click',()=>{
+        const target=existsSync(store.file)?store.file:dirname(store.file);
+        desktopShell().showItemInFolder(target);
+      });
+      const clearBtn=actions.createEl('button',{text:'오류 로그 비우기'});
+      clearBtn.disabled=!entries.length;
+      clearBtn.addEventListener('click',()=>{
+        void store.clear().then(()=>render()).catch(e=>new Notice(String(e)));
+      });
+      if(!entries.length){
+        root.createEl('p',{text:'저장된 오류 로그가 없습니다.',cls:'lm-hint'});
+        return;
+      }
+      for(const entry of entries){
+        const card=root.createDiv({cls:'lm-error-log-entry'});
+        const time=new Date(entry.timestamp).toLocaleString('ko-KR',{hour12:false});
+        card.createDiv({text:`${time} · ${entry.source}${entry.level==='warn'?' (경고)':''}`,cls:'lm-error-log-meta'});
+        card.createEl('p',{text:entry.message,cls:'lm-error-log-message'});
+        const details:string[]=[];
+        if(entry.notePath)details.push(`문서: ${entry.notePath}`);
+        if(entry.sessionId)details.push(`세션: ${entry.sessionId.slice(0,8)}`);
+        if(entry.state)details.push(`상태: ${entry.state}`);
+        if(details.length)card.createDiv({text:details.join(' · '),cls:'lm-hint'});
+        if(entry.stack){
+          const fold=card.createEl('details');
+          fold.createEl('summary',{text:'상세 스택 보기'});
+          fold.createEl('pre',{text:entry.stack,cls:'lm-error-log-stack'});
+        }
+      }
+    };
+    await render();
+    modal.open();
+  }
   get postprocessQueueLabel(){return this.postprocessQueue?.snapshot().label??'';}
   refresh(force=false){
     const bg=this.postprocessQueue?.snapshot();
@@ -1046,7 +1101,7 @@ export default class LocalMeeting extends Plugin {
       this.state='문서 정리 완료';
       new Notice(`정리 노트를 저장했습니다: ${outPath}`);
       await this.app.workspace.getLeaf(false).openFile(created);
-    }catch(e){this.state='정리 중단';throw e;}finally{this.summaryBusy=false;this.refresh(true);}
+    }catch(e){this.logError('standalone-summary',e,{notePath,provider:this.settings.aiProvider});this.state='정리 중단';throw e;}finally{this.summaryBusy=false;this.refresh(true);}
   }
   private async generateSummaryFor(m:Meeting,automatic=false){
     await this.aiSkillWrites;
@@ -1123,7 +1178,7 @@ export default class LocalMeeting extends Plugin {
         const note=await ledger.track('publish',[key,preferred],()=>publishSummary({exists:p=>!!this.app.vault.getAbstractFileByPath(p),read:async p=>{const f=this.app.vault.getAbstractFileByPath(p);if(!(f instanceof TFile))throw new Error('정리 노트가 없습니다.');return this.editors.find(p)?.state.doc.toString()??await this.app.vault.read(f);},create:(p,t)=>this.app.vault.create(p,t)},ledger,key,preferred,summaryMarkdown(result,input,m.note,stale),!!owned));
         m.aiSummary={sourceHash:effectiveHash,note,model,created:result.created,stale};await this.saveMeeting(m);if(isCurrent())this.state=stale?'AI 정리 완료 · 이후 원문 또는 설정 변경 있음':'AI 정리 완료';new Notice('회의 정리 노트를 저장했습니다. 이전 편집본은 유지됩니다.');
       });
-    }catch(e){if(isCurrent())this.state='정리 중단 · 처리 단계에서 계속 가능';throw e;}finally{this.summaryBusy=false;this.refresh(true);}
+    }catch(e){this.logError('ai-summary',e,{sessionId:m.id,notePath:m.note,provider:this.settings.aiProvider});if(isCurrent())this.state='정리 중단 · 처리 단계에서 계속 가능';throw e;}finally{this.summaryBusy=false;this.refresh(true);}
   }
 
   stop(){if(this.bridge&&!this.closing){this.closing=true;this.state='녹음 종료 요청 / 남은 전사 처리';this.bridge.stop();this.refresh();}}

@@ -38,6 +38,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   toggleTime():Promise<void>;
   openCalendar():void;
   openPostprocess():Promise<void>;
+  openErrorLog():Promise<void>;
   summaryTarget():SummaryTargetInfo;
   openTimedNotes():Promise<void>;
   numberUnknownSpeakers():Promise<void>;
@@ -252,6 +253,7 @@ export class MeetingView extends ItemView {
     diagnostics.open=folds.get('diagnostics')??false;
     diagnostics.createEl('summary',{text:'입력 장치와 녹음 상태'});
     this.diagnosticsEl=diagnostics.createEl('p',{text:diagnosticText,cls:'lm-hint',attr:{style:'white-space:pre-line'}});
+    diagnostics.createEl('button',{text:'오류 로그 보기'}).addEventListener('click',()=>{void p.openErrorLog().catch(e=>new Notice(String(e)));});
     if(meeting){
       const participants=container.createEl('details');
       participants.dataset.section='participants';
