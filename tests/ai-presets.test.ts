@@ -1234,6 +1234,27 @@ test('normalizeAIPresets auto-upgrades unmodified v1 built-ins to rich v2 templa
   assert.equal(keptCustom.sections[0]!.format, 'table');
   assert.deepEqual(keptCustom.sections[0]!.columns, ['A', 'B']);
 
+  // Untouched v2 built-in also upgrades to latest Clarity v3 while preserving enabledForAuto
+  const v2Untouched = {
+    id: 'one-on-one',
+    title: '1:1 미팅 · 면담',
+    description: '이전 v2 설명',
+    rules: [
+      '1. 일방적 업무 보고서가 아니라 구성원의 고민·컨디션·병목·커리어 성장과 양방향 피드백 맥락을 존중해 객관적으로 기록한다.',
+      '2. 감정적 과장이나 임의 평가를 금지하고, 발언에 나온 구체적 상황·어려움·요청 사항을 `heading`과 하위 `details`로 명확히 남긴다.',
+      '3. 구체적 담당자·기한이 정해진 실행 항목은 `tasks`로, 다음 면담/체크인 일정은 `events`로 분리해 섹션과 중복되지 않게 한다.',
+      '4. 다루지 않은 영역(예: 커리어 논의가 없었던 경우)은 억지로 채우지 말고 `items: []`로 비운다.',
+    ].join('\n'),
+    sections: DEFAULT_AI_PRESETS.find(p => p.id === 'one-on-one')!.sections.map(s => ({...s, guidance: 'old v2 guidance'})),
+    include: {speakerSummaries: false, decisions: false, tasks: true, events: true, openQuestions: true, terms: true},
+    builtIn: true,
+    enabledForAuto: false,
+  };
+  const upgradedV2 = normalizeAIPresets([v2Untouched]);
+  const oneOnOne = upgradedV2.find(p => p.id === 'one-on-one')!;
+  assert.equal(oneOnOne.rules, DEFAULT_AI_PRESETS.find(p => p.id === 'one-on-one')!.rules);
+  assert.equal(oneOnOne.enabledForAuto, false);
+
   // resetAllBuiltInPresets restores all 10 built-ins while preserving user custom presets
   const afterResetAll = resetAllBuiltInPresets(upgraded);
   assert.equal(afterResetAll.length, 11);
