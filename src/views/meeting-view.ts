@@ -125,6 +125,8 @@ export class MeetingView extends ItemView {
   private recordLabel?:HTMLElement;
   private bgQueueEl?:HTMLElement;
   private silenceEl?:HTMLElement;
+  private aiProgressEl?:HTMLElement;
+  private aiProgressLabelEl?:HTMLElement;
 
   constructor(leaf:WorkspaceLeaf,private plugin:MeetingViewHost){super(leaf);}
   getViewType(){return VIEW;}
@@ -148,6 +150,10 @@ export class MeetingView extends ItemView {
     this.editingHint?.setText(p.typingPaused?'한글 조합 중 · 입력이 끝나면 전사를 반영합니다.':'전사 중에도 필기할 수 있습니다. 커서와 직접 수정한 내용은 유지됩니다.');
     const displayState=p.bridge?p.state:compactStatus(p.state,false,false,p.isAIProcessing,p.error,!!meeting?.segments.length);
     this.stateEl?.setText(displayState);
+    if(this.aiProgressEl){
+      this.aiProgressEl.hidden=!p.isAIProcessing;
+      if(p.isAIProcessing)this.aiProgressLabelEl?.setText(p.aiProgressText||p.state||'AI 문서 정리 중…');
+    }
     if(this.bgQueueEl){
       this.bgQueueEl.hidden=!p.postprocessQueueLabel;
       this.bgQueueEl.setText(p.postprocessQueueLabel??'');
@@ -163,7 +169,7 @@ export class MeetingView extends ItemView {
     const liveInfo=diag.diarizationRealtime?`\n잠정 화자 분석 · 지연 ${diag.liveSpeakerLagSeconds??'—'}초${diag.liveSpeakerError?' · '+String(diag.liveSpeakerError):''}`:'';
     const diagnosticText=typeof diag.device==='string'?`${diag.device} · ${diag.sampleRate??16000}Hz · ${diag.channels??1}채널\n입력 ${diag.rmsDbfs??'—'}dBFS · 클리핑 ${diag.clippedSamples??0}샘플 · 입력 오류 ${diag.inputErrors??0}${liveInfo}`:'녹음을 시작하면 입력 장치와 레벨을 확인할 수 있습니다.';
     this.diagnosticsEl?.setText(diagnosticText);
-    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
+    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
     if(!force&&this.fingerprint===fingerprint)return;
     if(!force&&this.contentEl.contains(this.contentEl.ownerDocument.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(this.contentEl.ownerDocument.activeElement?.tagName??''))return;
     this.fingerprint=fingerprint;
@@ -180,6 +186,13 @@ export class MeetingView extends ItemView {
     const status=container.createDiv({cls:'lm-session-state'+(p.bridge?' is-running':'')});
     status.createSpan({cls:'lm-connection-dot'});
     this.stateEl=status.createSpan({text:displayState,attr:{role:'status','aria-live':'polite'}});
+    this.aiProgressEl=container.createDiv({cls:'lm-ai-progress',attr:{role:'status','aria-live':'polite'}});
+    const aiProgressHead=this.aiProgressEl.createDiv({cls:'lm-ai-progress-head'});
+    const aiSpinner=aiProgressHead.createSpan({cls:'lm-spinner'});
+    setIcon(aiSpinner,'loader-2');
+    this.aiProgressLabelEl=aiProgressHead.createSpan({text:p.aiProgressText||p.state||'AI 문서 정리 중…'});
+    this.aiProgressEl.createDiv({cls:'lm-progress-bar'}).createDiv({cls:'lm-progress-bar-fill'});
+    this.aiProgressEl.hidden=!p.isAIProcessing;
     this.bgQueueEl=container.createDiv({cls:'lm-hint',attr:{role:'status','aria-live':'polite'}});
     this.bgQueueEl.hidden=!p.postprocessQueueLabel;
     this.bgQueueEl.setText(p.postprocessQueueLabel??'');

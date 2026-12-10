@@ -63,7 +63,7 @@ export default class LocalMeeting extends Plugin {
   private ledgers=new Map<string,PostprocessLedger>();private registry?:SessionRegistry;private registryHome='';private summaryAudio?:SummaryAudio;private audioIndex?:SummaryAudioIndex;private reviewStore?:SummaryReviewStore;private reviewDirectory?:string;
   private postprocessQueue!:PostProcessQueue;private captureAsrSucceeded=false;
   private activeWorkerStages=new Map<string,Set<string>>();private postprocessModalRefresh?:()=>void;
-  private standalonePresetMode?:AIPresetMode;private activeSyncChain:Promise<unknown>=Promise.resolve();
+  private standalonePresetMode?:AIPresetMode;private activeSyncChain:Promise<unknown>=Promise.resolve();private aiProgressListeners=new Set<()=>void>();
   private aiSkillWrites:Promise<unknown>=Promise.resolve();
   private auth!:ChatGPTAuth;private summaryBusy=false;private errorNotices=new Map<string,number>();
   private editors!:MeetingEditors;
@@ -192,6 +192,7 @@ export default class LocalMeeting extends Plugin {
     this.overlayButton?.setAttribute('title',`${this.state}\n드래그하여 이동`);
     for(const leaf of this.app.workspace.getLeavesOfType(VIEW)) if(leaf.view instanceof MeetingView) leaf.view.render(force);
     this.postprocessModalRefresh?.();
+    for(const listener of this.aiProgressListeners)listener();
   }
   async openControls(){let leaf=this.app.workspace.getLeavesOfType(VIEW)[0];if(!leaf){leaf=this.app.workspace.getRightLeaf(false)??undefined;await leaf?.setViewState({type:VIEW,active:true});}if(leaf)await this.app.workspace.revealLeaf(leaf);}
   private createOverlay(){
@@ -284,8 +285,9 @@ export default class LocalMeeting extends Plugin {
     }
     return {activeStages,queuedStages,hasLegacyPass:Boolean(meeting.speakerPassId)};
   }
-  async continuePostprocess(stage?:string){if(this.bridge||this.summaryBusy||this.transitioning)throw new Error('진행 중인 처리가 끝난 뒤 실행하세요.');await this.writes;const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');if(this.postprocessQueue.isSessionQueued(m.id))throw new Error('이 회의의 백그라운드 후처리가 진행 또는 대기 중입니다.');if(this.registry)m.directory=await this.registry.directory(m.id);const ledger=await this.ledger().read();const diarizationReady=Boolean(m.speakerPassId)||m.diarizationEnabled===false;if(stage==='rescan'){this.launch(true,undefined,false,'rescan');return;}if(stage==='commit'&&diarizationReady&&m.presentation!=='document'){await this.finishPreview();return;}if(['ai','publish'].includes(stage??'')&&m.presentation==='document'){await this.generateSummary();return;}if(diarizationReady&&m.presentation&&m.presentation!=='document'&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.finishPreview();return;}if(m.presentation==='document'&&diarizationReady&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){if(ledger.stages.ai?.status==='succeeded'&&ledger.stages.publish?.status==='succeeded'&&['failed','waiting_input','running'].includes(ledger.stages.rescan?.status??'')){this.launch(true,undefined,false,'rescan');return;}await this.generateSummary();return;}await this.saveMeeting();this.launch(true);}
+  async continuePostprocess(stage?:string,targetMeeting?:Meeting){if(this.bridge||this.summaryBusy||this.transitioning)throw new Error('진행 중인 처리가 끝난 뒤 실행하세요.');await this.writes;if(!targetMeeting)await this.syncMeetingToActiveFile().catch(()=>false);const m=targetMeeting??this.meeting;if(!m)throw new Error('회의가 없습니다.');if(this.postprocessQueue.isSessionQueued(m.id))throw new Error('이 회의의 백그라운드 후처리가 진행 또는 대기 중입니다.');if(this.registry)m.directory=await this.registry.directory(m.id);const ledger=await this.ledgerFor(m.directory).read();const diarizationReady=Boolean(m.speakerPassId)||m.diarizationEnabled===false;if(stage==='rescan'){this.launch(true,undefined,false,'rescan');return;}if(stage==='commit'&&diarizationReady&&m.presentation!=='document'){await this.finishPreview(m);return;}if(['ai','publish'].includes(stage??'')&&m.presentation==='document'){await this.generateSummaryFor(m,false);return;}if(diarizationReady&&m.presentation&&m.presentation!=='document'&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.finishPreview(m);return;}if(m.presentation==='document'&&diarizationReady&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){if(ledger.stages.ai?.status==='succeeded'&&ledger.stages.publish?.status==='succeeded'&&['failed','waiting_input','running'].includes(ledger.stages.rescan?.status??'')){this.launch(true,undefined,false,'rescan');return;}await this.generateSummaryFor(m,false);return;}await this.saveMeeting(m);this.launch(true);}
   async openPostprocess(){
+    await this.syncMeetingToActiveFile().catch(()=>false);
     const meeting=this.meeting;if(!meeting)throw new Error('회의가 없습니다.');
     const ledger=this.ledgerFor(meeting.directory),modal=new Modal(this.app);modal.setTitle('회의 처리 단계');modal.modalEl.addClass('lm-process-modal');
     const labels:Record<string,string>={asr:'전사 마감',rescan:'재전사 후보',diarization:'화자 분석',alignment:'시간 정렬',commit:'회의록 반영',ai:'AI 정리',publish:'정리 노트 생성'};
@@ -298,18 +300,32 @@ export default class LocalMeeting extends Plugin {
       const ctx=this.stageRuntimeContext(meeting);
       const rows=Object.entries(labels).map(([id,label])=>({id,label,state:d.stages[id],display:resolveStageDisplay(id,d.stages[id],ctx)}));
       const summary=summarizeStageDisplays(rows);
-      const sessionBusy=summary.tone==='running'||summary.tone==='queued'||Boolean(this.bridge&&this.meeting?.id===meeting.id)||this.summaryBusy||this.transitioning||Boolean(this.postprocessQueue?.isSessionQueued(meeting.id));
+      const isRunning=summary.tone==='running'||this.summaryBusy;
+      const sessionBusy=isRunning||summary.tone==='queued'||Boolean(this.bridge&&this.meeting?.id===meeting.id)||this.transitioning||Boolean(this.postprocessQueue?.isSessionQueued(meeting.id));
       const root=modal.contentEl;root.empty();
-      const summaryCls=summary.tone==='running'?'lm-stage-summary is-running':summary.tone==='interrupted'?'lm-stage-summary is-interrupted':summary.tone==='waiting_input'?'lm-stage-summary is-waiting_input':'lm-hint';
-      root.createEl('p',{text:summary.text,cls:summaryCls});
+      const targetExists=this.app.vault.getAbstractFileByPath(meeting.note) instanceof TFile;
+      const targetCard=root.createDiv({cls:`lm-target-card${targetExists?'':' is-missing'}`});
+      targetCard.createDiv({text:'대상 회의록',cls:'lm-target-badge'});
+      targetCard.createEl('strong',{text:basename(meeting.note,'.md'),cls:'lm-target-title'});
+      targetCard.createEl('p',{text:`경로: ${meeting.note}`,cls:`lm-target-path${targetExists?'':' is-missing'}`});
+      if(isRunning){
+        const progressBox=root.createDiv({cls:'lm-ai-progress',attr:{role:'status','aria-live':'polite'}});
+        const head=progressBox.createDiv({cls:'lm-ai-progress-head'});
+        const icon=head.createSpan({cls:'lm-spinner'});setIcon(icon,'loader-2');
+        head.createSpan({text:this.summaryBusy?this.aiProgressText:summary.text});
+        progressBox.createDiv({cls:'lm-progress-bar'}).createDiv({cls:'lm-progress-bar-fill'});
+      }else{
+        const summaryCls=summary.tone==='interrupted'?'lm-stage-summary is-interrupted':summary.tone==='waiting_input'?'lm-stage-summary is-waiting_input':'lm-hint';
+        root.createEl('p',{text:summary.text,cls:summaryCls});
+      }
       if(!Object.keys(d.stages).length&&meeting.speakerPassId)root.createEl('p',{text:'이전 버전에서 완료한 회의입니다. 단계별 기록은 다음 처리부터 남습니다.',cls:'lm-hint'});
       for(const {id,label,state,display} of rows){
         const row=root.createDiv({cls:'lm-stage-row'});row.createEl('strong',{text:label});row.createSpan({text:display.label,cls:`lm-hint lm-stage-status is-${display.kind}`});
         if(state?.message)row.createEl('p',{text:state.message,cls:'lm-stage-message'});
-        if(display.canContinue){const btn=row.createEl('button',{text:'이 단계부터 계속'});btn.disabled=sessionBusy;btn.addEventListener('click',()=>{void this.guard(()=>this.continuePostprocess(id));modal.close();});}
+        if(display.canContinue){const btn=row.createEl('button',{text:'이 단계부터 계속'});btn.disabled=sessionBusy;btn.addEventListener('click',()=>{void this.guard(()=>this.continuePostprocess(id,meeting));modal.close();});}
       }
       const actions=root.createDiv({cls:'lm-form-actions'});
-      const resumeBtn=actions.createEl('button',{text:'이어서 처리',cls:'mod-cta'});resumeBtn.disabled=sessionBusy;resumeBtn.addEventListener('click',()=>{void this.guard(()=>this.continuePostprocess());modal.close();});
+      const resumeBtn=actions.createEl('button',{text:'이어서 처리',cls:'mod-cta'});resumeBtn.disabled=sessionBusy;resumeBtn.addEventListener('click',()=>{void this.guard(()=>this.continuePostprocess(undefined,meeting));modal.close();});
       root.createEl('p',{text:'기존 필기와 화자 수정은 유지합니다. 이미 반영한 일정·할 일·사전은 다시 등록하지 않습니다. 상태는 실시간으로 반영됩니다.',cls:'lm-hint'});
     };
     const trigger=()=>{if(!closed)void render();};
@@ -940,6 +956,8 @@ export default class LocalMeeting extends Plugin {
   async clearUncertainCalendar(item:ReviewItem){await this.reviews().update(item.id,i=>{if(!i.calendar||i.calendar.state==='saved')throw new Error('다시 시도할 일정이 아닙니다.');delete i.calendar;});}
   async clearUncertainTask(item:ReviewItem){await this.reviews().update(item.id,i=>{if(!i.noteWrite||i.noteWrite.state==='saved')throw new Error('다시 시도할 할 일이 아닙니다.');delete i.noteWrite;});}
   get isAIProcessing(){return this.summaryBusy;}
+  get aiProgressText(){return this.summaryBusy?(this.state||'AI 문서 정리 중…'):'';}
+  onAIProgress(cb:()=>void){this.aiProgressListeners.add(cb);return ()=>{this.aiProgressListeners.delete(cb);};}
   async testAIConnection(){
     if(this.summaryBusy)throw new Error('AI 정리가 끝난 뒤 연결을 테스트해 주세요.');
     if(this.settings.aiProvider==='local'){
@@ -1109,5 +1127,5 @@ export default class LocalMeeting extends Plugin {
   }
 
   stop(){if(this.bridge&&!this.closing){this.closing=true;this.state='녹음 종료 요청 / 남은 전사 처리';this.bridge.stop();this.refresh();}}
-  onunload(){this.activeWorkerStages.clear();this.postprocessModalRefresh=undefined;this.postprocessQueue?.dispose();this.summaryAudio?.dispose();this.editors?.dispose();window.clearTimeout(this.persistTimer);clearTimeout(this.checkpointTimer);this.bridge?.dispose();processSupervisor.disposeAll();this.auth?.cancel();this.overlay?.remove();}
+  onunload(){this.activeWorkerStages.clear();this.aiProgressListeners.clear();this.postprocessModalRefresh=undefined;this.postprocessQueue?.dispose();this.summaryAudio?.dispose();this.editors?.dispose();window.clearTimeout(this.persistTimer);clearTimeout(this.checkpointTimer);this.bridge?.dispose();processSupervisor.disposeAll();this.auth?.cancel();this.overlay?.remove();}
 }
