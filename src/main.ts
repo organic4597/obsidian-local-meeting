@@ -6,7 +6,7 @@ import {discoverRuntime,rememberRuntime,missingRuntime,RUNTIME_LABELS,LocalRunti
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
 import {AIPresetMode,DEFAULT_AI_PRESETS,PresetSelectionMeta,SummaryPreset,normalizeAIPresets,presetContentHash,presetProfile,resetBuiltInPreset as resetBuiltInPresetList,resolveEffectivePreset} from './ai-presets';
 import {publishSummary} from './summary-publish';
-import {PostprocessLedger,resolveStageDisplay,stageKey,StageRuntimeContext} from './postprocess';
+import {PostprocessLedger,resolveStageDisplay,stageKey,StageRuntimeContext,summarizeStageDisplays} from './postprocess';
 import {homedir,release as osRelease,totalmem} from 'node:os';
 import {SessionRegistry} from './session-registry';
 import {createMeetingNote,meetingFolder,NotePreparation} from './meeting-files';
@@ -283,7 +283,7 @@ export default class LocalMeeting extends Plugin {
     }
     return {activeStages,queuedStages,hasLegacyPass:Boolean(meeting.speakerPassId)};
   }
-  async continuePostprocess(stage?:string){if(this.bridge||this.summaryBusy||this.transitioning)throw new Error('진행 중인 처리가 끝난 뒤 실행하세요.');await this.writes;const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');if(this.postprocessQueue.isSessionQueued(m.id))throw new Error('이 회의의 백그라운드 후처리가 진행 또는 대기 중입니다.');if(this.registry)m.directory=await this.registry.directory(m.id);const ledger=await this.ledger().read();const diarizationReady=Boolean(m.speakerPassId)||m.diarizationEnabled===false;if(stage==='rescan'){this.launch(true,undefined,false,'rescan');return;}if(stage==='commit'&&diarizationReady&&m.presentation!=='document'){await this.finishPreview();return;}if(['ai','publish'].includes(stage??'')&&m.presentation==='document'){await this.generateSummary();return;}if(diarizationReady&&m.presentation&&m.presentation!=='document'&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.finishPreview();return;}if(m.presentation==='document'&&diarizationReady&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.generateSummary();return;}await this.saveMeeting();this.launch(true);}
+  async continuePostprocess(stage?:string){if(this.bridge||this.summaryBusy||this.transitioning)throw new Error('진행 중인 처리가 끝난 뒤 실행하세요.');await this.writes;const m=this.meeting;if(!m)throw new Error('회의가 없습니다.');if(this.postprocessQueue.isSessionQueued(m.id))throw new Error('이 회의의 백그라운드 후처리가 진행 또는 대기 중입니다.');if(this.registry)m.directory=await this.registry.directory(m.id);const ledger=await this.ledger().read();const diarizationReady=Boolean(m.speakerPassId)||m.diarizationEnabled===false;if(stage==='rescan'){this.launch(true,undefined,false,'rescan');return;}if(stage==='commit'&&diarizationReady&&m.presentation!=='document'){await this.finishPreview();return;}if(['ai','publish'].includes(stage??'')&&m.presentation==='document'){await this.generateSummary();return;}if(diarizationReady&&m.presentation&&m.presentation!=='document'&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.finishPreview();return;}if(m.presentation==='document'&&diarizationReady&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){if(ledger.stages.ai?.status==='succeeded'&&ledger.stages.publish?.status==='succeeded'&&['failed','waiting_input','running'].includes(ledger.stages.rescan?.status??'')){this.launch(true,undefined,false,'rescan');return;}await this.generateSummary();return;}await this.saveMeeting();this.launch(true);}
   async openPostprocess(){
     const meeting=this.meeting;if(!meeting)throw new Error('회의가 없습니다.');
     const ledger=this.ledgerFor(meeting.directory),modal=new Modal(this.app);modal.setTitle('회의 처리 단계');modal.modalEl.addClass('lm-process-modal');
@@ -296,19 +296,11 @@ export default class LocalMeeting extends Plugin {
       if(closed||seq!==generation)return;
       const ctx=this.stageRuntimeContext(meeting);
       const rows=Object.entries(labels).map(([id,label])=>({id,label,state:d.stages[id],display:resolveStageDisplay(id,d.stages[id],ctx)}));
-      const runningLabels=rows.filter(r=>r.display.kind==='running').map(r=>r.label);
-      const hasQueued=rows.some(r=>r.display.kind==='queued');
-      const hasInterrupted=rows.some(r=>r.display.kind==='interrupted'||r.display.kind==='failed'||r.display.kind==='waiting_input');
-      const sessionBusy=runningLabels.length>0||hasQueued||Boolean(this.bridge&&this.meeting?.id===meeting.id)||this.summaryBusy||this.transitioning||Boolean(this.postprocessQueue?.isSessionQueued(meeting.id));
+      const summary=summarizeStageDisplays(rows);
+      const sessionBusy=summary.tone==='running'||summary.tone==='queued'||Boolean(this.bridge&&this.meeting?.id===meeting.id)||this.summaryBusy||this.transitioning||Boolean(this.postprocessQueue?.isSessionQueued(meeting.id));
       const root=modal.contentEl;root.empty();
-      const summaryText=runningLabels.length
-        ?`현재 실행 중: ${runningLabels.join(' · ')}`
-        :hasQueued
-          ?'백그라운드 처리가 예약돼 있습니다. 현재 녹음이 끝나면 자동으로 이어집니다.'
-          :hasInterrupted
-            ?'처리가 중단되었거나 실패했습니다. 아래 단계부터 이어서 처리할 수 있습니다.'
-            :'중단되거나 실패한 단계부터 계속할 수 있습니다. 완료된 결과는 확인 후 재사용합니다.';
-      root.createEl('p',{text:summaryText,cls:runningLabels.length?'lm-stage-summary is-running':hasInterrupted?'lm-stage-summary is-interrupted':'lm-hint'});
+      const summaryCls=summary.tone==='running'?'lm-stage-summary is-running':summary.tone==='interrupted'?'lm-stage-summary is-interrupted':summary.tone==='waiting_input'?'lm-stage-summary is-waiting_input':'lm-hint';
+      root.createEl('p',{text:summary.text,cls:summaryCls});
       if(!Object.keys(d.stages).length&&meeting.speakerPassId)root.createEl('p',{text:'이전 버전에서 완료한 회의입니다. 단계별 기록은 다음 처리부터 남습니다.',cls:'lm-hint'});
       for(const {id,label,state,display} of rows){
         const row=root.createDiv({cls:'lm-stage-row'});row.createEl('strong',{text:label});row.createSpan({text:display.label,cls:`lm-hint lm-stage-status is-${display.kind}`});

@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,rename,cp,realpath} from 'node:fs/pr
 import {join} from 'node:path';import {tmpdir} from 'node:os';
 import {createMeetingNote,meetingDayFolder,meetingTimeFolder,meetingFolder,meetingNoteHeader,NotePreparation} from '../src/meeting-files';
 import {SessionRegistry,atomicJson} from '../src/session-registry';
-import {PostprocessLedger,resolveStageDisplay,stageKey} from '../src/postprocess';
+import {PostprocessLedger,resolveStageDisplay,stageKey,summarizeStageDisplays} from '../src/postprocess';
 import {publishSummary} from '../src/summary-publish';
 import type {Meeting} from '../src/model';
 const id='dbd4fa44-ed21-487d-b0d3-68acf826b460';
@@ -56,4 +56,20 @@ test('stage display distinguishes actively running, queued, and interrupted stag
  const freshLedger=new PostprocessLedger(root);
  const stale=(await freshLedger.read()).stages.diarization;
  assert.deepEqual(resolveStageDisplay('diarization',stale,{activeStages:new Set(freshLedger.activeStages()),queuedStages:new Set()}),{kind:'interrupted',label:'중단됨',canContinue:true});
+
+ // waiting_input (e.g. remaining rescan candidates) must not be reported as an interruption or failure.
+ const waitingSummary=summarizeStageDisplays([
+  {label:'전사 마감',display:{kind:'succeeded',label:'완료',canContinue:false}},
+  {label:'재전사 후보',display:{kind:'waiting_input',label:'확인 필요',canContinue:true}},
+  {label:'AI 정리',display:{kind:'succeeded',label:'완료',canContinue:false}},
+ ]);
+ assert.equal(waitingSummary.tone,'waiting_input');
+ assert.match(waitingSummary.text,/재전사 후보/);
+ assert.equal(summarizeStageDisplays([
+  {label:'재전사 후보',display:{kind:'waiting_input',label:'확인 필요',canContinue:true}},
+  {label:'화자 분석',display:{kind:'failed',label:'실패',canContinue:true}},
+ ]).tone,'interrupted');
+ assert.equal(summarizeStageDisplays([
+  {label:'전사 마감',display:{kind:'succeeded',label:'완료',canContinue:false}},
+ ]).tone,'idle');
 }));

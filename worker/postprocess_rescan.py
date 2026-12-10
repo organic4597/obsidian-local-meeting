@@ -32,6 +32,12 @@ def run(root,args,emit,session=None,locked=False):
         except Exception as e:
             import hashlib
             stages.event('rescan',hashlib.sha256(str(args.model).encode()).hexdigest(),'failed',message=str(e));raise
-        return stages.run('rescan',{'source':digest_file(root/'transcript.json'),'audio':digest_file(root/'recording.wav'),'ids':ids,'dictionary':cfg.get('dictionary',{}),'model':model},work,lambda x:not x.get('pending'))
+        return stages.run(
+            'rescan',
+            {'source':digest_file(root/'transcript.json'),'audio':digest_file(root/'recording.wav'),'ids':ids,'dictionary':cfg.get('dictionary',{}),'model':model},
+            work,
+            lambda x:not x.get('pending'),
+            incomplete_message=lambda x:f"재전사 후보 {len(x.get('items',{}))}건 완료 · 남은 {len(x.get('pending',[]))}건 (이어서 처리로 계속)",
+        )
     if locked:return execute()
     with session_lock(root):return execute()

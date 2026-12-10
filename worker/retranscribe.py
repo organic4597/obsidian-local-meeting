@@ -11,7 +11,7 @@ def reason(s):
     if re.search(r'(.{2,20}?)\1{3,}',text):return '반복 인식 의심'
     return ''
 
-def run(root,session,context='',ids=None,budget=60,limit=8,segments_override=None,output_root=None):
+def run(root,session,context='',ids=None,budget=180,limit=64,segments_override=None,output_root=None):
     context=''  # Vocabulary lists are never decoder prompts (prompt echo risk).
     root=Path(root);source=json.loads((root/'transcript.json').read_text());segments=source['segments'] if segments_override is None else segments_override;out=Path(output_root) if output_root else root;out.mkdir(parents=True,exist_ok=True);path=out/'retranscription.json'
     try:saved=json.loads(path.read_text())

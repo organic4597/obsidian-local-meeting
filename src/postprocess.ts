@@ -8,6 +8,16 @@ export type StageDisplayKind='running'|'queued'|'interrupted'|'succeeded'|'faile
 export interface StageState {inputKey:string;status:StageStatus;message?:string;artifact?:string;updated:string;cached?:boolean;}
 export interface StageDisplay {kind:StageDisplayKind;label:string;canContinue:boolean;}
 export interface StageRuntimeContext {activeStages:ReadonlySet<string>;queuedStages:ReadonlySet<string>;hasLegacyPass?:boolean;}
+export interface StageSummary {tone:'running'|'queued'|'interrupted'|'waiting_input'|'idle';text:string;}
+export function summarizeStageDisplays(rows:ReadonlyArray<{label:string;display:StageDisplay}>):StageSummary{
+ const running=rows.filter(r=>r.display.kind==='running').map(r=>r.label);
+ if(running.length)return {tone:'running',text:`현재 실행 중: ${running.join(' · ')}`};
+ if(rows.some(r=>r.display.kind==='queued'))return {tone:'queued',text:'백그라운드 처리가 예약돼 있습니다. 현재 녹음이 끝나면 자동으로 이어집니다.'};
+ if(rows.some(r=>r.display.kind==='interrupted'||r.display.kind==='failed'))return {tone:'interrupted',text:'처리가 중단되었거나 실패했습니다. 아래 단계부터 이어서 처리할 수 있습니다.'};
+ const waiting=rows.filter(r=>r.display.kind==='waiting_input').map(r=>r.label);
+ if(waiting.length)return {tone:'waiting_input',text:`확인이 필요하거나 남은 단계가 있습니다: ${waiting.join(' · ')}. 아래 단계에서 이어서 처리할 수 있습니다.`};
+ return {tone:'idle',text:'중단되거나 실패한 단계부터 계속할 수 있습니다. 완료된 결과는 확인 후 재사용합니다.'};
+}
 export function resolveStageDisplay(stageId:string,state:StageState|undefined,context:StageRuntimeContext):StageDisplay{
  if(context.activeStages.has(stageId))return {kind:'running',label:'실행 중',canContinue:false};
  if(context.queuedStages.has(stageId)&&state?.status!=='succeeded')return {kind:'queued',label:'대기 중 · 백그라운드 예약',canContinue:false};
