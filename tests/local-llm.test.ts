@@ -146,3 +146,19 @@ test('local LLM client fetches models, never sends authorization, retries respon
     await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
 });
+
+test('localLlmRequest preserves oversized response error instead of reporting server unavailable',async()=>{
+  const server=createServer((_req,res)=>{
+    res.writeHead(200,{'content-type':'text/plain'});
+    const chunk='a'.repeat(1024*1024);
+    for(let i=0;i<9;i++)res.write(chunk);
+    res.end();
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const {port}=server.address() as AddressInfo;
+  try{
+    await assert.rejects(()=>localLlmRequest(`http://127.0.0.1:${port}/v1/chat/completions`,'POST',{},'{}'),/응답이 너무 큽니다/);
+  }finally{
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+  }
+});

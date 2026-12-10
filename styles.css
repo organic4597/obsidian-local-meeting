@@ -283,4 +283,7 @@
 .lm-error-log-meta { font-size: var(--font-ui-smaller); font-family: var(--font-monospace); color: var(--text-muted); }
 .lm-error-log-message { margin: 0; font-size: var(--font-ui-small); color: var(--text-error); overflow-wrap: anywhere; }
 .lm-error-log-stack { margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--background-primary); font-size: var(--font-ui-smaller); font-family: var(--font-monospace); white-space: pre-wrap; overflow-x: auto; max-height: 200px; }
+.lm-error-banner { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.lm-error-banner span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.lm-error-banner button { flex: none; }
 @media (max-width: 600px) { .lm-preset-section-row-head { flex-wrap: wrap; } .lm-preset-selector select { max-width: 100%; } }

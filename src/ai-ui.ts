@@ -111,8 +111,8 @@ export class AIControlsModal extends Modal {
    d.addOption('__default__',`기본 설정 사용 (${globalLabel})`);
    d.addOption('auto','자동 판별 (AI 추천)');
    for(const preset of presets)d.addOption(preset.id,preset.title);
-   d.setValue(currentPresetValue).setDisabled(this.busy||this.host.isAIProcessing).onChange(async value=>{
-    if(this.busy||this.host.isAIProcessing){d.setValue(currentPresetValue);return;}
+   d.setValue(currentPresetValue).setDisabled(this.busy||this.host.isAIProcessing||target.kind==='none').onChange(async value=>{
+    if(this.busy||this.host.isAIProcessing||target.kind==='none'){d.setValue(currentPresetValue);return;}
     if(this.dirty.size){d.setValue(currentPresetValue);new Notice('수정 중인 항목의 확인 또는 수정 저장을 먼저 눌러 주세요.');return;}
     d.setDisabled(true);
     try{await this.host.setMeetingPresetMode(value==='__default__'?undefined:value);if(!this.closed)void this.render();}
@@ -136,7 +136,7 @@ export class AIControlsModal extends Modal {
   const actions=root.createDiv({cls:'lm-form-actions'});
   if(result)this.action(actions,'정리 노트 열기',async()=>{await this.host.openSummary();this.close();},true);
   const generateLabel=target.kind==='active-note'?'현재 열린 문서 정리하기':result?'최신 내용으로 다시 정리':'회의 정리 만들기 / 다시 시도';
-  const generate=this.action(actions,generateLabel,()=>this.host.generateSummary(),!result);generate.disabled=this.busy||this.host.isAIProcessing||!ready||!target.readyForSummary;
+  const generate=this.action(actions,generateLabel,async()=>{await this.host.generateSummary();if(target.kind==='active-note'&&!this.closed)this.close();},!result);generate.disabled=this.busy||this.host.isAIProcessing||!ready||!target.readyForSummary;
   this.progressSync=()=>{
    const running=this.host.isAIProcessing;
    progressBox.hidden=!running;
@@ -147,7 +147,7 @@ export class AIControlsModal extends Modal {
   };
 
   let extractButton:HTMLButtonElement|undefined;
-  if(result){if(await this.host.summaryChanged())root.createEl('p',{text:'원문, 템플릿 또는 AI 스킬 설정이 변경됐습니다. 최신 내용으로 다시 정리할 수 있습니다.',cls:'lm-hint'});if(result.value.terms===undefined){root.createEl('p',{text:'이전 정리에는 용어 후보가 없습니다. 추출하면 회의 텍스트로 AI를 다시 요청합니다.',cls:'lm-hint'});extractButton=this.action(root,'용어 후보 추출',()=>this.host.extractTerms());extractButton.disabled=this.busy||!ready;}this.action(root,'검토한 내용으로 새 노트 만들기',async()=>{await this.host.createReviewedSummary();this.close();});const items=await this.host.reviewItems();if(this.closed||generation!==this.generation)return;const nav=root.createDiv({cls:'lm-review-navigation'}),reviewPanels:ReturnType<typeof createNavigationPanel>[]=[];
+  if(result){if(await this.host.summaryChanged())root.createEl('p',{text:'원문, 템플릿 또는 AI 스킬 설정이 변경됐습니다. 최신 내용으로 다시 정리할 수 있습니다.',cls:'lm-hint'});if(result.value.terms===undefined){root.createEl('p',{text:'이전 정리에는 용어 후보가 없습니다. 추출하면 회의 텍스트로 AI를 다시 요청합니다.',cls:'lm-hint'});extractButton=this.action(root,'용어 후보 추출',()=>this.host.extractTerms());extractButton.disabled=this.busy||this.host.isAIProcessing||!ready;}this.action(root,'검토한 내용으로 새 노트 만들기',async()=>{await this.host.createReviewedSummary();this.close();});const items=await this.host.reviewItems();if(this.closed||generation!==this.generation)return;const nav=root.createDiv({cls:'lm-review-navigation'}),reviewPanels:ReturnType<typeof createNavigationPanel>[]=[];
    root.createEl('p',{text:'항목을 수정한 뒤 확인 또는 수정 저장을 누르세요. 기존 정리 노트는 덮어쓰지 않습니다.',cls:'lm-hint'});for(const [kind,label] of [['decision','결정 사항'],['task','할 일'],['event','일정 후보'],['question','확인할 사항'],['term','새 용어 후보']] as const){const group=items.filter(i=>i.kind===kind),panel=createNavigationPanel(root,'lm-review-'+kind,label.replace(' 후보','').replace('새 ',''));reviewPanels.push(panel);const section=panel.element;section.addClass('lm-review-group');section.createEl('h3',{text:`${label} · ${group.length}개`});if(!group.length){section.createEl('p',{text:kind==='term'&&result.value.terms===undefined?'이전 정리에는 용어 추출 결과가 없습니다.':'확인할 항목이 없습니다.',cls:'lm-hint'});continue;}for(const item of group)this.renderReview(section,item);}
    this.navigationDispose=mountNavigation(nav,reviewPanels,this.activeReview,id=>this.activeReview=id);
   }
@@ -158,10 +158,10 @@ export class AIControlsModal extends Modal {
    let localTestButton:HTMLButtonElement|undefined;
    let manualModelInput:{setValue(value:string):unknown}|undefined;
    const syncLocalControls=()=>{
-    const localReady=isLocalReady();
+    const localReady=isLocalReady(),running=this.host.isAIProcessing;
     statusHint.setText(localStatusText());
-    generate.disabled=this.busy||!localReady||!target.readyForSummary;
-    if(extractButton)extractButton.disabled=this.busy||!localReady;
+    generate.disabled=this.busy||running||!localReady||!target.readyForSummary;
+    if(extractButton)extractButton.disabled=this.busy||running||!localReady;
     if(localTestButton)localTestButton.disabled=this.busy||!this.host.settings.localLlmUrl.trim();
    };
    new Setting(settings).setName('로컬 LLM 주소').setDesc('OpenAI 호환 localhost 주소만 허용합니다 (127.0.0.1 / localhost / [::1]).').addText(t=>t.setPlaceholder(DEFAULT_LOCAL_LLM_URL).setValue(this.host.settings.localLlmUrl).onChange(async value=>{this.host.settings.localLlmUrl=value.trim();syncLocalControls();await this.host.saveAISettings();}));

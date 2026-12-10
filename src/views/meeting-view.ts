@@ -6,6 +6,7 @@ import {compactStatus,isUnconfirmedSpeaker,participantIds} from '../meeting-pres
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
 import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
+import {LocalRuntime,RUNTIME_LABELS} from '../local-runtime';
 import {DictionaryModal,QualityHost,ReviewModal} from '../quality-ui';
 import {VoiceProfilesModal} from '../voice-profile-ui';
 import {VoiceFeatures,VoiceProfiles} from '../voice-profiles';
@@ -25,6 +26,8 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   diagnostics:Record<string,unknown>;
   isStopping:boolean;
   isAIProcessing:boolean;
+  localSupportMissing:boolean;
+  localRuntimeMissing:string[];
   postprocessQueueLabel?:string;
   settings:AIHost['settings'] & QualityHost['settings'] & {
     showTime:boolean;
@@ -32,6 +35,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
     lastSession:string;
   };
   refresh(force?:boolean):void;
+  clearError():void;
   guard(action:()=>Promise<void>):Promise<void>;
   toggleControls():Promise<void>;
   toggleRecording():void;
@@ -170,7 +174,7 @@ export class MeetingView extends ItemView {
     const liveInfo=diag.diarizationRealtime?`\n잠정 화자 분석 · 지연 ${diag.liveSpeakerLagSeconds??'—'}초${diag.liveSpeakerError?' · '+String(diag.liveSpeakerError):''}`:'';
     const diagnosticText=typeof diag.device==='string'?`${diag.device} · ${diag.sampleRate??16000}Hz · ${diag.channels??1}채널\n입력 ${diag.rmsDbfs??'—'}dBFS · 클리핑 ${diag.clippedSamples??0}샘플 · 입력 오류 ${diag.inputErrors??0}${liveInfo}`:'녹음을 시작하면 입력 장치와 레벨을 확인할 수 있습니다.';
     this.diagnosticsEl?.setText(diagnosticText);
-    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
+    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.localSupportMissing,p.localRuntimeMissing.join(','),p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
     if(!force&&this.fingerprint===fingerprint)return;
     if(!force&&this.contentEl.contains(this.contentEl.ownerDocument.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(this.contentEl.ownerDocument.activeElement?.tagName??''))return;
     this.fingerprint=fingerprint;
@@ -200,6 +204,12 @@ export class MeetingView extends ItemView {
     this.silenceEl=container.createDiv({cls:'lm-error',attr:{role:'alert'}});
     this.silenceEl.hidden=!p.silenceWarning;
     this.silenceEl.setText(p.silenceWarning??'');
+    if(!p.bridge&&(p.localSupportMissing||p.localRuntimeMissing.length)){
+      const missingText=p.localSupportMissing
+        ?'로컬 지원 패키지가 없습니다. 설정 → Local Meeting에서 설치 안내를 확인하세요.'
+        :`로컬 음성 엔진 준비 필요: ${p.localRuntimeMissing.map(k=>RUNTIME_LABELS[k as keyof LocalRuntime]??k).join(' · ')} (설정에서 다시 연결)`;
+      container.createDiv({cls:'lm-error',text:missingText,attr:{role:'status'}});
+    }
     const record=container.createEl('button',{cls:'lm-primary-control'+(!p.bridge?' mod-cta':''),attr:{title:'녹음 시작 / 종료'}});
     this.recordEl=record;
     record.dataset.state=p.isStopping?'stopping':p.bridge?'recording':'idle';
@@ -240,7 +250,12 @@ export class MeetingView extends ItemView {
     const lag=metrics.createDiv({cls:'lm-metric'});
     this.lagEl=lag.createEl('strong',{text:`${p.lag.toFixed(0)}초`});
     lag.createSpan({text:'미처리 오디오 범위'});
-    if(p.error){const error=container.createDiv({cls:'lm-error',attr:{role:'alert'}});error.setText(p.error);}
+    if(p.error){
+      const error=container.createDiv({cls:'lm-error lm-error-banner',attr:{role:'alert'}});
+      error.createSpan({text:p.error});
+      const dismiss=error.createEl('button',{text:'닫기',cls:'lm-button-quiet'});
+      dismiss.addEventListener('click',()=>p.clearError());
+    }
     new Setting(container).setName('발언 시간 표시').addToggle(t=>t.setValue(p.settings.showTime).onChange(()=>{void p.guard(()=>p.toggleTime());}));
     const quick=container.createDiv({cls:'lm-quick-actions'});
     quick.createEl('button',{text:'캘린더 열기',attr:{title:'연결된 캘린더 열기'}}).addEventListener('click',()=>p.openCalendar());
@@ -321,7 +336,6 @@ export class MeetingView extends ItemView {
           else p.assignSpeaker(segment.id,select.value);
         });
       }
-      if(meeting.note!==active?.path||!p.bridge)container.createEl('p',{text:`최근 세션: ${meeting.note}`,cls:'lm-recording-target'});
       const audio=container.createEl('button',{text:'녹음 파일 보기',cls:'lm-button-quiet',attr:{title:'회의 전체 recording.wav 파일 보기'}});
       audio.addEventListener('click',()=>{void p.guard(()=>p.openRecordingFolder());});
     }
