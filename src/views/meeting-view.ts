@@ -5,7 +5,7 @@ import {needsReview} from '../quality-model';
 import {compactStatus,isUnconfirmedSpeaker,participantIds} from '../meeting-presentation';
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
-import {AIControlsModal,AIHost} from '../ai-ui';
+import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
 import {DictionaryModal,QualityHost,ReviewModal} from '../quality-ui';
 import {VoiceProfilesModal} from '../voice-profile-ui';
 import {VoiceFeatures,VoiceProfiles} from '../voice-profiles';
@@ -38,6 +38,8 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   toggleTime():Promise<void>;
   openCalendar():void;
   openPostprocess():Promise<void>;
+  openErrorLog():Promise<void>;
+  summaryTarget():SummaryTargetInfo;
   openTimedNotes():Promise<void>;
   numberUnknownSpeakers():Promise<void>;
   updateSpeaker(id:string,name:string):Promise<void>;
@@ -124,6 +126,8 @@ export class MeetingView extends ItemView {
   private recordLabel?:HTMLElement;
   private bgQueueEl?:HTMLElement;
   private silenceEl?:HTMLElement;
+  private aiProgressEl?:HTMLElement;
+  private aiProgressLabelEl?:HTMLElement;
 
   constructor(leaf:WorkspaceLeaf,private plugin:MeetingViewHost){super(leaf);}
   getViewType(){return VIEW;}
@@ -147,6 +151,10 @@ export class MeetingView extends ItemView {
     this.editingHint?.setText(p.typingPaused?'한글 조합 중 · 입력이 끝나면 전사를 반영합니다.':'전사 중에도 필기할 수 있습니다. 커서와 직접 수정한 내용은 유지됩니다.');
     const displayState=p.bridge?p.state:compactStatus(p.state,false,false,p.isAIProcessing,p.error,!!meeting?.segments.length);
     this.stateEl?.setText(displayState);
+    if(this.aiProgressEl){
+      this.aiProgressEl.hidden=!p.isAIProcessing;
+      if(p.isAIProcessing)this.aiProgressLabelEl?.setText(p.aiProgressText||p.state||'AI 문서 정리 중…');
+    }
     if(this.bgQueueEl){
       this.bgQueueEl.hidden=!p.postprocessQueueLabel;
       this.bgQueueEl.setText(p.postprocessQueueLabel??'');
@@ -162,7 +170,7 @@ export class MeetingView extends ItemView {
     const liveInfo=diag.diarizationRealtime?`\n잠정 화자 분석 · 지연 ${diag.liveSpeakerLagSeconds??'—'}초${diag.liveSpeakerError?' · '+String(diag.liveSpeakerError):''}`:'';
     const diagnosticText=typeof diag.device==='string'?`${diag.device} · ${diag.sampleRate??16000}Hz · ${diag.channels??1}채널\n입력 ${diag.rmsDbfs??'—'}dBFS · 클리핑 ${diag.clippedSamples??0}샘플 · 입력 오류 ${diag.inputErrors??0}${liveInfo}`:'녹음을 시작하면 입력 장치와 레벨을 확인할 수 있습니다.';
     this.diagnosticsEl?.setText(diagnosticText);
-    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
+    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
     if(!force&&this.fingerprint===fingerprint)return;
     if(!force&&this.contentEl.contains(this.contentEl.ownerDocument.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(this.contentEl.ownerDocument.activeElement?.tagName??''))return;
     this.fingerprint=fingerprint;
@@ -179,6 +187,13 @@ export class MeetingView extends ItemView {
     const status=container.createDiv({cls:'lm-session-state'+(p.bridge?' is-running':'')});
     status.createSpan({cls:'lm-connection-dot'});
     this.stateEl=status.createSpan({text:displayState,attr:{role:'status','aria-live':'polite'}});
+    this.aiProgressEl=container.createDiv({cls:'lm-ai-progress',attr:{role:'status','aria-live':'polite'}});
+    const aiProgressHead=this.aiProgressEl.createDiv({cls:'lm-ai-progress-head'});
+    const aiSpinner=aiProgressHead.createSpan({cls:'lm-spinner'});
+    setIcon(aiSpinner,'loader-2');
+    this.aiProgressLabelEl=aiProgressHead.createSpan({text:p.aiProgressText||p.state||'AI 문서 정리 중…'});
+    this.aiProgressEl.createDiv({cls:'lm-progress-bar'}).createDiv({cls:'lm-progress-bar-fill'});
+    this.aiProgressEl.hidden=!p.isAIProcessing;
     this.bgQueueEl=container.createDiv({cls:'lm-hint',attr:{role:'status','aria-live':'polite'}});
     this.bgQueueEl.hidden=!p.postprocessQueueLabel;
     this.bgQueueEl.setText(p.postprocessQueueLabel??'');
@@ -194,10 +209,22 @@ export class MeetingView extends ItemView {
     record.disabled=p.isStopping;
     record.addEventListener('click',()=>p.toggleRecording());
     const target=container.createDiv({cls:'lm-recording-target'});
+    const workTarget=p.summaryTarget();
     if(p.bridge&&meeting){
       target.createSpan({text:'기록 중인 노트 · '});
       const note=target.createEl('button',{text:meeting.note.split('/').pop()?.replace(/\.md$/,'')??meeting.note});
       note.addEventListener('click',()=>{const f=p.app.vault.getAbstractFileByPath(meeting.note);if(f instanceof TFile)void p.app.workspace.getLeaf(false).openFile(f);});
+      target.createDiv({text:meeting.note,cls:'lm-target-path'});
+    }else if(workTarget.path){
+      const prefix=workTarget.kind==='active-note'?'작업 대상 (열린 문서) · ':workTarget.kind==='session-summary'?'작업 대상 (원본 회의록) · ':workTarget.kind==='session-source'?'작업 대상 (회의록) · ':'최근 회의록 · ';
+      target.createSpan({text:prefix});
+      if(workTarget.exists){
+        const note=target.createEl('button',{text:workTarget.title});
+        note.addEventListener('click',()=>{void p.openNotePath(workTarget.path).catch(e=>new Notice(String(e)));});
+      }else{
+        target.createEl('strong',{text:`${workTarget.title} (파일 없음)`});
+      }
+      target.createDiv({text:workTarget.path,cls:`lm-target-path${workTarget.exists?'':' is-missing'}`});
     }else target.setText(p.settings.meetingFolder?`새 회의록은 ${p.settings.meetingFolder}/년-월-일/에 생성합니다.`:'시작 창에서 회의록을 저장할 기본 폴더를 지정하세요.');
     this.editingHint=container.createDiv({cls:'lm-hint',attr:{role:'status','aria-live':'polite'}});
     this.editingHint.setText(p.typingPaused?'한글 조합 중 · 입력이 끝나면 전사를 반영합니다.':'전사 중에도 필기할 수 있습니다. 커서와 직접 수정한 내용은 유지됩니다.');
@@ -216,7 +243,7 @@ export class MeetingView extends ItemView {
     quick.createEl('button',{text:'할 일 추가'}).addEventListener('click',()=>new TaskModal(this.app).open());
     quick.createEl('button',{text:'처리 단계'}).addEventListener('click',()=>{void p.openPostprocess().catch(e=>new Notice(String(e)));});
     quick.createEl('button',{text:'필기 시점 검토'}).addEventListener('click',()=>{void p.openTimedNotes().catch(e=>new Notice(String(e)));});
-    quick.createEl('button',{text:'OpenAI 정리'}).addEventListener('click',()=>new AIControlsModal(this.app,p).open());
+    quick.createEl('button',{text:'AI 정리'}).addEventListener('click',()=>new AIControlsModal(this.app,p).open());
     quick.createEl('button',{text:`회의 사전 · ${p.settings.dictionaryEnabled?'켜짐':'꺼짐'}`}).addEventListener('click',()=>new DictionaryModal(this.app,p).open());
     quick.createEl('button',{text:'음성 프로필'}).addEventListener('click',()=>new VoiceProfilesModal(this.app,p).open());
     quick.createEl('button',{text:'기존 미확정 화자 번호 적용'}).addEventListener('click',()=>{void p.guard(()=>p.numberUnknownSpeakers());});
@@ -226,6 +253,7 @@ export class MeetingView extends ItemView {
     diagnostics.open=folds.get('diagnostics')??false;
     diagnostics.createEl('summary',{text:'입력 장치와 녹음 상태'});
     this.diagnosticsEl=diagnostics.createEl('p',{text:diagnosticText,cls:'lm-hint',attr:{style:'white-space:pre-line'}});
+    diagnostics.createEl('button',{text:'오류 로그 보기'}).addEventListener('click',()=>{void p.openErrorLog().catch(e=>new Notice(String(e)));});
     if(meeting){
       const participants=container.createEl('details');
       participants.dataset.section='participants';

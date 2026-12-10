@@ -20,6 +20,21 @@ export class SessionRegistry {
  async register(m:Meeting){if(!validSession(m.id))return;const verified=await this.metadata(m.directory,m.id);let completedHash:string|undefined;if(!this.data.sessions[m.id]?.recordingHash&&(m.speakerPassId||m.diarizationEnabled===false)&&(!m.presentation||m.presentation==='document'))try{completedHash=await recordingHash(join(verified.path,'recording.wav'));}catch{/* Missing optional metadata is handled by the caller. */}await this.update(d=>{const old=d.sessions[m.id];if(old&&old.directory!==verified.path)throw new Error('같은 ID의 다른 회의 폴더입니다. 위치 연결에서 확인하세요.');const notePath=(p:string)=>old?.aliases[p]??p;const notes=[{path:notePath(m.note),role:'source' as const},...(m.aiSummary?[{path:notePath(m.aiSummary.note),role:'summary' as const}]:[])];d.sessions[m.id]={directory:verified.path,metadataHash:verified.hash,recordingHash:old?.recordingHash??completedHash,notes:[...(old?.notes??[]).filter(n=>!notes.some(x=>x.path===n.path)),...notes],aliases:old?.aliases??{},replicas:old?.replicas??[],conflicts:old?.conflicts??[]};if(!d.roots.includes(dirname(verified.path)))d.roots.push(dirname(verified.path));});}
  async importRoots(roots:string[],indexes:Record<string,string>[]=[]){const reports:{path:string;error:string}[]=[];for(const root of [...new Set([...this.data.roots,...roots])]){if(!isAbsolute(root))continue;let names:string[];try{names=await readdir(root);}catch{continue;}for(const id of names.filter(validSession)){const directory=join(root,id);try{const v=await this.metadata(directory,id),existing=this.data.sessions[id];if(existing&&existing.directory!==v.path){await this.update(d=>{const e=d.sessions[id]!;if(!e.conflicts.includes(v.path)&&!e.replicas.includes(v.path))e.conflicts.push(v.path);});continue;}await this.register({...v.m,directory:v.path});}catch(e){reports.push({path:directory,error:String(e)});}}}await this.update(d=>{for(const index of indexes)for(const [path,id] of Object.entries(index)){const e=d.sessions[id];if(e&&path.endsWith('.md')&&!e.notes.some(n=>n.path===path))e.notes.push({path,role:'summary'});}});return reports;}
  entries(){return structuredClone(this.data.sessions);}
+ findByNote(path:string):{id:string;role:'source'|'summary';sourcePath?:string;directory:string}|undefined{
+  let summaryMatch:{id:string;role:'source'|'summary';sourcePath?:string;directory:string}|undefined;
+  for(const [id,e] of Object.entries(this.data.sessions)){
+   const sourcePath=e.notes.find(n=>n.role==='source')?.path;
+   const exactSource=e.notes.find(n=>n.role==='source'&&n.path===path);
+   if(exactSource)return {id,role:'source',sourcePath,directory:e.directory};
+   const exactSummary=e.notes.find(n=>n.role==='summary'&&n.path===path);
+   if(exactSummary&&!summaryMatch)summaryMatch={id,role:'summary',sourcePath,directory:e.directory};
+   if(!summaryMatch&&Object.entries(e.aliases).some(([oldPath,mapped])=>oldPath===path||mapped===path)){
+    const role=e.notes.some(n=>n.role==='source'&&(n.path===path||e.aliases[path]===n.path))?'source':'summary';
+    summaryMatch={id,role,sourcePath,directory:e.directory};
+   }
+  }
+  return summaryMatch;
+ }
  summaryNotes(){return Object.entries(this.data.sessions).flatMap(([id,e])=>e.notes.filter(n=>n.role==='summary').map(n=>({path:n.path,session:id})));}
  async directory(id:string){await this.chain;const e=this.data.sessions[id];if(!e)throw new Error('회의 저장 위치 연결이 필요합니다.');const v=await this.metadata(e.directory,id);return v.path;}
  async recording(id:string){await this.chain;const e=this.data.sessions[id];if(!e)throw new Error('회의 저장 위치 연결이 필요합니다.');for(const directory of [e.directory,...e.replicas]){const path=join(directory,'recording.wav');try{const info=await stat(path),cached=this.hashes.get(path);const hash=cached&&cached.size===info.size&&cached.mtime===info.mtimeMs?cached.hash:await recordingHash(path);this.hashes.set(path,{size:info.size,mtime:info.mtimeMs,hash});if(e.recordingHash&&hash!==e.recordingHash)throw new Error('녹음 내용이 기존 연결과 다릅니다.');if(!e.recordingHash){if(directory!==e.directory)continue;await this.metadata(directory,id);await this.update(d=>{d.sessions[id]!.recordingHash=hash;});}return path;}catch(error){if(directory===e.directory&&String(error).includes('내용이'))throw error;}}throw new Error('기존 녹음 위치를 찾을 수 없습니다. 저장 위치 연결에서 폴더를 지정하세요.');}

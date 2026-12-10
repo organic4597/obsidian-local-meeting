@@ -1,5 +1,6 @@
 import {App,Notice,Plugin,PluginSettingTab,Setting,SettingDefinitionItem} from 'obsidian';
 import {AI_SKILLS,AISkillId,AISkillSettings,normalizeAISkills} from '../ai-skills';
+import {AIPresetManagerModal} from '../ai-presets-ui';
 import {addFolderInput,VaultFolderSuggest} from '../folder-suggest';
 import {AIControlsModal,AIHost} from '../ai-ui';
 
@@ -57,7 +58,9 @@ export class MeetingSettings extends PluginSettingTab {
         {name:'단축키',desc:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요. 기존 사용자 지정 단축키는 유지됩니다.'}
       ]},
       {type:'group',heading:'AI 정리',items:[
-        {name:'OpenAI 연결 및 정리',desc:'요약할 때 회의 텍스트가 OpenAI에 전송됩니다. 음성 인식과 화자 분석은 로컬에서 실행합니다.',render:setting=>{setting.addButton(b=>b.setButtonText('연결 및 정리 설정').onClick(()=>new AIControlsModal(this.app,p).open()));}},
+        {name:'AI 연결 및 정리',desc:'OpenAI(ChatGPT · 선택) 또는 로컬 LLM(Ollama · MLX-LM)을 연결해 회의를 정리합니다. 음성 인식과 화자 분석은 항상 로컬에서 실행합니다.',render:setting=>{setting.addButton(b=>b.setButtonText('연결 및 정리 설정').onClick(()=>new AIControlsModal(this.app,p).open()));}},
+        {name:'기본 정리 템플릿',desc:'새 회의를 정리할 때 기본으로 사용할 템플릿입니다. 자동 판별을 선택하면 AI가 회의 성격에 맞는 템플릿을 고릅니다.',render:setting=>{setting.addDropdown(d=>{d.addOption('auto','자동 판별 (AI 추천)');for(const preset of p.settings.aiPresets)d.addOption(preset.id,preset.title);const currentPresetMode=()=>p.settings.aiPresetMode==='auto'||p.settings.aiPresets.some(preset=>preset.id===p.settings.aiPresetMode)?p.settings.aiPresetMode:'auto';d.setValue(currentPresetMode()).setDisabled(p.isAIProcessing).onChange(async value=>{d.setDisabled(true);try{await p.setAIPresetMode(value);}catch(error){d.setValue(currentPresetMode());new Notice(String(error));}finally{d.setDisabled(p.isAIProcessing);}});});}},
+        {name:'정리 템플릿 관리',desc:'내장 템플릿을 편집·복원하거나 나만의 정리 템플릿과 섹션 구성을 추가합니다.',render:setting=>{setting.addButton(b=>b.setButtonText('템플릿 관리').onClick(()=>new AIPresetManagerModal(this.app,p,()=>this.update()).open()));}},
         ...AI_SKILLS.map(skill=>({name:skill.name,desc:skill.description,render:(setting:Setting)=>{setting.addToggle(toggle=>toggle.setValue(normalizeAISkills(p.settings.aiSkills)[skill.id]).onChange(async enabled=>{toggle.setDisabled(true);try{await p.setAISkill(skill.id,enabled);}catch(error){toggle.setValue(normalizeAISkills(p.settings.aiSkills)[skill.id]);new Notice(String(error));}finally{toggle.setDisabled(false);}}));}}))
       ]},
       {type:'group',heading:'이전 회의 및 문제 해결',items:[

@@ -66,9 +66,14 @@ class StageTests(unittest.TestCase):
   def rescan(root,model,context,ids,output_root):
    self.assertEqual(ids,['a','b']);data={'schemaVersion':1,'items':{'a':{'text':'수정'}},'pending':['b']};write_atomic(output_root/'retranscription.json',data);return data
   with patch('retranscribe.run',side_effect=rescan):postprocess_rescan.run(self.root,SimpleNamespace(model=str(model)),self.events.append,session)
+  self.assertEqual(self.events[-1]['status'],'waiting_input')
+  self.assertIn('1건 완료',self.events[-1].get('message',''))
+  self.assertIn('남은 1건',self.events[-1].get('message',''))
   def retry(root,model,context,ids,output_root):
    self.assertEqual(ids,['b']);data=json.loads((output_root/'retranscription.json').read_text());self.assertIn('a',data['items']);data['items']['b']={'text':'완료'};data['pending']=[];write_atomic(output_root/'retranscription.json',data);return data
   with patch('retranscribe.run',side_effect=retry):result=postprocess_rescan.run(self.root,SimpleNamespace(model=str(model)),self.events.append,session)
+  self.assertEqual(self.events[-1]['status'],'succeeded')
+  self.assertNotIn('message',self.events[-1])
   self.assertEqual(set(result['items']),{'a','b'})
 
 if __name__=='__main__':unittest.main()

@@ -34,7 +34,7 @@ def session_lock(root,name='.postprocess-compute.lock'):
 class StageArtifacts:
     def __init__(self,root,emit):self.root=Path(root).resolve();self.emit=emit
     def event(self,stage,key,status,**extra):self.emit({'type':'postprocess_stage','session':self.root.name,'stage':stage,'inputKey':key,'status':status,**extra})
-    def run(self,stage,inputs,work,complete=lambda data:True):
+    def run(self,stage,inputs,work,complete=lambda data:True,incomplete_message=None):
         code={name:digest_file(Path(__file__).with_name(name)) for name in {'diarization':['stage_artifacts.py','community_diarize.py','community_pipeline.py','voice_features.py'],'alignment':['stage_artifacts.py','post_alignment.py'],'rescan':['stage_artifacts.py','postprocess_rescan.py','retranscribe.py','dictionary.py']}.get(stage,[]) };key=hashlib.sha256(json.dumps({'schema':1,'code':code,'stage':stage,'inputs':inputs},sort_keys=True).encode()).hexdigest();base=self.root/'postprocess'/'artifacts'/stage/key;pointer=base/'latest.json';previous=None
         try:
             manifest=json.loads(pointer.read_text())
@@ -54,5 +54,7 @@ class StageArtifacts:
             data=work(out,previous);write_atomic(out/'result.json',data)
             files={str(p.relative_to(out)):digest_file(p) for p in out.rglob('*') if p.is_file() and p.name!='result.json'}
             done=complete(data);write_atomic(pointer,{'inputKey':key,'attempt':attempt,'sha256':digest_file(out/'result.json'),'files':files,'complete':done})
-            self.event(stage,key,'succeeded' if done else 'waiting_input',artifact=str((out/'result.json').relative_to(self.root)),cached=False);return data
+            extra={'artifact':str((out/'result.json').relative_to(self.root)),'cached':False}
+            if not done and incomplete_message:extra['message']=incomplete_message(data)
+            self.event(stage,key,'succeeded' if done else 'waiting_input',**extra);return data
         except Exception as e:self.event(stage,key,'failed',message=str(e));raise
