@@ -1,12 +1,24 @@
-import {jsonObject} from './json-value';
-import {statSync,readFileSync} from 'node:fs';
+import {readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
-/** Resolve user-installed support files. This function never installs or downloads code. */
+const SEMVER=/^(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9.-]+)?$/;
+function compareSemverDesc(a:string,b:string){
+ const ma=SEMVER.exec(a),mb=SEMVER.exec(b);
+ if(!ma||!mb)return b.localeCompare(a);
+ for(let i=1;i<=3;i++){const diff=Number(mb[i])-Number(ma[i]);if(diff!==0)return diff;}
+ return b.localeCompare(a);
+}
+/** Resolve user-installed support files. Prefers exact version, then latest installed companion, then plugin folder. Never installs or downloads code. */
 export function supportFile(pluginDirectory:string,home:string,version:string,relative:string){
- if(!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))throw new Error('지원 파일 버전이 올바르지 않습니다.');
+ if(!SEMVER.test(version))throw new Error('지원 파일 버전이 올바르지 않습니다.');
  if(!/^(worker|native)\//.test(relative)||relative.split('/').some(p=>!p||p==='.'||p==='..')||relative.includes('\\'))throw new Error('지원 파일 경로가 올바르지 않습니다.');
- const managed=join(home,'Library','Application Support','obsidian-local-meeting','runtime','support',version,relative),legacy=join(pluginDirectory,relative);
- let legacyCompatible=false;try{legacyCompatible=jsonObject(readFileSync(join(pluginDirectory,'support-version.json'),'utf8')).version===version;}catch{legacyCompatible=version==='0.15.0';}
- for(const candidate of legacyCompatible?[managed,legacy]:[managed])try{if(statSync(candidate).isFile())return candidate;}catch{/* Missing optional metadata is handled by the caller. */}
- return managed;
+ const supportRoot=join(home,'Library','Application Support','obsidian-local-meeting','runtime','support');
+ const exact=join(supportRoot,version,relative);
+ const candidates=[exact];
+ try{
+  const installed=readdirSync(supportRoot).filter(name=>name!==version&&SEMVER.test(name)).sort(compareSemverDesc);
+  for(const dir of installed)candidates.push(join(supportRoot,dir,relative));
+ }catch{/* Support root may not exist yet. */}
+ candidates.push(join(pluginDirectory,relative));
+ for(const candidate of candidates)try{if(statSync(candidate).isFile())return candidate;}catch{/* Try next installed support location. */}
+ return exact;
 }
