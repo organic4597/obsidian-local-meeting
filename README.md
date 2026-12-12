@@ -1,10 +1,10 @@
 # Local Meeting
 
-Obsidian에서 한국어 회의를 녹음하고 실시간으로 받아씁니다. 회의 중에는 노트에 자유롭게 필기하고, 끝나면 발언을 다시 들으며 화자 이름과 내용을 고칠 수 있습니다.
+Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간으로 받아쓰는 플러그인입니다.
 
-[10초 시연](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#demo) · [설정 화면](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#tour) · [설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [English](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md)
+**[공식 홈페이지](https://organic4597.github.io/obsidian-local-meeting/?lang=ko) · [10초 시연](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#demo) · [다운로드](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [English](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md)**
 
-![회의 중에는 실시간 전사를 보며 필기합니다. 종료 후에는 화자를 확인하고, 필요한 경우 AI로 요약한 뒤 일정을 저장합니다.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-ko.png)
+[![Local Meeting 공식 홈페이지 열기](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/home-ko.png)](https://organic4597.github.io/obsidian-local-meeting/?lang=ko)
 
 **녹음과 전사, 화자 구분은 Mac에서 처리합니다.** 외부 AI를 연결하면 자동 정리 설정에 따라 회의 내용이 전송될 수 있습니다. 첫 회의 전에 설정을 확인하세요.
 
@@ -37,6 +37,10 @@ BRAT의 **Add Beta plugin**에 `organic4597/obsidian-local-meeting`을 입력한
 [수동 설치와 화자 구분 없이 시작하는 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [연결 문제 해결](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/LOCAL-RUNTIME.ko.md)
 
 ## 첫 회의 기록하기
+
+![회의 중에는 실시간 전사를 보며 필기합니다. 종료 후에는 화자를 확인하고, 필요한 경우 AI로 요약한 뒤 일정을 저장합니다.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-ko.png)
+
+[설정 화면 둘러보기 ↗](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#tour)
 
 **녹음 시작**
 
