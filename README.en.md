@@ -1,10 +1,10 @@
 # Local Meeting
 
-Record Korean meetings on an Apple Silicon Mac and take notes in Obsidian while the transcript appears. After the meeting, replay a passage, correct speaker names and review action items.
+Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
-[10-second demo](https://organic4597.github.io/obsidian-local-meeting/?lang=en#demo) · [Latest release](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)
+**[Website](https://organic4597.github.io/obsidian-local-meeting/?lang=en) · [10-second demo](https://organic4597.github.io/obsidian-local-meeting/?lang=en#demo) · [Download](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [Installation](#install) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)**
 
-![Record and take notes, review speaker labels, then optionally summarize and schedule follow-ups.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-en.png)
+[![Open the Local Meeting website](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/home-en.png)](https://organic4597.github.io/obsidian-local-meeting/?lang=en)
 
 **Recording, transcription and speaker detection run on your Mac.** You can use all three without an OpenAI account. If you connect an external provider, check the automatic summary setting before recording.
 
@@ -32,6 +32,10 @@ Download the ZIP file starting with `local-meeting-support-` from the [latest re
 Open **Settings → Local Meeting** and select **자동으로 다시 연결** (reconnect). Choose a folder for your notes. Ask participants for consent, then start a meeting. Allow microphone access and, for online meetings, system audio access.
 
 ## During and after a meeting
+
+![Record and take notes, review speaker labels, then optionally summarize and schedule follow-ups.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-en.png)
+
+[Explore settings ↗](https://organic4597.github.io/obsidian-local-meeting/?lang=en#tour)
 
 - Type in the note while the transcript appears below it. Your notes and manual corrections are preserved.
 - Select a timestamp to replay the original audio. You can rename speakers or run speaker detection later if you keep the recording and install Community-1.
