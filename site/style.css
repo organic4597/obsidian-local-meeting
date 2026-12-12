@@ -53,3 +53,25 @@ ol{grid-template-columns:1fr}
 .astryx-stack{width:100%;align-items:center;gap:1.5rem}
 figcaption .astryx-stack{justify-content:space-evenly;gap:.35rem}
 @media(max-width:52rem){nav .astryx-stack{gap:.85rem}}
+.languages{display:flex;padding:.18rem;margin:0;border:thin solid var(--line);border-radius:2rem;white-space:nowrap}
+.languages button{padding:.3rem .75rem;font-size:.85rem;border-radius:2rem}
+.languages [aria-pressed=true]{background:var(--accent);color:rgb(25 15 42);font-weight:650}
+html:lang(en) body{word-break:normal}
+html:lang(en) h1{font-size:clamp(1.8rem,4.1vw,3.6rem);letter-spacing:-.05em}
+@media(max-width:52rem){
+ html:lang(en) h1{font-size:clamp(1.8rem,9.3vw,3.8rem)}
+ nav .astryx-stack{flex-wrap:wrap}
+ footer{flex-wrap:wrap}
+}
+@media(max-width:34rem){
+ nav .astryx-stack>a:not(.brand){display:none}
+ .languages button{padding:.35rem .55rem}
+ .brand{gap:.4rem}
+ .secondary{margin-left:.85rem}
+ html:lang(en) .primary{padding:.75rem 1rem}
+ figcaption button{font-size:.72rem}
+}
+@media(max-width:24rem){
+ strong:before{margin-right:.65rem}
+ strong{padding:.75rem;font-size:.78rem}
+}

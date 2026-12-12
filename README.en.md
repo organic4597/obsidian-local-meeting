@@ -2,7 +2,7 @@
 
 Record Korean meetings on an Apple Silicon Mac and take notes in Obsidian while the transcript appears. After the meeting, replay a passage, correct speaker names and review action items.
 
-[10-second demo](https://organic4597.github.io/obsidian-local-meeting/#demo) · [Latest release](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)
+[10-second demo](https://organic4597.github.io/obsidian-local-meeting/?lang=en#demo) · [Latest release](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)
 
 ![Record and take notes, review speaker labels, then optionally summarize and schedule follow-ups.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-en.png)
 

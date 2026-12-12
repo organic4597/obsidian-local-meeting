@@ -11,13 +11,16 @@ const read = path => readFileSync(path,'utf8');
 const repo = 'https://github.com/organic4597/obsidian-local-meeting';
 const nav = h(HStack, { gap: 4, align: 'center' },
   h('a', {className:'brand',href:'./'},h('img',{src:'wave.svg',width:36,alt:'',loading:'lazy'}),'Local Meeting'),
-  h('a', {href:'#tour'},'설정 둘러보기'),
-  h('a', {href:'#install'},'설치 방법'),
-  h('a', {href:repo},'GitHub ↗'));
+  h('a', {href:'#tour','data-en':'Settings'},'설정 둘러보기'),
+  h('a', {href:'#install','data-en':'Install'},'설치 방법'),
+  h('a', {href:repo},'GitHub ↗'),
+  h('fieldset',{className:'languages','aria-label':'언어 / Language'},
+    h('button',{lang:'ko','aria-pressed':true},'한국어'),
+    h('button',{lang:'en','aria-pressed':false},'English')));
 const chapters = h(HStack,{gap:2,align:'center',justify:'space-evenly'},
-  h('button',{'data-time':0},'00:00　전사'),
-  h('button',{'data-time':4},'00:04　화자 구분'),
-  h('button',{'data-time':6},'00:06　AI 정리'));
+  h('button',{'data-time':0,'data-en':'00:00 Transcript'},'00:00　전사'),
+  h('button',{'data-time':4,'data-en':'00:04 Speakers'},'00:04　화자 구분'),
+  h('button',{'data-time':6,'data-en':'00:06 Summary'},'00:06　AI 정리'));
 let page = read('site/index.html');
 for (const [tag,element] of [['nav',nav],['figcaption',chapters]]) {
   const region = new RegExp('<'+tag+'>[\\s\\S]*?</'+tag+'>');
