@@ -15,9 +15,9 @@ const nav = h(HStack, { gap: 4, align: 'center' },
   h('a', {href:'#install'},'설치 방법'),
   h('a', {href:repo},'GitHub ↗'));
 const chapters = h(HStack,{gap:2,align:'center',justify:'space-evenly'},
-  h('button',{'data-time':0},'00:00　새 회의'),
-  h('button',{'data-time':4},'00:04　전사 ×2'),
-  h('button',{'data-time':14.6},'00:15　AI 정리'));
+  h('button',{'data-time':0},'00:00　전사'),
+  h('button',{'data-time':4},'00:04　화자 구분'),
+  h('button',{'data-time':6},'00:06　AI 정리'));
 let page = read('site/index.html');
 for (const [tag,element] of [['nav',nav],['figcaption',chapters]]) {
   const region = new RegExp('<'+tag+'>[\\s\\S]*?</'+tag+'>');
