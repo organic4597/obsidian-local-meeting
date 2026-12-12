@@ -8,6 +8,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-black)](docs/INSTALL.ko.md)
 
+[![Local Meeting — 실제 회의 녹음과 전사, AI 정리 시연 보기](site/preview.png)](https://organic4597.github.io/obsidian-local-meeting/#demo)
+
+**[25초 시연 보기](https://organic4597.github.io/obsidian-local-meeting/#demo) · [설정 화면 둘러보기](https://organic4597.github.io/obsidian-local-meeting/#tour) · [설치 시작](https://organic4597.github.io/obsidian-local-meeting/#install) · [최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest)**
+
+녹음·전사·화자 구분은 Mac에서 처리합니다. 외부 AI로 회의를 정리하면 해당 서비스에 텍스트가 전송됩니다.
+
 [English Overview](#english-overview) · [Full English Guide](README.en.md) · [한국어 안내](#왜-local-meeting인가요) · [설치 가이드](docs/INSTALL.ko.md) · [개인정보·권한 안내](docs/PRIVACY.ko.md) · [개발자 문서](docs/DEVELOPMENT.md)
 
 ---
