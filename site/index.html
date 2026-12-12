@@ -2,66 +2,51 @@
 <html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Local Meeting — Obsidian 한국어 회의록</title>
-<meta name="description" content="Mac에서 한국어 회의를 실시간으로 전사하고, 발언과 필기를 Obsidian에 남기세요. 실제 시연과 설치 방법을 확인하세요.">
+<title data-en="Local Meeting — Korean meeting notes for Obsidian">Local Meeting — Obsidian 한국어 회의록</title>
+<meta name="description" data-en="Transcribe Korean meetings on your Mac while you take notes in Obsidian. Watch the demo and learn how to install Local Meeting." content="Mac에서 한국어 회의를 실시간으로 전사하고, 발언과 필기를 Obsidian에 남기세요. 실제 시연과 설치 방법을 확인하세요.">
 <meta property="og:image" content="https://organic4597.github.io/obsidian-local-meeting/media/cover.png">
 <link rel="icon" href="wave.svg">
 <link rel="stylesheet" href="astryx.css">
-<link rel="stylesheet" href="style.css">
-<header><nav><div class="astryx-stack x78zum5 x1q0g3np xty4p9g xtx9w7w x6s0dn4" data-direction="horizontal" data-gap="4"><a class="brand" href="./"><img src="wave.svg" width="36" alt="" loading="lazy"/>Local Meeting</a><a href="#tour">설정 둘러보기</a><a href="#install">설치 방법</a><a href="https://github.com/organic4597/obsidian-local-meeting">GitHub ↗</a></div></nav></header>
+<link rel="stylesheet" href="style.css?v=languages">
+<header><nav><div class="astryx-stack x78zum5 x1q0g3np xty4p9g xtx9w7w x6s0dn4" data-direction="horizontal" data-gap="4"><a class="brand" href="./"><img src="wave.svg" width="36" alt="" loading="lazy"/>Local Meeting</a><a href="#tour" data-en="Settings">설정 둘러보기</a><a href="#install" data-en="Install">설치 방법</a><a href="https://github.com/organic4597/obsidian-local-meeting">GitHub ↗</a><fieldset class="languages" aria-label="언어 / Language"><button lang="ko" aria-pressed="true">한국어</button><button lang="en" aria-pressed="false">English</button></fieldset></div></nav></header>
 <main>
 <section class="hero" id="demo">
 <article>
-<small>OBSIDIAN PLUGIN</small>
-<h1>회의는 녹음하고,<br><em>생각은 필기로.</em></h1>
-<p>한국어 대화를 Mac에서 실시간으로 받아씁니다. 회의 중에는 자유롭게 메모하고, 끝나면 화자별 발언과 결정 사항을 Obsidian에서 확인하세요.</p>
-<a class="primary" href="#install">설치하기 ↓</a><a class="secondary" href="https://github.com/organic4597/obsidian-local-meeting/releases/latest">최신 릴리스 ↗</a>
+<small data-en="OBSIDIAN PLUGIN">옵시디언 플러그인</small>
+<h1 data-en="Record the talk.<br><em>Write your ideas.</em>">회의는 녹음하고,<br><em>생각은 필기로.</em></h1>
+<p data-en="Transcribe Korean conversations on your Mac as you take notes. After the meeting, review who said what and what was decided, right in Obsidian.">한국어 대화를 Mac에서 실시간으로 받아씁니다. 회의 중에는 자유롭게 메모하고, 끝나면 화자별 발언과 결정 사항을 Obsidian에서 확인하세요.</p>
+<a class="primary" href="#install" data-en="Get started ↓">설치하기 ↓</a><a class="secondary" data-en="Latest release ↗" href="https://github.com/organic4597/obsidian-local-meeting/releases/latest">최신 릴리스 ↗</a>
 <aside>Apple Silicon Mac · macOS 15+ · Obsidian 1.13+</aside>
 </article>
 <figure>
 <section class="player">
-<strong>Local Meeting <i> / </i> 실제 사용 화면</strong>
-<video controls muted playsinline preload="metadata" poster="media/cover.png" aria-label="실시간 전사와 화자 분석, AI 정리를 보여주는 10초 무음 배속 시연" src="media/demo.mp4?v=10s"></video>
-<button id="play" aria-label="시연 재생">▶　10초 시연 보기</button>
+<strong data-en="Local Meeting <i> / </i> Demo in Korean">Local Meeting <i> / </i> 실제 사용 화면</strong>
+<video data-label="10-second preview of live transcription, speaker detection and an AI summary, shown at increased speed" controls muted playsinline preload="metadata" poster="media/cover.png" aria-label="실시간 전사와 화자 분석, AI 정리를 보여주는 10초 무음 배속 시연" src="media/demo.mp4?v=10s"></video>
+<button id="play" data-label="Play demo" data-en="▶　10-sec demo" aria-label="시연 재생">▶　10초 시연 보기</button>
 </section>
-<figcaption><div class="astryx-stack x78zum5 x1q0g3np xak3so x1x7z4sm x6s0dn4" data-direction="horizontal" data-gap="2"><button data-time="0">00:00　전사</button><button data-time="4">00:04　화자 구분</button><button data-time="6">00:06　AI 정리</button></div></figcaption>
+<figcaption><div class="astryx-stack x78zum5 x1q0g3np xak3so x1x7z4sm x6s0dn4" data-direction="horizontal" data-gap="2"><button data-time="0" data-en="00:00 Transcript">00:00　전사</button><button data-time="4" data-en="00:04 Speakers">00:04　화자 구분</button><button data-time="6" data-en="00:06 Summary">00:06　AI 정리</button></div></figcaption>
 </figure>
 </section>
 <section id="tour">
-<article><small>WORKFLOW</small><h2>내 회의에 맞는 설정</h2>
+<article><small data-en="WORKFLOW">사용 방법</small><h2 data-en="Tailor your meeting notes">내 회의에 맞는 설정</h2>
 <section id="options">
-<button aria-pressed="true" data-img="02">전사와 화자 구분<output>같은 화자의 발언을 몇 초 간격으로 나눌지 정하세요. 화자 분석은 녹음이 끝난 뒤에도 실행할 수 있습니다.</output></button>
-<button aria-pressed="false" data-img="03">AI 정리와 문장 교정<output>정리에 사용할 모델과 문장 교정 규칙을 고르세요. 외부 AI를 선택하면 정리할 텍스트가 해당 서비스로 전송됩니다.</output></button>
-<button aria-pressed="false" data-img="10">회의별 템플릿<output>팀 회의와 일대일 면담에 서로 다른 양식을 지정하거나 나만의 템플릿을 만들 수 있습니다.</output></button>
-<button aria-pressed="false" data-img="14">요약과 후속 작업<output>인물별 발언 요약, 결정 사항, 할 일, 일정 후보 중 필요한 항목을 선택하세요.</output></button>
+<button aria-pressed="true" data-img="02" data-en="Transcription and speakers<output>Choose how long a speaker can pause before a new paragraph starts. You can run speaker detection after recording.</output>">전사와 화자 구분<output>같은 화자의 발언을 몇 초 간격으로 나눌지 정하세요. 화자 분석은 녹음이 끝난 뒤에도 실행할 수 있습니다.</output></button>
+<button aria-pressed="false" data-img="03" data-en="AI summaries and editing<output>Choose a model and editing rules. If you select an external AI service, it receives the text you ask it to summarize.</output>">AI 정리와 문장 교정<output>정리에 사용할 모델과 문장 교정 규칙을 고르세요. 외부 AI를 선택하면 정리할 텍스트가 해당 서비스로 전송됩니다.</output></button>
+<button aria-pressed="false" data-img="10" data-en="Meeting templates<output>Use different formats for team meetings and one-on-ones, or build your own template.</output>">회의별 템플릿<output>팀 회의와 일대일 면담에 서로 다른 양식을 지정하거나 나만의 템플릿을 만들 수 있습니다.</output></button>
+<button aria-pressed="false" data-img="14" data-en="Summaries and follow-ups<output>Choose which sections to include, from speaker summaries and decisions to tasks and proposed dates.</output>">요약과 후속 작업<output>인물별 발언 요약, 결정 사항, 할 일, 일정 후보 중 필요한 항목을 선택하세요.</output></button>
 </section></article>
-<a id="shot" href="media/02.webp" target="_blank" rel="noopener"><img src="media/02.webp" alt="전사와 화자 구분 설정"><aside>설정 화면 크게 보기 ↗</aside></a>
+<a id="shot" href="media/02.webp" target="_blank" rel="noopener"><img src="media/02.webp" alt="전사와 화자 구분 설정"><aside data-en="Enlarge screenshot (Korean) ↗">설정 화면 크게 보기 ↗</aside></a>
 </section>
-<section id="install"><small>QUICK START</small><h2>처음 설치할 때</h2>
-<p>Apple Silicon Mac · macOS 15 이상 · Obsidian 1.13 이상 · 메모리 16GB 이상 · 여유 공간 약 4.5GB</p>
+<section id="install"><small data-en="QUICK START">설치 안내</small><h2 data-en="Install Local Meeting">처음 설치할 때</h2>
+<p data-en="Apple Silicon Mac · macOS 15+ · Obsidian 1.13+ · 16 GB RAM minimum · About 4.5 GB of free space">Apple Silicon Mac · macOS 15 이상 · Obsidian 1.13 이상 · 메모리 16GB 이상 · 여유 공간 약 4.5GB</p>
 <ol>
-<li><h3>플러그인 추가</h3>Obsidian 커뮤니티 플러그인에서 BRAT을 설치하고 켭니다. BRAT의 Add Beta plugin에 아래 주소를 입력하고 Local Meeting을 활성화하세요.<code>organic4597/obsidian-local-meeting</code></li>
-<li><h3>음성 엔진 설치</h3><a href="https://github.com/organic4597/obsidian-local-meeting/releases/latest">최신 릴리스 ↗</a>에서 support로 표시된 macos-arm64.zip을 풀고 Install Local Meeting Support.command를 실행하세요. 화자 구분을 쓰려면 <a href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md">모델 인증 안내</a>도 확인하세요.</li>
-<li><h3>첫 회의 시작</h3>Local Meeting 설정에서 엔진 연결과 저장 폴더를 확인하세요. 참석자의 녹음 동의를 받은 뒤 새 회의를 열고 녹음을 시작하세요.</li>
+<li data-en="&lt;h3&gt;Enable the plugin&lt;/h3&gt;Install and enable BRAT from the community plugins in Obsidian. Choose Add Beta plugin, paste the repository below and enable Local Meeting.&lt;code&gt;organic4597/obsidian-local-meeting&lt;/code&gt;"><h3>플러그인 추가</h3>Obsidian 커뮤니티 플러그인에서 BRAT을 설치하고 켭니다. BRAT의 Add Beta plugin에 아래 주소를 입력하고 Local Meeting을 활성화하세요.<code>organic4597/obsidian-local-meeting</code></li>
+<li data-en="&lt;h3&gt;Install the speech engine&lt;/h3&gt;Download the support ZIP from the &lt;a href=&quot;https://github.com/organic4597/obsidian-local-meeting/releases/latest&quot;&gt;latest release ↗&lt;/a&gt;. Unzip it and run Install Local Meeting Support.command. For speaker detection, follow the &lt;a href=&quot;https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md#2-install-the-speech-engine&quot;&gt;model access instructions&lt;/a&gt;."><h3>음성 엔진 설치</h3><a href="https://github.com/organic4597/obsidian-local-meeting/releases/latest">최신 릴리스 ↗</a>에서 support로 표시된 macos-arm64.zip을 풀고 Install Local Meeting Support.command를 실행하세요. 화자 구분을 쓰려면 <a href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md">모델 인증 안내</a>도 확인하세요.</li>
+<li data-en="&lt;h3&gt;Start a meeting&lt;/h3&gt;Check the engine connection and notes folder in Local Meeting settings. Get consent from participants, then start recording."><h3>첫 회의 시작</h3>Local Meeting 설정에서 엔진 연결과 저장 폴더를 확인하세요. 참석자의 녹음 동의를 받은 뒤 새 회의를 열고 녹음을 시작하세요.</li>
 </ol>
-<a class="primary" href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md">전체 설치 가이드 ↗</a>
+<a class="primary" data-en="Full installation guide ↗" data-link="https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md#install" href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md">전체 설치 가이드 ↗</a>
 </section>
 </main>
-<footer><b>Local Meeting</b><a href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/PRIVACY.ko.md">개인정보 처리</a><a href="https://github.com/organic4597/obsidian-local-meeting/issues">문제 신고</a><a href="https://github.com/organic4597/obsidian-local-meeting/blob/main/LICENSE">MIT</a></footer>
-<script>
-const video=document.querySelector('video'), play=document.querySelector('#play');
-play.onclick=()=>video.play();
-video.onplay=()=>play.hidden=true;
-video.onended=()=>play.hidden=false;
-for(const button of document.querySelectorAll('[data-time]')) button.onclick=()=>{
- video.currentTime=Number(button.dataset.time); video.play();
-};
-const shot=document.querySelector('#shot');
-for(const button of document.querySelectorAll('[data-img]')) button.onclick=()=>{
- document.querySelector('[aria-pressed=true]').setAttribute('aria-pressed','false');
- button.setAttribute('aria-pressed','true');
- shot.href=shot.firstChild.src='media/'+button.dataset.img+'.webp';
- shot.firstChild.alt=button.firstChild.textContent+' 설정';
-};
-</script>
+<footer><b>Local Meeting</b><a data-en="Privacy" data-link="https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md#storage-and-privacy" href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/PRIVACY.ko.md">개인정보 처리</a><a href="https://github.com/organic4597/obsidian-local-meeting/issues" data-en="Report an issue">문제 신고</a><a href="https://github.com/organic4597/obsidian-local-meeting/blob/main/LICENSE">MIT</a></footer>
+<script src="language.js?v=2"></script>
 </html>
