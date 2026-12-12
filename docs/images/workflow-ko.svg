@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="556" viewBox="0 0 920 556">
+<rect width="920" height="556" rx="24" fill="#171620"/>
+<g font-family="Apple SD Gothic Neo, sans-serif">
+<path d="M78 96 V460" stroke="#63597f" stroke-width="3"/>
+<path d="M70 183l8 8 8-8M70 357l8 8 8-8" stroke="#c7b9fe" stroke-width="3" fill="none"/>
+<g transform="translate(78 104)">
+<circle r="36" fill="#292638" stroke="#c6b0ff" stroke-width="2"/>
+<path d="M-19 -3v6M-10 -11v22M0 -19v38M10 -9v18M19 -4v8" stroke="#c6b0ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<text x="62" y="9" font-size="26" font-weight="bold" fill="#c6b0ff">회의 중</text>
+<text x="205" y="-31" font-size="32" font-weight="bold" fill="white">녹음과 필기</text>
+<text x="205" y="12" font-size="25" fill="#d9d8e5">마이크와 앱 소리를 한 파일에 녹음합니다.</text>
+<text x="205" y="48" font-size="25" fill="#d9d8e5">실시간 전사를 보며 노트에 직접 필기합니다.</text></g>
+<g transform="translate(78 278)">
+<circle r="36" fill="#292638" stroke="#92d6ff" stroke-width="2"/>
+<path d="M-15 16v-2a15 10 0 0 1 30 0v2 M-8 -10a8 8 0 1 0 16 0a8 8 0 1 0 -16 0" stroke="#92d6ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<text x="62" y="9" font-size="26" font-weight="bold" fill="#92d6ff">종료 후</text>
+<text x="205" y="-31" font-size="32" font-weight="bold" fill="white">발언자 확인</text>
+<text x="205" y="12" font-size="25" fill="#d9d8e5">화자 구분을 켜면 발언마다 화자가 표시됩니다.</text>
+<text x="205" y="48" font-size="25" fill="#d9d8e5">녹음을 다시 듣고 이름과 내용을 고칠 수 있습니다.</text></g>
+<g transform="translate(78 452)">
+<circle r="36" fill="#292638" stroke="#84e5cb" stroke-width="2"/>
+<path d="M-17 -13h34v30h-34zM-17 -4h34M-9 -18v9M9 -18v9M-6 6l5 5 8-9" stroke="#84e5cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<text x="62" y="9" font-size="26" font-weight="bold" fill="#84e5cb">선택</text>
+<text x="205" y="-31" font-size="32" font-weight="bold" fill="white">요약과 일정</text>
+<text x="205" y="12" font-size="25" fill="#d9d8e5">AI로 결정 사항과 할 일을 정리합니다.</text>
+<text x="205" y="48" font-size="25" fill="#d9d8e5">확인한 일정만 Mac 캘린더에 저장합니다.</text></g>
+</g></svg>
