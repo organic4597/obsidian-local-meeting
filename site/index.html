@@ -48,25 +48,5 @@
 </section>
 </main>
 <footer><b>Local Meeting</b><a data-en="Privacy" data-link="https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md#storage-and-privacy" href="https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/PRIVACY.ko.md">개인정보 처리</a><a href="https://github.com/organic4597/obsidian-local-meeting/issues" data-en="Report an issue">문제 신고</a><a href="https://github.com/organic4597/obsidian-local-meeting/blob/main/LICENSE">MIT</a></footer>
-<script>
-const video=document.querySelector('video'), play=document.querySelector('#play');
-play.onclick=()=>video.play();
-video.onplay=()=>play.hidden=true;
-video.onended=()=>play.hidden=false;
-for(const button of document.querySelectorAll('[data-time]')) button.onclick=()=>{
- video.currentTime=Number(button.dataset.time); video.play();
-};
-const shot=document.querySelector('#shot');
-for(const button of document.querySelectorAll('[data-img]')) button.onclick=()=>{
- document.querySelector('#options [aria-pressed=true]').setAttribute('aria-pressed','false');
- button.setAttribute('aria-pressed','true');
- shot.href=shot.firstChild.src='media/'+button.dataset.img+'.webp';
- updateAlt();
-};
-function updateAlt() {
- const name=document.querySelector('#options [aria-pressed=true]').firstChild.textContent;
- shot.firstChild.alt=name+(document.documentElement.lang==='en'?' settings (Korean)':' 설정');
-}
-</script>
-<script src="language.js"></script>
+<script src="language.js?v=2"></script>
 </html>
