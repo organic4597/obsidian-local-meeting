@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="556" viewBox="0 0 920 556">
+<rect width="920" height="556" rx="24" fill="#171620"/>
+<g font-family="Apple SD Gothic Neo, sans-serif">
+<path d="M78 96 V460" stroke="#63597f" stroke-width="3"/>
+<path d="M70 183l8 8 8-8M70 357l8 8 8-8" stroke="#c7b9fe" stroke-width="3" fill="none"/>
+<g transform="translate(78 104)">
+<circle r="36" fill="#292638" stroke="#c6b0ff" stroke-width="2"/>
+<path d="M-19 -3v6M-10 -11v22M0 -19v38M10 -9v18M19 -4v8" stroke="#c6b0ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<text x="62" y="9" font-size="26" font-weight="bold" fill="#c6b0ff">Live</text>
+<text x="205" y="-31" font-size="32" font-weight="bold" fill="white">Record and take notes</text>
+<text x="205" y="12" font-size="25" fill="#d9d8e5">Capture your mic and app audio in one file.</text>
+<text x="205" y="48" font-size="25" fill="#d9d8e5">Type in the note alongside the live transcript.</text></g>
+<g transform="translate(78 278)">
+<circle r="36" fill="#292638" stroke="#92d6ff" stroke-width="2"/>
+<path d="M-15 16v-2a15 10 0 0 1 30 0v2 M-8 -10a8 8 0 1 0 16 0a8 8 0 1 0 -16 0" stroke="#92d6ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<text x="62" y="9" font-size="26" font-weight="bold" fill="#92d6ff">Review</text>
+<text x="205" y="-31" font-size="32" font-weight="bold" fill="white">Check speaker labels</text>
+<text x="205" y="12" font-size="25" fill="#d9d8e5">Enable speaker detection to label each turn.</text>
+<text x="205" y="48" font-size="25" fill="#d9d8e5">Replay the audio and correct names or text.</text></g>
+<g transform="translate(78 452)">
+<circle r="36" fill="#292638" stroke="#84e5cb" stroke-width="2"/>
+<path d="M-17 -13h34v30h-34zM-17 -4h34M-9 -18v9M9 -18v9M-6 6l5 5 8-9" stroke="#84e5cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<text x="62" y="9" font-size="26" font-weight="bold" fill="#84e5cb">Optional</text>
+<text x="205" y="-31" font-size="32" font-weight="bold" fill="white">Summarize and schedule</text>
+<text x="205" y="12" font-size="25" fill="#d9d8e5">Use AI to list decisions and action items.</text>
+<text x="205" y="48" font-size="25" fill="#d9d8e5">Save confirmed events to your Mac calendar.</text></g>
+</g></svg>
