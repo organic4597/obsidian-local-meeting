@@ -1,3 +1,22 @@
+const video=document.querySelector('video'), play=document.querySelector('#play');
+play.onclick=()=>video.play();
+video.onplay=()=>play.hidden=true;
+video.onended=()=>play.hidden=false;
+for(const button of document.querySelectorAll('[data-time]')) button.onclick=()=>{
+ video.currentTime=Number(button.dataset.time); video.play();
+};
+const shot=document.querySelector('#shot');
+for(const button of document.querySelectorAll('[data-img]')) button.onclick=()=>{
+ document.querySelector('#options [aria-pressed=true]').setAttribute('aria-pressed','false');
+ button.setAttribute('aria-pressed','true');
+ shot.href=shot.firstChild.src='media/'+button.dataset.img+'.webp';
+ updateAlt();
+};
+function updateAlt() {
+ const name=document.querySelector('#options [aria-pressed=true]').firstChild.textContent;
+ shot.firstChild.alt=name+(document.documentElement.lang==='en'?' settings (Korean)':' 설정');
+}
+
 // Only the two bundled translations are accepted. Shared links override saved preferences.
 const key = 'local-meeting.language';
 const url = new URL(location.href);
