@@ -169,8 +169,8 @@ def start_parent_watch(initial_ppid=None,interval=0.5,on_orphan=None):
     threading.Thread(target=watch_ppid,daemon=True).start()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--remote-count',type=int,default=0);p.add_argument('--remote-mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');args=p.parse_args()
     if args.watch_parent:start_parent_watch()
     def emit(event):print(json.dumps(event,ensure_ascii=False),flush=True)
-    try:run(args.session,args.model,args.count,args.mode,emit,args.output_root)
+    try:run(args.session,args.model,args.count,args.mode,emit,args.output_root,args.remote_count,args.remote_mode)
     except Exception as e:emit({'type':'error','message':f'Community-1 화자 처리 실패: {e}'});sys.exit(1)
