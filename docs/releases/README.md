@@ -6,6 +6,7 @@ Git 커밋 및 검증 기록을 기준으로 소급 작성했습니다. [GitHub 
 
 0.16.0부터는 GitHub Release를 원본으로 링크합니다.
 
+- [0.19.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.19.0) — 시각적 앱 선택, 소스 분리 캡처·로컬/온라인 화자 귀속 (실제 앱 E2E 별도)
 - [0.18.2](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.2) — 플러그인 업데이트 시 기존 동반 지원 번들 재사용
 - [0.18.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.1) — 사이드바 유휴 상태 로딩 바 표시 수정
 - [0.18.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.0) — 로컬 LLM, AI 정리 프리셋, 활성 문서 정리, 구조화 오류 로그

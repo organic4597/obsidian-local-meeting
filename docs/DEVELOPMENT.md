@@ -96,7 +96,7 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 - `main`: 정식 배포 기준 브랜치 (PR 및 CI 통과 필수)
 - `develop`: 개발 통합 브랜치
 - `release/<버전>`: 릴리즈 준비 브랜치
-- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.18.2`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
+- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.19.0`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
   - 선택적으로 저장소 Secrets에 Apple Developer 서명 자격정보(`APPLE_SIGNING_IDENTITY` 등)를 등록하면 Developer ID 서명 단계가 활성화됩니다. Secrets가 없으면 ad-hoc 서명을 사용합니다.
   - 현재 워크플로에는 `notarytool`·스테이플링·`spctl --assess`가 없습니다. 따라서 Apple 공증과 Gatekeeper 경고 제거는 아직 완료되지 않았으며, 설치 문서의 우클릭→열기 안내가 계속 필요합니다.
 

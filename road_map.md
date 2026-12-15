@@ -1,6 +1,6 @@
 # Local Meeting 개발 로드맵 (v0.16.0 → v1.0.0 개정판)
 
-> 기준일: 2026-12-15 · 기준 브랜치: `develop` (정식 공개본 `0.18.2`, 미출시 복구·UX 수정 2건 포함 · 관리 계정: `organic4597`)
+> 기준일: 2026-12-16 · 기준 브랜치: `develop` (정식 공개본 `0.19.0` · 관리 계정: `organic4597`)
 >
 > 대상 환경: Apple Silicon macOS 15+ · Obsidian Desktop (1~2인 메인테이너 기준)
 >
@@ -41,7 +41,7 @@
 | **P1-1** | `v0.17.0` | **[R3]** Swift 코어오디오 장치 변경 감지·재초기화 + IPC 이벤트 계약 픽스처 고정 `[완료]` | **에어팟 탈착 등 입력 장치 전환 방어** + 중단 세션 자동 복구 안내 `[완료]` | 약 2주 | `native/`, `worker/`, `src/`, `tests/` |
 | **P1-2** | `v0.17.x` | **[R4]** 릴리즈 빌드·서명·공증 파이프라인 자동화 **[부분 완료]** | **Apple 코드 서명·공증(Notarization)** + 외부 설치기 비개발자 온보딩 UX 개선 **[부분 완료]** — Developer ID 서명 훅·설치기 UX는 반영, 공증·스테이플링·비터미널 설치는 잔여 | 약 2~3주 | `native/`, `installer/`, `scripts/`, `.github/` |
 | **P1-3** | `v0.17.0` | **[R4-b]** 후처리 파이프라인 화자 구분 분기(`diarization: on/off`) 및 런타임 준비 검사 모드별 분리 `[완료]` | **화자 구분 On/Off (전사·요약 전용 고속 모드)** + **Cohere Transcribe 2 (2B 8-bit MLX) 기본 ASR 교체** `[완료]` | 약 1주 | `src/`, `worker/`, `tests/` |
-| **P1-4** | `v0.19.0` | 소스 사이드카 WAV·매니페스트 + 앱 그룹/다중 PID + 시각적 앱 피커 **[부분 완료]** | **로컬/온라인 소스 분리 화자 귀속** — 마이크 쪽 인원수 설정 재사용, 온라인 인원 자동 추정, 브라우저 확장·탭 캡처 제외 **[부분 완료]** — 구현 브랜치 자동 검증 통과, 실제 앱 E2E·병합 잔여 | 약 2~3주 | `native/`, `worker/`, `src/`, `tests/` |
+| **P1-4** | `v0.19.0` | 소스 사이드카 WAV·매니페스트 + 앱 그룹/다중 PID + 시각적 앱 피커 **[부분 완료]** | **로컬/온라인 소스 분리 화자 귀속** — 마이크 쪽 인원수 설정 재사용, 온라인 인원 자동 추정, 브라우저 확장·탭 캡처 제외 **[부분 완료]** — 0.19.0 릴리스 포함, 실제 앱 E2E 잔여 | 약 2~3주 | `native/`, `worker/`, `src/`, `tests/` |
 | **P2-1** | `v0.18.0` | **[R5]** 제공자 분기 및 로컬 LLM용 스키마 완화/재시도 계층 **[완료]** | **로컬 LLM(Ollama / MLX-LM) 순차 요약 백엔드** (완전 오프라인 요약 완결성) **[완료]** — 0.18.0에 localhost 연결부·2단계 프리셋 라우팅·캐시 격리 반영 | 약 2~3주 | `src/`, `tests/` |
 | **P2-2** | `v0.18.x` | **[R6]** 후처리 선점(Graceful Preemption) 신호 및 파생 파일 무결성 검증 정리기 **[부분 완료]** | **사양별 후처리 스케줄러(선점 / 24GB+ Opt-in 병렬)** + 완료 세션 `queue/*.pcm` 선택 정리 **[부분 완료]** — 스케줄러·선점은 구현, PCM 정리·16GB/24GB 실측은 잔여 | 약 1.5~2주 | `src/`, `worker/` |
 | **P2-3** | `v0.19.0` | `CalendarBridge.swift` 이벤트 `attendees` 필드 확장 **[미착수]** | **EventKit 참석자 명단 연계 화자 프로필 후보 부스팅** (원클릭 승인 UI) **[미착수]** | 약 1~2주 | `native/`, `src/` |
@@ -49,7 +49,7 @@
 
 ### 2026-12-15 기준 잔여 실행 순서
 
-1. **P1-4 검증·수동 E2E (현재 작업)**: 구현 브랜치의 자동 검증은 통과했습니다. 실제 앱 선택·권한·화자 분리·장시간 측정을 마친 뒤 `develop` 병합을 검토합니다. 브라우저 확장과 탭 단위 캡처는 제외합니다.
+1. **P1-4 수동 E2E (현재 작업)**: 0.19.0에 구현을 포함했습니다. 실제 앱 선택·권한·화자 분리·장시간 측정을 마쳐야 완료로 전환합니다. 브라우저 확장과 탭 단위 캡처는 제외합니다.
 2. **P1-2 마감**: `notarytool`·스테이플링·`spctl --assess`를 릴리즈 게이트에 추가하고, 초기화된 Apple Silicon Mac에서 설치→자동 재연결→업데이트→복구를 검증합니다.
 3. **P2-2 잔여 마감**: `recording.wav` SHA-256 검증 후 완료 세션의 `queue/*.pcm`과 `sources/*.wav`를 선택 정리하는 옵션을 추가하고, 16GB/24GB 피크 RSS·오디오 드롭 실측을 기록합니다.
 4. **P2-3 구현**: EventKit 참석자 → 캘린더 이벤트 모델 → 음성 프로필 후보 부스팅 → 원클릭 승인 UI를 연결합니다.
@@ -119,7 +119,7 @@
 - **DoD**: 화자 구분 Off로 회의 종료 시 Community-1 프로세스 기동 0회 및 즉시 요약 가능; 동일 세션 사후 재분석 시 기존 필기·수동 수정 보호 유지; Community-1 미설치 상태에서도 Off 모드 녹음·전사 정상 통과.
 
 #### [P1-4] 시각적 앱 선택과 로컬/온라인 소스 분리 화자 귀속 (`v0.19.0`)
-- **현재 상태 (2026-12-16)**: 구현 브랜치 `feature/source-separated-capture`에서 자동 검증을 통과했습니다. TypeScript **249건**, Python **119건**, `lint:community`, 플러그인 빌드, 배포 패키지, native 빌드가 통과했습니다. 실제 Obsidian GUI·권한·앱별 녹음·30~60분 E2E와 `develop` 병합은 남아 있습니다. 설계는 [source-separated-capture-design.md](docs/superpowers/specs/2026-12-15-source-separated-capture-design.md), 계획은 [visual-app-picker.md](docs/superpowers/plans/2026-12-15-visual-app-picker.md)와 [source-separated-diarization.md](docs/superpowers/plans/2026-12-15-source-separated-diarization.md)를 따릅니다.
+- **현재 상태 (2026-12-16)**: `feature/source-separated-capture`를 `develop`에 병합하고 0.19.0 릴리스에 포함했습니다. 병합 후 TypeScript **251건**, Python **119건**, `lint:community`, 플러그인 빌드, 배포 패키지, native 빌드가 통과했습니다. 실제 Obsidian GUI·권한·앱별 녹음·30~60분 E2E는 남아 있습니다. 설계는 [source-separated-capture-design.md](docs/superpowers/specs/2026-12-15-source-separated-capture-design.md), 계획은 [visual-app-picker.md](docs/superpowers/plans/2026-12-15-visual-app-picker.md)와 [source-separated-diarization.md](docs/superpowers/plans/2026-12-15-source-separated-diarization.md)를 따릅니다.
 - **시각적 앱 선택**: Core Audio가 보고하는 오디오 프로세스를 상위 앱으로 묶고 앱 아이콘·이름·창 제목·썸네일을 표시합니다. 썸네일을 사용할 수 없으면 아이콘 목록으로 대체하며 PID는 숨깁니다. 창을 선택해도 캡처는 프로세스 단위이므로 브라우저 탭 단위 캡처는 제공하지 않습니다.
 - **소스 분리 캡처**: 기존 모노 `recording.wav`와 ASR 큐를 유지하면서 `sources/microphone.wav`, `sources/system.wav`, `sources.json`을 추가합니다. ASR·재생·복구는 기존 믹스를 사용하고 화자 분석만 소스를 나눠 실행합니다.
 - **인원수 UX**: 시스템/앱 녹음에서 기존 `speakerCount`/`speakerCountMode`를 마이크 쪽 인원수로 적용합니다. 온라인 쪽은 기본 자동 추정이며 고급 설정으로 별도 지정할 수 있습니다.
