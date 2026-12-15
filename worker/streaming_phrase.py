@@ -1,11 +1,16 @@
 """One bounded contextual ASR phrase. Only final phrases advance the durable cursor."""
 import numpy as np
 
+try:
+    from .i18n import language_name
+except ImportError:
+    from i18n import language_name
+
 
 class StreamingPhrase:
     """Legacy stateful streaming wrapper for mlx_qwen3_asr.Session."""
 
-    def __init__(self, session, start, context):
+    def __init__(self, session, start, context, language='ko'):
         self.session = session
         self.start = start
         self.until = start
@@ -13,7 +18,7 @@ class StreamingPhrase:
         self.last_text = ''
         self.last_words = []
         self.state = session.init_streaming(
-            context='', language='Korean', chunk_size_sec=1., max_context_sec=24., reuse_window_prefix=True
+            context='', language=language_name(language), chunk_size_sec=1., max_context_sec=24., reuse_window_prefix=True
         )
 
     def step_seconds(self):
@@ -46,11 +51,12 @@ class GrowingPhrase:
     provisional updates, then runs a single word_timestamps=True decode on finish().
     """
 
-    def __init__(self, backend, start, transcript_mode='clean'):
+    def __init__(self, backend, start, transcript_mode='clean', language='ko'):
         self.backend = backend
         self.start = start
         self.until = start
         self.transcript_mode = transcript_mode
+        self.language = language
         self.rewrites = 0
         self.last_text = ''
         self.last_words = []
@@ -79,7 +85,7 @@ class GrowingPhrase:
             return self.last_text
         res = self.backend.transcribe(
             (buf, 16000),
-            language='ko',
+            language=self.language,
             word_timestamps=False,
             transcript_mode=self.transcript_mode,
         )
@@ -96,7 +102,7 @@ class GrowingPhrase:
             return self.last_text
         res = self.backend.transcribe(
             (buf, 16000),
-            language='ko',
+            language=self.language,
             word_timestamps=True,
             transcript_mode=self.transcript_mode,
         )

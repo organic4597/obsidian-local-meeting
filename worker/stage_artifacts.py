@@ -3,6 +3,11 @@ import hashlib,json,os,uuid,time,contextlib
 from pathlib import Path
 from quality import write_atomic
 
+try:
+    from .i18n import t
+except ImportError:
+    from i18n import t
+
 def digest_file(path):
     h=hashlib.sha256()
     with Path(path).open('rb') as f:
@@ -14,7 +19,7 @@ def model_digest(folder):
     for p in sorted(root.rglob('*')):
         if not p.is_file() or p.suffix not in ('.json','.yaml','.safetensors','.bin','.npz'):continue
         found=True;h.update(str(p.relative_to(root)).encode());h.update(digest_file(p).encode())
-    if not found:raise ValueError('모델 검증 파일이 없습니다.')
+    if not found:raise ValueError(t('모델 검증 파일이 없습니다.'))
     return h.hexdigest()
 
 @contextlib.contextmanager
@@ -25,7 +30,7 @@ def session_lock(root,name='.postprocess-compute.lock'):
     path=Path(root)/name;fd=os.open(path,os.O_CREAT|os.O_RDWR,0o600)
     with os.fdopen(fd,'r+') as f:
         try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:raise RuntimeError('이 회의의 다른 후처리가 실행 중입니다.')
+        except BlockingIOError:raise RuntimeError(t('이 회의의 다른 후처리가 실행 중입니다.'))
         try:
             f.seek(0);f.truncate();json.dump({'pid':os.getpid(),'token':str(uuid.uuid4())},f);f.flush();os.fsync(f.fileno())
             yield

@@ -1,3 +1,4 @@
+import {t as i18nT} from './i18n';
 import {readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 const SEMVER=/^(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9.-]+)?$/;
@@ -9,8 +10,8 @@ function compareSemverDesc(a:string,b:string){
 }
 /** Resolve user-installed support files. Prefers exact version, then latest installed companion, then plugin folder. Never installs or downloads code. */
 export function supportFile(pluginDirectory:string,home:string,version:string,relative:string){
- if(!SEMVER.test(version))throw new Error('지원 파일 버전이 올바르지 않습니다.');
- if(!/^(worker|native)\//.test(relative)||relative.split('/').some(p=>!p||p==='.'||p==='..')||relative.includes('\\'))throw new Error('지원 파일 경로가 올바르지 않습니다.');
+ if(!SEMVER.test(version))throw new Error(i18nT('지원 파일 버전이 올바르지 않습니다.'));
+ if(!/^(worker|native)\//.test(relative)||relative.split('/').some(p=>!p||p==='.'||p==='..')||relative.includes('\\'))throw new Error(i18nT('지원 파일 경로가 올바르지 않습니다.'));
  const supportRoot=join(home,'Library','Application Support','obsidian-local-meeting','runtime','support');
  const exact=join(supportRoot,version,relative);
  const candidates=[exact];

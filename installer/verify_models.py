@@ -1,7 +1,15 @@
 """Offline load checks, separate processes to avoid keeping multiple models in memory."""
+import importlib.util
 import json
 from pathlib import Path
 import sys
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('local_meeting_installer_i18n', HERE / 'i18n.py')
+i18n = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(i18n)
+i18n.set_language(i18n.detect_language())
+t = i18n.t
 
 kind, path = sys.argv[1:]
 if kind == 'asr':
@@ -27,7 +35,7 @@ elif kind == 'aligner':
 elif kind == 'community':
     import torch
     from pyannote.audio import Pipeline
-    assert torch.backends.mps.is_available(), 'Metal/MPS 가속을 사용할 수 없습니다.'
+    assert torch.backends.mps.is_available(), t('Metal/MPS 가속을 사용할 수 없습니다.')
     pipeline = Pipeline.from_pretrained(path)
     pipeline.to(torch.device('mps'))
     with torch.inference_mode():
@@ -35,4 +43,4 @@ elif kind == 'community':
     torch.mps.synchronize()
 else:
     raise ValueError('Unknown model')
-print(kind + ': offline check passed', flush=True)
+print(t('{kind}: offline check passed', kind=kind), flush=True)

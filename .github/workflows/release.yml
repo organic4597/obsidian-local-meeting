@@ -110,7 +110,7 @@ jobs:
           security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "${APPLE_CERT_PASSWORD:-}" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
-          for target in "dist/native/calendar-bridge" "dist/native/Local Meeting Audio.app"; do
+          for target in "dist/native/calendar-bridge" "dist/native/calendar-bridge-en" "dist/native/Local Meeting Audio.app"; do
             if [ -e "$target" ]; then
               codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$target"
               codesign --verify --deep --strict "$target"

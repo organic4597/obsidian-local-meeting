@@ -7,6 +7,11 @@ from quality import RevisionStore,write_atomic
 from dictionary import snapshot,validate_term,postprocess
 from store import Store
 
+try:
+    from .i18n import is_supported,set_language,t
+except ImportError:
+    from i18n import is_supported,set_language,t
+
 def committed_cursor(saved,cursor):
     return max(float(cursor),max((s['end']/1000 for s in saved if s.get('textState')=='stable'),default=0))
 
@@ -16,22 +21,25 @@ def live_speakers_enabled(config,*,done,resume,input_wav,realtime):
 
 def parse_app_pids(value):
     if value is None:return None
-    if not isinstance(value,str):raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+    if not isinstance(value,str):raise ValueError(t('선택한 앱의 프로세스 정보가 올바르지 않습니다.'))
     parts=value.split(',')
-    if not parts or len(parts)>64:raise ValueError('선택한 앱의 프로세스가 너무 많습니다.')
+    if not parts or len(parts)>64:raise ValueError(t('선택한 앱의 프로세스가 너무 많습니다.'))
     pids=[]
     for part in parts:
         token=part.strip()
-        if not token or not token.isascii() or not token.isdigit():raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+        if not token or not token.isascii() or not token.isdigit():raise ValueError(t('선택한 앱의 프로세스 정보가 올바르지 않습니다.'))
         pid=int(token)
-        if pid<=0 or pid>2147483647:raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+        if pid<=0 or pid>2147483647:raise ValueError(t('선택한 앱의 프로세스 정보가 올바르지 않습니다.'))
         if pid not in pids:pids.append(pid)
-    if not pids:raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+    if not pids:raise ValueError(t('선택한 앱의 프로세스 정보가 올바르지 않습니다.'))
     return pids
 
 def run(args,emit):
     root=Path(args.session).resolve();store=Store(root);store.recover();revisions=RevisionStore(store)
     config_path=root/'pipeline.json';config=json.loads(config_path.read_text())
+    language=config.get('language','ko')
+    if not is_supported(language):language='ko'
+    set_language(language)
     dictionary=config.get('dictionary',snapshot([]));dictionary=snapshot([validate_term(t) for t in dictionary.get('terms',[])],dictionary.get('project',''),root.name,dictionary.get('enabled',True))
     transcript_mode=config.get('transcriptMode','clean')
     if transcript_mode not in ('clean','verbatim'):transcript_mode='clean'
@@ -58,19 +66,19 @@ def run(args,emit):
     diarization_enabled=config.get('diarizationEnabled',True) is not False
     if live_speakers_enabled(config,done=done,resume=args.resume,input_wav=args.input_wav,realtime=realtime):
         from live_speakers import LiveSpeakers
-        try:live=LiveSpeakers(args,root)
-        except (OSError,ValueError):emit({'type':'status',**store.status(),'state':'화자 분석 준비 실패 · 텍스트 전사 계속'})
+        try:live=LiveSpeakers(args,root,language=language)
+        except (OSError,ValueError):emit({'type':'status',**store.status(),'state':t('화자 분석 준비 실패 · 텍스트 전사 계속')})
     def commands():
         for line in sys.stdin:
             try:
-                if len(line)>1_000_000:raise ValueError('너무 큰 명령')
+                if len(line)>1_000_000:raise ValueError(t('너무 큰 명령'))
                 c=json.loads(line)
-                if c.get('type') not in ('stop','retry','dictionary','ack','resend','suspect'):raise ValueError('지원하지 않는 명령')
+                if c.get('type') not in ('stop','retry','dictionary','ack','resend','suspect'):raise ValueError(t('지원하지 않는 명령'))
                 if c['type']=='stop':
                     try:cap.stop()
                     finally:inbox.put(c)
                 else:inbox.put(c)
-            except Exception:emit({'type':'error','message':'워커 명령을 읽지 못했습니다.'})
+            except Exception:emit({'type':'error','message':t('워커 명령을 읽지 못했습니다.')})
         try:cap.stop()
         except Exception:pass
         finally:inbox.put({'type':'stop'})
@@ -92,14 +100,14 @@ def run(args,emit):
                         previous=d['samples'];emit({'type':'capture_clock','session':root.name,'samples':d['samples'],'rate':d['sampleRate'],'wallTimeMs':d['captureWallTimeMs']})
                     cap.finished.wait(.5)
             threading.Thread(target=clocks,daemon=True).start()
-            emit({'type':'status',**store.status(),'state':'STT 모델 로딩 중 / 오디오 저장 중','diagnostics':cap.diagnostics})
+            emit({'type':'status',**store.status(),'state':t('STT 모델 로딩 중 / 오디오 저장 중'),'diagnostics':cap.diagnostics})
             with contextlib.redirect_stdout(sys.stderr):
                 from asr_backend import load_asr_backend
                 session=load_asr_backend(str(Path(args.model).resolve()),transcript_mode=transcript_mode)
             config={**config,'asrModelType':session.model_type,'nativeWordTimestamps':session.supports_native_word_timestamps};write_atomic(config_path,config)
             from pcm import read_pcm,slice_recording
             context=''
-            if streaming and not session.supports_streaming:raise RuntimeError('설치된 STT 라이브러리에 스트리밍 API가 없습니다. 실행 환경을 업데이트해 주세요.')
+            if streaming and not session.supports_streaming:raise RuntimeError(t('설치된 STT 라이브러리에 스트리밍 API가 없습니다. 실행 환경을 업데이트해 주세요.'))
             emit({'type':'ready','session':root.name})
             while True:
                 while not inbox.empty():
@@ -152,7 +160,7 @@ def run(args,emit):
                             if streaming:
                                 from streaming_phrase import GrowingPhrase,StreamingPhrase
                                 if phrase is None:
-                                    phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode) if session.model_type=='cohere_asr_v2' else StreamingPhrase(session.session,a,context)
+                                    phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode,language=language) if session.model_type=='cohere_asr_v2' else StreamingPhrase(session.session,a,context,language=language)
                                 a=phrase.start
                                 step=phrase.step_seconds()
                                 target=max(phrase.until,b if closed else min(b,phrase.until+step))
@@ -169,7 +177,7 @@ def run(args,emit):
                             else:
                                 pcm=slice_recording(root,rows,a,b)
                                 with contextlib.redirect_stdout(sys.stderr):
-                                    result=session.transcribe((pcm,16000),language='ko',context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
+                                    result=session.transcribe((pcm,16000),language=language,context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
                                 raw=result.text.strip()
                                 native_words=list(getattr(result,'words',[]) or [])
                             from asr_guard import audible,hint_echo
@@ -195,30 +203,30 @@ def run(args,emit):
                             if value:emit({'type':'segment','session':root.name,'segment':value})
                             if not closed:did_work=True;continue
                             phrase=None
-                        except Exception as e:failed=True;emit({'type':'error','message':f'전사 실패. 원음은 보존됩니다: {e}'});break
+                        except Exception as e:failed=True;emit({'type':'error','message':t('전사 실패. 원음은 보존됩니다: {error}',error=e)});break
                     cursor=max(consumed,b);revisions.set('cursor',cursor);did_work=True
                 if not failed:
                     for r in rows:
                         if r[4]!='done' and r[3]/1000<=cursor+.02:store.complete(r[0],{'segments':[]})
-                emit({'type':'status',**store.status(),'state':'남은 텍스트 전사 중' if stopped else '녹음 중 · 텍스트 전사','pendingAudioSeconds':round(max(0,available-cursor),2),'diagnostics':{**cap.diagnostics,'updatePolicy':'streaming-1s' if streaming else 'endpoint-only','diarizationRealtime':bool(live),'liveSpeakerLagSeconds':round(max(0,available-live.processed),1) if live else None,'liveSpeakerError':live.error if live else ''}})
+                emit({'type':'status',**store.status(),'state':t('남은 텍스트 전사 중') if stopped else t('녹음 중 · 텍스트 전사'),'pendingAudioSeconds':round(max(0,available-cursor),2),'diagnostics':{**cap.diagnostics,'updatePolicy':'streaming-1s' if streaming else 'endpoint-only','diarizationRealtime':bool(live),'liveSpeakerLagSeconds':round(max(0,available-live.processed),1) if live else None,'liveSpeakerError':live.error if live else ''}})
                 if stopped and (failed or cursor>=available-.02):break
-                if stopped and not did_work:raise RuntimeError('남은 전사 범위를 확인하지 못했습니다. 원음을 보존합니다.')
+                if stopped and not did_work:raise RuntimeError(t('남은 전사 범위를 확인하지 못했습니다. 원음을 보존합니다.'))
                 if not did_work:
                     try:inbox.put(inbox.get(timeout=.2))
                     except queue.Empty:pass
             if failed:
                 from stage_artifacts import digest_file
-                emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'pipeline.json'),'status':'failed','message':'전사 실패 · 원음을 보존했습니다.'})
+                emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'pipeline.json'),'status':'failed','message':t('전사 실패 · 원음을 보존했습니다.')})
             if not failed:
                 revisions.export()
                 from stage_artifacts import digest_file
                 emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'transcript.json'),'status':'succeeded'})
             if not failed and session and config.get('retranscribeAfterStop') and not getattr(args,'capture_only',False):
                 try:
-                    emit({'type':'status',**store.status(),'state':'의심 구간 재전사 후보 생성 중'})
+                    emit({'type':'status',**store.status(),'state':t('의심 구간 재전사 후보 생성 중')})
                     from postprocess_rescan import run as post_rescan
                     post_rescan(root,args,emit,session)
-                except Exception as e:emit({'type':'status',**store.status(),'state':'재전사 후보 보류 · 처리 단계에서 다시 시도 가능','diagnostics':{**cap.diagnostics,'retranscriptionError':str(e)}})
+                except Exception as e:emit({'type':'status',**store.status(),'state':t('재전사 후보 보류 · 처리 단계에서 다시 시도 가능'),'diagnostics':{**cap.diagnostics,'retranscriptionError':str(e)}})
     except BaseException as e:
         failed=True
         emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':hashlib.sha256(str(root).encode()).hexdigest(),'status':'failed','message':str(e)})
@@ -235,8 +243,8 @@ def run(args,emit):
         def mark_cleanup_error(error):
             nonlocal failed
             failed=True
-        errors=cleanup([('오디오 종료',lambda:cap.stop() if not stopped else None),('화자 종료',lambda:live.close() if live else None),('큐 등록',drain),('전사 체크포인트',revisions.export),('메트릭',lambda:write_atomic(root/'metrics.json',{'schemaVersion':3,'failed':failed,'inference':times,'diarizationRealtime':bool(live),'audio_end_ms':max((r[3] for r in store.rows()),default=0),'peak_rss_bytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'diagnostics':cap.diagnostics})),('DB 종료',store.close)],mark_cleanup_error)
-        if errors:failed=True;emit({'type':'error','message':'정리 단계 오류 · 원음으로 복구 가능: '+'; '.join(errors)})
+        errors=cleanup([(t('오디오 종료'),lambda:cap.stop() if not stopped else None),(t('화자 종료'),lambda:live.close() if live else None),(t('큐 등록'),drain),(t('전사 체크포인트'),revisions.export),(t('메트릭'),lambda:write_atomic(root/'metrics.json',{'schemaVersion':3,'failed':failed,'inference':times,'diarizationRealtime':bool(live),'audio_end_ms':max((r[3] for r in store.rows()),default=0),'peak_rss_bytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'diagnostics':cap.diagnostics})),(t('DB 종료'),store.close)],mark_cleanup_error)
+        if errors:failed=True;emit({'type':'error','message':t('정리 단계 오류 · 원음으로 복구 가능: {errors}',errors='; '.join(errors))})
         phrase=None;session=None;gc.collect()
         if not done:
             try:

@@ -8,6 +8,11 @@ import wave
 from pathlib import Path
 from recording import ContinuousWav
 
+try:
+    from .i18n import t
+except ImportError:
+    from i18n import t
+
 class Capture:
     def __init__(self, root, emit, device=None, rate=16000, seconds=8):
         self.root=Path(root)
@@ -24,12 +29,12 @@ class Capture:
         self.failed_block=None
         self.stop_lock=threading.Lock()
         self.recording=None
-        self.diagnostics={'device':'준비 중','sampleRate':rate,'channels':1,'rmsDbfs':-120,'peakDbfs':-120,'clippedSamples':0,'samples':0,'inputErrors':0}
+        self.diagnostics={'device':t('준비 중'),'sampleRate':rate,'channels':1,'rmsDbfs':-120,'peakDbfs':-120,'clippedSamples':0,'samples':0,'inputErrors':0}
 
     def callback(self, data, frames, timing, status):
         if status:
             self.diagnostics['inputErrors']+=1
-            self.error=f'오디오 장치 데이터 손실: {status}'
+            self.error=t('오디오 장치 데이터 손실: {status}',status=status)
             self.stop_event.set()
         block=bytes(data)
         try:
@@ -38,7 +43,7 @@ class Capture:
             # Keep the first rejected block, then stop. Do not silently drop audio.
             if self.failed_block is None:
                 self.failed_block=block
-            self.error='디스크 기록이 녹음 속도를 따라가지 못해 녹음을 중지했습니다.'
+            self.error=t('디스크 기록이 녹음 속도를 따라가지 못해 녹음을 중지했습니다.')
             self.stop_event.set()
             import sounddevice as sd
             raise sd.CallbackStop
@@ -46,7 +51,7 @@ class Capture:
     def start(self):
         import sounddevice as sd
         if (self.root/'recording.wav').exists() or list(self.root.glob('audio-*.wav')) or list(self.root.glob('queue/audio-*.pcm')):
-            raise RuntimeError('기존 세션에는 추가 녹음할 수 없습니다. 새 회의를 시작하세요.')
+            raise RuntimeError(t('기존 세션에는 추가 녹음할 수 없습니다. 새 회의를 시작하세요.'))
         self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
         try:
             device=sd.query_devices(self.device,'input')
@@ -61,10 +66,10 @@ class Capture:
         self.thread.start()
 
     def import_wav(self, path, realtime=False):
-        self.diagnostics['device']='로컬 WAV 파일'
+        self.diagnostics['device']=t('로컬 WAV 파일')
         with wave.open(str(Path(path).resolve()),'rb') as source:
             if (source.getnchannels(),source.getsampwidth(),source.getframerate()) != (1,2,self.rate):
-                raise ValueError('입력 WAV는 16kHz mono PCM16 형식이어야 합니다.')
+                raise ValueError(t('입력 WAV는 16kHz mono PCM16 형식이어야 합니다.'))
             self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
             try:
                 offset=0
@@ -107,13 +112,13 @@ class Capture:
             if self.failed_block:self.recording.append(self.failed_block);data.extend(self.failed_block)
             if data: self.write_chunk(bytes(data),offset)
         except Exception as exc:
-            self.error=f'녹음 저장 실패: {exc}'
+            self.error=t('녹음 저장 실패: {error}',error=exc)
             self.stop_event.set()
         finally:
             try:
                 if self.recording:self.recording.close();self.recording=None
             except Exception as exc:
-                self.error=f'전체 녹음 저장 실패: {exc}';self.stop_event.set()
+                self.error=t('전체 녹음 저장 실패: {error}',error=exc);self.stop_event.set()
             finally:self.finished.set()
 
     def measure(self,block):
@@ -133,5 +138,5 @@ class Capture:
             self.stop_event.set()
             if self.thread: self.thread.join(timeout=15)
             if not self.finished.is_set() and self.thread:
-                raise RuntimeError('오디오 저장 종료를 확인하지 못했습니다.')
+                raise RuntimeError(t('오디오 저장 종료를 확인하지 못했습니다.'))
             if self.error:raise RuntimeError(self.error)

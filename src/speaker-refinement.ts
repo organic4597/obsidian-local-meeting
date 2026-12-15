@@ -1,5 +1,6 @@
 import {isUnconfirmedSpeaker} from './meeting-presentation';
 import {Meeting,SpeakerRefinement,SpeakerTurn} from './model';
+import {getLocale,t,tLocale} from './i18n';
 
 const known=(id:string)=>!['unknown','overlap','pending'].includes(id);
 /** Exclusive time is identity evidence; simultaneous activity never votes for one person. */
@@ -59,9 +60,9 @@ export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0
    meeting.speakerCandidates??={};
    let label:string;
    if(source)label=nextSourceName(source);
-   else{const used=new Set(Object.values(meeting.speakers));let number=1;while(used.has(`화자 ${number}`))number++;label=`화자 ${number}`;}
+   else{const locale=getLocale(),used=new Set(Object.values(meeting.speakers));let number=1;while(used.has(tLocale('ko','화자 {n}',{n:number}))||used.has(tLocale('en','화자 {n}',{n:number})))number++;label=tLocale(locale,'화자 {n}',{n:number});}
    meeting.speakerCandidates[id]={label,passId:pass.passId};meeting.speakers[id]=label;
-  }else meeting.speakers[id]??=source?nextSourceName(source):`화자 ${clusters.indexOf(c)+1}`;
+  }else meeting.speakers[id]??=source?nextSourceName(source):tLocale(getLocale(),'화자 {n}',{n:clusters.indexOf(c)+1});
  }
  meeting.speakerClusters=Object.fromEntries(mapping);meeting.speakerClusterConflicts=[...conflicts];
  const changed:string[]=[];
@@ -85,7 +86,7 @@ export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0
  for(const id of Object.keys(meeting.speakers))if(id.startsWith('live_')&&isUnconfirmedSpeaker(meeting,id)&&!meeting.segments.some(s=>s.speaker===id))delete meeting.speakers[id];
  const localDetected=pass.detectedLocalSpeakers??pass.detectedSpeakers;
  const effectiveExpected=pass.speakerCount??expected;
- const warning=effectiveExpected>localDetected?`예상 ${effectiveExpected}명 중 ${localDetected}개 화자만 검출했습니다. 서로 다른 사람이 합쳐졌을 수 있습니다. 원음을 확인해 새 참여자로 직접 지정하세요.`:'';
+ const warning=effectiveExpected>localDetected?t('예상 {expected}명 중 {detected}개 화자만 검출했습니다. 서로 다른 사람이 합쳐졌을 수 있습니다. 원음을 확인해 새 참여자로 직접 지정하세요.',{expected:effectiveExpected,detected:localDetected}):'';
  meeting.transcriptMode='dialogue';meeting.refinementApplicationId=pass.applicationId??pass.passId;meeting.speakerPassId=pass.passId;meeting.speakerRefinement={detected:localDetected,expected:effectiveExpected,warning,processingSeconds:pass.processingSeconds,...(pass.detectedRemoteSpeakers!==undefined?{remoteDetected:pass.detectedRemoteSpeakers}:{})};
  return changed;
 }

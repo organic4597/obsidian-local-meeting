@@ -1,0 +1,3 @@
+/* English permission descriptions for Local Meeting Audio. */
+NSAudioCaptureUsageDescription = "Includes audio from the meeting app or system you select in your local meeting recording.";
+NSMicrophoneUsageDescription = "Records and transcribes meeting speech locally.";

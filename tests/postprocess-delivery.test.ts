@@ -429,3 +429,5 @@ test('legacy v4 cached meeting under default auto settings is not stale in summa
     await rm(root,{recursive:true,force:true});
   }
 });
+
+test('locale change updates built-ins while preserving user edits, custom presets, and notes',async()=>{const p=plugin({});p.saveData=async()=>{};const untouched=structuredClone(p.settings.aiPresets[0]);untouched.enabledForAuto=false;const edited=structuredClone(p.settings.aiPresets[1]);edited.title='User edited title';const custom={...structuredClone(p.settings.aiPresets[2]),id:'custom_user',builtIn:false,title:'사용자 템플릿'};p.settings.aiPresets=[untouched,edited,custom];const note={id:'m',note:'meeting.md',directory:'/tmp/m',started:'2026-12-16T00:00:00Z',speakers:{},segments:[],rendered:{}};p.meeting=note;await p.setLocale('en');assert.equal(p.settings.locale,'en');assert.equal(p.settings.aiPresets[0].enabledForAuto,false);assert.doesNotMatch(p.settings.aiPresets[0].title,/[가-힣]/);assert.equal(p.settings.aiPresets[1].title,'User edited title');assert.equal(p.settings.aiPresets[2].title,'사용자 템플릿');assert.equal(p.meeting,note);});

@@ -4,6 +4,35 @@ import AppKit
 import Darwin
 import ScreenCaptureKit
 
+// Korean is the source language. `--language en` selects the English catalog.
+let helperLanguage: String = {
+    let args = CommandLine.arguments
+    guard let index = args.firstIndex(of: "--language"), index + 1 < args.count else { return "ko" }
+    let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return value.hasPrefix("en") ? "en" : "ko"
+}()
+let englishStrings: [String: String] = [
+    "알 수 없는 앱": "Unknown app",
+    "선택한 앱의 오디오를 찾을 수 없습니다": "Could not find audio for the selected app.",
+    "오디오 기록이 입력을 따라가지 못했습니다": "Audio recording could not keep up with the input.",
+    "마이크를 찾지 못했습니다": "No microphone was found.",
+    "기본 마이크": "Default microphone",
+    "지원하지 않는 마이크 오디오 형식입니다": "Unsupported microphone audio format.",
+    "마이크와 시스템 오디오 스트림을 확인하지 못했습니다": "Could not verify the microphone and system audio streams.",
+    "오디오 전달이 중단됐습니다": "Audio delivery was interrupted.",
+    "선택한 앱이 종료되어 녹음을 중지했습니다.": "The selected app quit, so recording was stopped.",
+    "선택한 앱이 종료되어 시스템 오디오 녹음을 중지했습니다": "The selected app quit, so system audio recording was stopped.",
+    "선택한 앱이 없습니다": "No app is selected.",
+    "오디오 대상 형식이 올바르지 않습니다": "Invalid audio target format.",
+    "오디오 대상은 최대 64개까지 선택할 수 있습니다": "You can select up to 64 audio targets.",
+    "앱 감시 대상이 올바르지 않습니다": "Invalid app watch target.",
+    "오디오 캡처 대상을 선택하세요": "Select an audio capture target.",
+]
+func tr(_ source: String) -> String {
+    guard helperLanguage == "en" else { return source }
+    return englishStrings[source] ?? source
+}
+
 // Capture helper: stdout carries interleaved 48 kHz Float32 microphone/system samples.
 // A private aggregate shares the input device clock with a drift-compensated tap.
 // Default input device changes (e.g. AirPods connect/disconnect) trigger safe aggregate
@@ -187,7 +216,7 @@ func audioApps() throws -> [[String: Any]] {
             groups[key] = existing
         } else {
             let bundleId = host?.bundleIdentifier ?? app?.bundleIdentifier
-            let name = host?.localizedName ?? app?.localizedName ?? bundleId ?? "알 수 없는 앱"
+            let name = host?.localizedName ?? app?.localizedName ?? bundleId ?? tr("알 수 없는 앱")
             groups[key] = Group(name: name, bundleId: bundleId, appPid: host?.processIdentifier, icon: host?.icon ?? app?.icon, pids: [pid])
         }
     }
@@ -220,7 +249,7 @@ func processObject(_ pid: pid_t) throws -> AudioObjectID {
     var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     var process = pid, object = AudioObjectID(0), size = UInt32(MemoryLayout<AudioObjectID>.size)
     try check(AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<pid_t>.size), &process, &size, &object), "process")
-    guard object != 0 else { throw NSError(domain: "선택한 앱의 오디오를 찾을 수 없습니다", code: 1) }
+    guard object != 0 else { throw NSError(domain: tr("선택한 앱의 오디오를 찾을 수 없습니다"), code: 1) }
     return object
 }
 final class State {
@@ -235,7 +264,7 @@ final class State {
     func begin(_ bytes: Int) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if failure != nil || reconnectRequested { return false }
-        if bytes > 4 * 1024 * 1024 - pendingBytes { failure = "오디오 기록이 입력을 따라가지 못했습니다"; return false }
+        if bytes > 4 * 1024 * 1024 - pendingBytes { failure = tr("오디오 기록이 입력을 따라가지 못했습니다"); return false }
         pendingBytes += bytes
         return true
     }
@@ -301,8 +330,8 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
     var aggregate: AudioObjectID = 0
     var input: AudioObjectID = 0
     try scalar(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice, &input)
-    guard let uid = deviceString(input, kAudioDevicePropertyDeviceUID) else { throw NSError(domain: "마이크를 찾지 못했습니다", code: 1) }
-    let deviceName = (deviceString(input, kAudioDevicePropertyDeviceNameCFString) ?? "기본 마이크").replacingOccurrences(of: "\n", with: " ")
+    guard let uid = deviceString(input, kAudioDevicePropertyDeviceUID) else { throw NSError(domain: tr("마이크를 찾지 못했습니다"), code: 1) }
+    let deviceName = (deviceString(input, kAudioDevicePropertyDeviceNameCFString) ?? tr("기본 마이크")).replacingOccurrences(of: "\n", with: " ")
     let spec: [String:Any] = [
         kAudioAggregateDeviceNameKey: "Local Meeting Capture",
         kAudioAggregateDeviceUIDKey: UUID().uuidString,
@@ -320,14 +349,14 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
     let isFloat = format.mFormatID == kAudioFormatLinearPCM && (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && format.mBitsPerChannel == 32
     let isInt16 = format.mFormatID == kAudioFormatLinearPCM && (format.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0 && format.mBitsPerChannel == 16
     guard format.mSampleRate >= 8000, format.mSampleRate <= 192000, (isFloat || isInt16) else {
-        throw NSError(domain: "지원하지 않는 마이크 오디오 형식입니다", code: 1)
+        throw NSError(domain: tr("지원하지 않는 마이크 오디오 형식입니다"), code: 1)
     }
     let sampleRate = format.mSampleRate
     var proc: AudioDeviceIOProcID?
     try check(AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil) { _, data, _, _, _ in
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: data))
         guard buffers.count >= 2, let mic = extractMono(buffers[0], isFloat, isInt16), let sys = extractMono(buffers[1], isFloat, isInt16) else {
-            state.fail("마이크와 시스템 오디오 스트림을 확인하지 못했습니다")
+            state.fail(tr("마이크와 시스템 오디오 스트림을 확인하지 못했습니다"))
             return
         }
         let block = resampleInterleaved(mic, sys, sampleRate)
@@ -338,7 +367,7 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
                 var sent = 0
                 while sent < raw.count {
                     let written = Darwin.write(STDOUT_FILENO, raw.baseAddress!.advanced(by: sent), raw.count - sent)
-                    if written <= 0 { state.fail("오디오 전달이 중단됐습니다"); break }
+                    if written <= 0 { state.fail(tr("오디오 전달이 중단됐습니다")); break }
                     sent += written
                 }
             }
@@ -360,12 +389,12 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
         if let watchAppPid {
             let alive = NSRunningApplication(processIdentifier: watchAppPid).map { !$0.isTerminated } ?? false
             if !alive {
-                state.fail("선택한 앱이 종료되어 녹음을 중지했습니다.")
+                state.fail(tr("선택한 앱이 종료되어 녹음을 중지했습니다."))
                 break
             }
         }
         if let pids, pids.allSatisfy({ kill($0, 0) != 0 && errno == ESRCH }) {
-            state.fail("선택한 앱이 종료되어 시스템 오디오 녹음을 중지했습니다")
+            state.fail(tr("선택한 앱이 종료되어 시스템 오디오 녹음을 중지했습니다"))
             break
         }
     }
@@ -376,13 +405,13 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
 func capture(_ pids: [pid_t]?, watchAppPid: pid_t? = nil) throws {
     if let watchAppPid {
         guard let app = NSRunningApplication(processIdentifier: watchAppPid), !app.isTerminated else {
-            throw NSError(domain: "선택한 앱이 종료되어 녹음을 중지했습니다.", code: 1)
+            throw NSError(domain: tr("선택한 앱이 종료되어 녹음을 중지했습니다."), code: 1)
         }
     }
     var tap: AudioObjectID = 0
     let desc: CATapDescription
     if let pids {
-        guard !pids.isEmpty, pids.count <= 64 else { throw NSError(domain: "선택한 앱이 없습니다", code: 1) }
+        guard !pids.isEmpty, pids.count <= 64 else { throw NSError(domain: tr("선택한 앱이 없습니다"), code: 1) }
         desc = CATapDescription(monoMixdownOfProcesses: try pids.map { try processObject($0) })
     } else {
         desc = CATapDescription(monoGlobalTapButExcludeProcesses: [])
@@ -440,25 +469,25 @@ func capture(_ pids: [pid_t]?, watchAppPid: pid_t? = nil) throws {
 func parsePid(_ raw: String) throws -> pid_t {
     let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.isEmpty, value.allSatisfy({ $0.isASCII && $0.isNumber }), let parsed = Int(value), parsed > 0, parsed <= Int(Int32.max) else {
-        throw NSError(domain: "오디오 대상 형식이 올바르지 않습니다", code: 1)
+        throw NSError(domain: tr("오디오 대상 형식이 올바르지 않습니다"), code: 1)
     }
     return pid_t(parsed)
 }
 func parsePids(_ raw: String) throws -> [pid_t] {
     let parts = raw.split(separator: ",", omittingEmptySubsequences: false)
-    guard !parts.isEmpty, parts.count <= 64 else { throw NSError(domain: "오디오 대상은 최대 64개까지 선택할 수 있습니다", code: 1) }
+    guard !parts.isEmpty, parts.count <= 64 else { throw NSError(domain: tr("오디오 대상은 최대 64개까지 선택할 수 있습니다"), code: 1) }
     var pids: [pid_t] = []
     var seen = Set<pid_t>()
     for part in parts {
         let pid = try parsePid(String(part))
         if seen.insert(pid).inserted { pids.append(pid) }
     }
-    guard !pids.isEmpty else { throw NSError(domain: "선택한 앱이 없습니다", code: 1) }
+    guard !pids.isEmpty else { throw NSError(domain: tr("선택한 앱이 없습니다"), code: 1) }
     return pids
 }
 func watchAppPid(_ args: [String]) throws -> pid_t? {
     guard let index = args.firstIndex(of: "--watch-app-pid") else { return nil }
-    guard index + 1 < args.count else { throw NSError(domain: "앱 감시 대상이 올바르지 않습니다", code: 1) }
+    guard index + 1 < args.count else { throw NSError(domain: tr("앱 감시 대상이 올바르지 않습니다"), code: 1) }
     return try parsePid(args[index + 1])
 }
 do {
@@ -469,12 +498,12 @@ do {
     } else if args.contains("--global") {
         try capture(nil)
     } else if let i = args.firstIndex(of: "--pids") {
-        guard i + 1 < args.count else { throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1) }
+        guard i + 1 < args.count else { throw NSError(domain: tr("오디오 캡처 대상을 선택하세요"), code: 1) }
         try capture(try parsePids(args[i + 1]), watchAppPid: try watchAppPid(args))
     } else if let i = args.firstIndex(of: "--pid") {
-        guard i + 1 < args.count else { throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1) }
+        guard i + 1 < args.count else { throw NSError(domain: tr("오디오 캡처 대상을 선택하세요"), code: 1) }
         try capture([try parsePid(args[i + 1])], watchAppPid: try watchAppPid(args))
     } else {
-        throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1)
+        throw NSError(domain: tr("오디오 캡처 대상을 선택하세요"), code: 1)
     }
 } catch { fputs("\(error)\n", stderr); exit(1) }

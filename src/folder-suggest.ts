@@ -1,3 +1,4 @@
+import {t as i18nT} from './i18n';
 import {App,Setting,TextComponent} from 'obsidian';
 import {meetingFolder} from './meeting-files';
 
@@ -27,7 +28,7 @@ export class VaultFolderSuggest {
  constructor(private app:App,private text:TextComponent){
   const input=text.inputEl;
   this.wrapper=input.parentElement!.createDiv({cls:'lm-folder-control'});this.wrapper.appendChild(input);
-  this.menu=this.wrapper.createDiv({cls:'lm-folder-menu',attr:{role:'listbox',id:'lm-folder-menu-'+(++menuNumber),'aria-label':'현재 경로의 하위 폴더'}});this.menu.hidden=true;
+  this.menu=this.wrapper.createDiv({cls:'lm-folder-menu',attr:{role:'listbox',id:'lm-folder-menu-'+(++menuNumber),'aria-label':i18nT('현재 경로의 하위 폴더')}});this.menu.hidden=true;
   input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-expanded','false');input.setAttribute('aria-controls',this.menu.id);
   input.addEventListener('focus',()=>this.show());input.addEventListener('click',()=>this.show());input.addEventListener('input',()=>this.show());
   input.addEventListener('compositionstart',()=>this.composing=true);input.addEventListener('compositionend',()=>{this.composing=false;this.show();});
@@ -44,7 +45,7 @@ export class VaultFolderSuggest {
  private commit(value:string,browse:boolean){this.text.setValue(value);this.text.onChanged();if(browse)this.show();else this.close();}
  show(){
   this.matches=matchingFolders(this.paths(),this.text.getValue());this.selected=0;this.menu.empty();
-  if(!this.matches.length)this.menu.createDiv({cls:'lm-folder-empty',text:'하위 폴더가 없습니다. 새 경로를 입력할 수 있습니다.'});
+  if(!this.matches.length)this.menu.createDiv({cls:'lm-folder-empty',text:i18nT('하위 폴더가 없습니다. 새 경로를 입력할 수 있습니다.')});
   for(const [i,path] of this.matches.entries()){
    const row=this.menu.createEl('button',{cls:'lm-folder-option',text:path.slice(path.lastIndexOf('/')+1)+'/',attr:{type:'button',role:'option',id:this.menu.id+'-'+i,title:path,tabindex:'-1'}});
    row.addEventListener('mousedown',event=>event.preventDefault());
@@ -60,6 +61,6 @@ export class VaultFolderSuggest {
 }
 export function addFolderInput(setting:Setting,app:App,value:string,onChange:(value:string)=>unknown){
  let text!:TextComponent,suggest!:VaultFolderSuggest;
- setting.addText(t=>{text=t;t.setValue(value).setPlaceholder('예: 06-기록/ · Tab으로 완성').onChange(onChange);t.inputEl.setAttribute('aria-label',setting.nameEl.textContent||'저장 폴더');t.inputEl.addClass('lm-folder-input');suggest=new VaultFolderSuggest(app,t);});
- setting.addExtraButton(button=>button.setIcon('chevron-down').setTooltip('현재 경로의 하위 폴더').onClick(()=>{text.inputEl.focus();suggest.show();}));return suggest;
+ setting.addText(t=>{text=t;t.setValue(value).setPlaceholder(i18nT('예: 06-기록/ · Tab으로 완성')).onChange(onChange);t.inputEl.setAttribute('aria-label',setting.nameEl.textContent||i18nT('저장 폴더'));t.inputEl.addClass('lm-folder-input');suggest=new VaultFolderSuggest(app,t);});
+ setting.addExtraButton(button=>button.setIcon('chevron-down').setTooltip(i18nT('현재 경로의 하위 폴더')).onClick(()=>{text.inputEl.focus();suggest.show();}));return suggest;
 }

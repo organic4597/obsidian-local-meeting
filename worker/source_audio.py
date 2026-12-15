@@ -5,6 +5,11 @@ from pathlib import Path
 from recording import ContinuousWav
 from quality import write_atomic
 
+try:
+    from .i18n import t
+except ImportError:
+    from i18n import t
+
 SOURCE_NAMES=('microphone','system')
 MIXED_NAME='recording.wav'
 
@@ -15,7 +20,7 @@ def _paths(root):
 class SourceAudioWriter:
     def __init__(self,root,rate=16000):
         self.root,self.manifest_path,self.microphone_path,self.system_path=_paths(root)
-        if rate!=16000:raise ValueError('16kHz 출력이 필요합니다.')
+        if rate!=16000:raise ValueError(t('16kHz 출력이 필요합니다.'))
         self.rate=rate;self.frames_written=0;self._closed=False
         self.created_at=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
         self.microphone_path.parent.mkdir(parents=True,exist_ok=True)
@@ -38,9 +43,9 @@ class SourceAudioWriter:
             'createdAt':self.created_at,
         })
     def append(self,microphone_pcm,system_pcm):
-        if self._closed:raise ValueError('이미 닫힌 소스 라이터입니다.')
+        if self._closed:raise ValueError(t('이미 닫힌 소스 라이터입니다.'))
         if len(microphone_pcm)%2 or len(system_pcm)%2:raise ValueError('PCM16 sample boundary required')
-        if len(microphone_pcm)!=len(system_pcm):raise ValueError('마이크와 시스템 PCM 길이가 다릅니다.')
+        if len(microphone_pcm)!=len(system_pcm):raise ValueError(t('마이크와 시스템 PCM 길이가 다릅니다.'))
         if not microphone_pcm:return
         self.microphone.append(microphone_pcm)
         try:self.system.append(system_pcm)

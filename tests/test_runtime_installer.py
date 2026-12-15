@@ -1,7 +1,11 @@
+import ast
 import contextlib
 import importlib.util
 import io
 import json
+import os
+import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +17,11 @@ installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 
 class RuntimeInstallerTests(unittest.TestCase):
+    def setUp(self):
+        installer.set_language('ko')
+
+    def tearDown(self):
+        installer.set_language('ko')
     def test_failed_health_preserves_active_config_and_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -117,6 +126,58 @@ class RuntimeInstallerTests(unittest.TestCase):
                 installer.guide_community_access(True, open_url=opened.append, input_fn=lambda _: 'y')
         self.assertEqual(opened, [installer.COMMUNITY_MODEL_URL, installer.HF_TOKENS_URL])
         self.assertIn('보이지 않아도 정상 입력', buf.getvalue())
+
+    def test_language_detection_defaults_to_korean(self):
+        with patch.dict(os.environ, {'LOCAL_MEETING_LANG': 'en'}):
+            self.assertEqual(installer.detect_language(), 'en')
+        with patch.dict(os.environ, {'LOCAL_MEETING_LANG': ''}):
+            self.assertEqual(installer.detect_language(), 'ko')
+
+    def test_english_translation_and_interpolation(self):
+        installer.set_language('en')
+        self.assertEqual(
+            installer.t('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.'),
+            'Another installation is already in progress. Wait for it to finish and try again.',
+        )
+        self.assertEqual(installer.t('모델 준비: {repo}', repo='org/model'), 'Preparing model: org/model')
+
+    def test_english_community_guide_has_no_korean(self):
+        installer.set_language('en')
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            installer.guide_community_access(False)
+        self.assertIn('Speaker diarization model', buf.getvalue())
+        self.assertNotRegex(buf.getvalue(), r'[가-힣]')
+
+    def test_english_catalog_covers_every_installer_t_literal(self):
+        catalog = json.loads((ROOT / 'installer/locales/en.json').read_text())
+        missing = []
+        for path in (ROOT / 'installer').glob('*.py'):
+            tree = ast.parse(path.read_text(), filename=str(path))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != 't' or not node.args:
+                    continue
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value not in catalog:
+                    missing.append((path.name, first.value))
+        self.assertEqual(missing, [])
+        self.assertTrue(all(isinstance(value, str) and value.strip() for value in catalog.values()))
+        self.assertEqual([value for value in catalog.values() if re.search(r'[가-힣]', value)], [])
+
+    def test_command_uses_environment_language(self):
+        command = ROOT / 'installer/Install Local Meeting Support.command'
+        base = {'PATH': os.environ.get('PATH', ''), 'HOME': os.environ.get('HOME', '')}
+
+        def run(extra):
+            env = {**base, **extra}
+            return subprocess.run(['/bin/bash', str(command), '--root', 'relative'], capture_output=True, text=True, env=env)
+
+        english = run({'LANG': 'en_US.UTF-8', 'LC_ALL': '', 'LOCAL_MEETING_LANG': ''})
+        self.assertIn('The install path must be absolute.', english.stderr)
+        korean = run({'LANG': 'ko_KR.UTF-8', 'LC_ALL': '', 'LOCAL_MEETING_LANG': ''})
+        self.assertIn('절대 경로', korean.stderr)
+        forced = run({'LANG': 'ko_KR.UTF-8', 'LC_ALL': '', 'LOCAL_MEETING_LANG': 'en'})
+        self.assertIn('The install path must be absolute.', forced.stderr)
 
 if __name__ == '__main__':
     unittest.main()

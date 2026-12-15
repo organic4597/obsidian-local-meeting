@@ -11,7 +11,7 @@ import {
   normalizeLocalLlmUrl,
   requestLocalSummary
 } from '../src/local-llm';
-import {summaryInput,summaryMarkdown} from '../src/ai-summary';
+import {buildSummaryInstructions,summaryInput,summaryMarkdown} from '../src/ai-summary';
 import {Meeting} from '../src/model';
 
 const meeting:Meeting={
@@ -147,6 +147,29 @@ test('local LLM client fetches models, never sends authorization, retries respon
   }
 });
 
+test('local LLM summary sends the same timedNote input and proximity instructions as OpenAI',async()=>{
+  const document='회의 원문\n내 필기';
+  const m:Meeting={...structuredClone(meeting),noteTimingSnapshot:document,noteTimings:[{id:'n1',from:6,to:10,start:4000,end:4500,updated:'2026-10-28T00:00:04.000Z',source:'capture-clock',uncertaintyMs:350}]};
+  const input=summaryInput(m,document);
+  assert.equal(input.timedNotes?.[0]?.text,'내 필기');
+  assert.deepEqual(input.timedNotes?.[0]?.nearbySpeech,['seg1','seg2']);
+  let sent:{model:string;messages:Array<{role:string;content:string}>}|undefined;
+  await requestLocalSummary(input,'http://127.0.0.1:11434/v1','qwen2.5:7b',async(_url,_method,_headers,body)=>{
+    sent=JSON.parse(body!) as typeof sent;
+    const answer={summary:'요약',decisions:[],tasks:[],events:[],openQuestions:[],terms:[],speakerSummaries:[]};
+    return {status:200,headers:{},text:JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify(answer)}}]})};
+  });
+  assert.ok(sent);
+  assert.ok(sent!.messages[0]!.content.startsWith(buildSummaryInstructions(input)));
+  assert.match(sent!.messages[0]!.content,/시간상 근접함은 관련성이나 사실의 증명이 아니다/);
+  const content=JSON.parse(sent!.messages[1]!.content) as {timedNotes?:Array<{text:string;start:number;end:number;uncertaintyMs:number;nearbySpeech:string[]}>};
+  assert.equal(content.timedNotes?.[0]?.text,'내 필기');
+  assert.equal(content.timedNotes?.[0]?.start,4000);
+  assert.equal(content.timedNotes?.[0]?.end,4500);
+  assert.equal(content.timedNotes?.[0]?.uncertaintyMs,350);
+  assert.deepEqual(content.timedNotes?.[0]?.nearbySpeech,['seg1','seg2']);
+});
+
 test('localLlmRequest preserves oversized response error instead of reporting server unavailable',async()=>{
   const server=createServer((_req,res)=>{
     res.writeHead(200,{'content-type':'text/plain'});
@@ -161,4 +184,16 @@ test('localLlmRequest preserves oversized response error instead of reporting se
   }finally{
     await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
+});
+
+test('local LLM English requests use localized instructions and valid JSON guides',async()=>{
+  const input=summaryInput(meeting,'# Meeting Notes\n\n## Notes\n\n- Ship Friday',undefined,undefined,'en');
+  let body:any;
+  await requestLocalSummary(input,'http://127.0.0.1:11434/v1','test-model',async(_url,_method,_headers,raw)=>{body=JSON.parse(raw!);return {status:200,headers:{},text:JSON.stringify({choices:[{message:{content:JSON.stringify({summary:'Ship Friday.',decisions:[],tasks:[],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]})};});
+  assert.doesNotMatch(body.messages[0].content,/[가-힣]/);
+  assert.match(body.messages[0].content,/Return only one JSON object/);
+  const userPayload=JSON.parse(body.messages[1].content);
+  assert.equal(userPayload.locale,'en');
+  assert.match(userPayload.dateContext.weekdays,/Mon=0/);
+  assert.equal(userPayload.document,'# Meeting Notes\n\n## Notes\n\n- Ship Friday');
 });

@@ -5,6 +5,8 @@ import type {AddressInfo} from 'node:net';
 import {
   DEFAULT_PRESET_ID,
   DEFAULT_AI_PRESETS,
+  defaultAIPresets,
+  localizeBuiltInPresets,
   normalizeAIPresets,
   resetBuiltInPreset,
   resetAllBuiltInPresets,
@@ -1302,4 +1304,31 @@ test('standaloneSummaryInput summarizes an open markdown document without record
   assert.match(md, /\[\[01-메모\/프로젝트 메모\|원문 보기\]\]/);
   assert.match(md, /> \[!abstract\] 핵심 요점/);
   assert.match(md, /배포 체크리스트 정리/);
+});
+
+test('English built-in presets are complete, localized, and preserve user customizations',()=>{
+  const ko=defaultAIPresets('ko'),en=defaultAIPresets('en');
+  assert.equal(en.length,ko.length);
+  assert.deepEqual(en.map(p=>p.id),ko.map(p=>p.id));
+  assert.ok(en.every(p=>p.builtIn));
+  assert.doesNotMatch(JSON.stringify(en),/[가-힣]/);
+  const untouched={...structuredClone(ko[0]!),enabledForAuto:false};
+  const edited={...structuredClone(ko[1]!),title:'My edited template'};
+  const custom={...structuredClone(ko[2]!),id:'custom_test',builtIn:false,title:'사용자 템플릿'};
+  const localized=localizeBuiltInPresets([untouched,edited,custom],'en');
+  assert.equal(localized[0]!.id,untouched.id);
+  assert.equal(localized[0]!.enabledForAuto,false);
+  assert.doesNotMatch(JSON.stringify(localized[0]),/[가-힣]/);
+  assert.equal(localized[1]!.title,'My edited template');
+  assert.equal(localized[2]!.title,'사용자 템플릿');
+  assert.equal(localized[2]!.builtIn,false);
+});
+
+test('English routing instructions and fallback reasons stay English',()=>{
+  assert.match(routingInstructions('en'),/English/);
+  assert.doesNotMatch(routingInstructions('en'),/[가-힣]/);
+  const fallback=defaultAIPresets('en')[0]!;
+  const decision=parseRouteDecision({presetId:'missing',reason:'무시'},[{id:'team-meeting',title:'Team',description:'Team'}],fallback,'en');
+  assert.equal(decision.fallback,true);
+  assert.doesNotMatch(decision.reason,/[가-힣]/);
 });

@@ -6,15 +6,20 @@ from pathlib import Path
 from quality import write_atomic
 from source_audio import valid_source_pair,source_digest
 
+try:
+    from .i18n import is_supported,set_language,t
+except ImportError:
+    from i18n import is_supported,set_language,t
+
 def bounds(count,mode):
-    if not isinstance(count,int) or not 0<=count<=32 or mode not in ('maximum','exact'):raise ValueError('화자 수는 0~32명, 방식은 상한 또는 고정이어야 합니다.')
+    if not isinstance(count,int) or not 0<=count<=32 or mode not in ('maximum','exact'):raise ValueError(t('화자 수는 0~32명, 방식은 상한 또는 고정이어야 합니다.'))
     return {} if not count else {'num_speakers':count} if mode=='exact' else {'max_speakers':count}
 
 def read_mono_wav(path):
     import numpy as np
     with wave.open(str(path),'rb') as audio:
         if (audio.getframerate(),audio.getnchannels(),audio.getsampwidth())!=(16000,1,2):
-            raise ValueError('PCM16 16kHz 모노 WAV가 필요합니다.')
+            raise ValueError(t('PCM16 16kHz 모노 WAV가 필요합니다.'))
         frames=audio.getnframes();raw=audio.readframes(frames)
     pcm=np.frombuffer(raw,dtype='<i2').astype(np.float32)/32768
     return pcm,frames/16.0
@@ -46,6 +51,8 @@ def _turns_from_output(output,prefix,source,duration):
 def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_count=0,remote_mode='maximum'):
     root=Path(root);model=Path(model).resolve()
     config=json.loads((root/'pipeline.json').read_text()) if (root/'pipeline.json').exists() else {}
+    language=config.get('language','ko')
+    set_language(language if is_supported(language) else 'ko')
     voice_enabled=config.get('voiceProfiles') is True
     source_separated=config.get('sourceSeparated') is True
     source_mode=valid_source_pair(root)
@@ -59,7 +66,7 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
     else:
         mic_options=bounds(count,mode);remote_options={}
         effective_count=count;effective_mode=mode;effective_remote_count=0;effective_remote_mode='maximum'
-    if not (model/'config.yaml').is_file():raise ValueError('다운로드된 Community-1 로컬 모델 폴더가 필요합니다.')
+    if not (model/'config.yaml').is_file():raise ValueError(t('다운로드된 Community-1 로컬 모델 폴더가 필요합니다.'))
     if source_mode:
         audio_digest=source_digest(root)
     else:
@@ -91,12 +98,12 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
             try:features_valid=json.loads(feature_path.read_text()).get('passId')==pass_id
             except (ValueError,OSError):pass
         if saved.get('passId')==pass_id and (not voice_enabled or features_valid):emit(saved);return saved
-    emit({'type':'status','pending':0,'lag':0,'state':'회의 종료 후 Community-1/MPS 화자 구분 중'})
+    emit({'type':'status','pending':0,'lag':0,'state':t('회의 종료 후 Community-1/MPS 화자 구분 중')})
     mic_output=None
     with contextlib.redirect_stdout(sys.stderr):
         import torch
         from pyannote.audio import Pipeline
-        if not torch.backends.mps.is_available():raise RuntimeError('Metal(MPS) 가속을 사용할 수 없습니다. CPU로 자동 전환하지 않습니다.')
+        if not torch.backends.mps.is_available():raise RuntimeError(t('Metal(MPS) 가속을 사용할 수 없습니다. CPU로 자동 전환하지 않습니다.'))
         torch.set_num_threads(4)
         began=time.monotonic();pipeline=Pipeline.from_pretrained(str(model));pipeline.to(torch.device('mps'))
         if source_mode:
@@ -123,7 +130,7 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
             else:
                 features=features_from_output(output.speaker_diarization.labels(),output.speaker_embeddings,turns,manifest_digest,pass_id,root.name)
             if features is not None:save_features(output_root,features)
-        except Exception as e:emit({'type':'status','pending':0,'lag':0,'state':'화자 특징 수집 실패 · 전사 결과는 보존됨','diagnostics':{'voiceProfileError':str(e)}})
+        except Exception as e:emit({'type':'status','pending':0,'lag':0,'state':t('화자 특징 수집 실패 · 전사 결과는 보존됨'),'diagnostics':{'voiceProfileError':str(e)}})
     result={'type':'speaker_refinement','session':root.name,'passId':pass_id,'preset':'community-1-mps','turns':turns,'detectedSpeakers':len({t['speaker'] for t in turns}),'processingSeconds':processing,'speakerCount':effective_count,'speakerCountMode':effective_mode,'peakRssBytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
     if source_mode:
         result.update({
@@ -164,8 +171,9 @@ def start_parent_watch(initial_ppid=None,interval=0.5,on_orphan=None):
     threading.Thread(target=watch_ppid,daemon=True).start()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--remote-count',type=int,default=0);p.add_argument('--remote-mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--remote-count',type=int,default=0);p.add_argument('--remote-mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');p.add_argument('--language',default='ko');args=p.parse_args()
+    set_language(args.language)
     if args.watch_parent:start_parent_watch()
     def emit(event):print(json.dumps(event,ensure_ascii=False),flush=True)
     try:run(args.session,args.model,args.count,args.mode,emit,args.output_root,args.remote_count,args.remote_mode)
-    except Exception as e:emit({'type':'error','message':f'Community-1 화자 처리 실패: {e}'});sys.exit(1)
+    except Exception as e:emit({'type':'error','message':t('Community-1 화자 처리 실패: {error}',error=e)});sys.exit(1)
