@@ -2,6 +2,11 @@
 import json,math,os
 from pathlib import Path
 
+try:
+    from .i18n import t
+except ImportError:
+    from i18n import t
+
 def exclusive_durations(turns):
     events=sorted([(int(t['start']),1,t['speaker']) for t in turns]+[(int(t['end']),-1,t['speaker']) for t in turns])
     result={};active={};last=None
@@ -33,7 +38,7 @@ def features_from_output(labels,embeddings,turns,model_hash,pass_id,session,spea
 def save_features(root,result):
     root=Path(root);target=root/'voice-features.json';temp=root/'voice-features.json.tmp'
     data=json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()
-    if len(data)>1_000_000:raise ValueError('화자 특징 데이터가 너무 큽니다.')
+    if len(data)>1_000_000:raise ValueError(t('화자 특징 데이터가 너무 큽니다.'))
     fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
     try:
         os.fchmod(fd,0o600)

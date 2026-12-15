@@ -1,3 +1,5 @@
+import {tf as i18nTf} from './i18n';
+import {t as i18nT} from './i18n';
 import {readFile} from 'node:fs/promises';
 import {App,Modal,setIcon} from 'obsidian';
 import {AudioOption} from './audio-apps';
@@ -17,15 +19,15 @@ export class AudioAppPickerModal extends Modal {
   private settled=false;
   constructor(app:App,private options:AudioOption[],private done:(option:AudioOption|null)=>void){super(app);}
   onOpen(){
-    this.setTitle('녹음할 앱 선택');
+    this.setTitle(i18nT('녹음할 앱 선택'));
     this.modalEl.addClass('lm-app-picker-modal');
-    this.contentEl.createEl('p',{text:'소리를 재생 중인 앱을 선택하세요. 선택한 앱의 소리를 녹음합니다. 창을 선택해도 앱 전체 소리가 녹음되며 브라우저 탭만 따로 녹음할 수 없습니다.',cls:'lm-hint'});
+    this.contentEl.createEl('p',{text:i18nT('소리를 재생 중인 앱을 선택하세요. 선택한 앱의 소리를 녹음합니다. 창을 선택해도 앱 전체 소리가 녹음되며 브라우저 탭만 따로 녹음할 수 없습니다.'),cls:'lm-hint'});
     if(!this.options.length){
-      this.contentEl.createEl('p',{text:'소리를 재생 중인 앱이 없습니다',cls:'lm-app-picker-empty'});
+      this.contentEl.createEl('p',{text:i18nT('소리를 재생 중인 앱이 없습니다'),cls:'lm-app-picker-empty'});
     }else{
       const grid=this.contentEl.createDiv({cls:'lm-app-picker-grid'});
       for(const option of this.options){
-        const card=grid.createEl('button',{cls:'lm-app-card',attr:{type:'button','aria-label':`${option.name} 선택`}});
+        const card=grid.createEl('button',{cls:'lm-app-card',attr:{type:'button','aria-label':i18nTf`${option.name} 선택`}});
         const head=card.createDiv({cls:'lm-app-card-head'});
         const iconWrap=head.createDiv({cls:'lm-app-icon'});
         const fallback=iconWrap.createDiv({cls:'lm-app-icon-fallback'});
@@ -57,7 +59,7 @@ export class AudioAppPickerModal extends Modal {
       }
     }
     const footer=this.contentEl.createDiv({cls:'lm-form-actions'});
-    footer.createEl('button',{type:'button',text:'취소'}).addEventListener('click',()=>this.close());
+    footer.createEl('button',{type:'button',text:i18nT('취소')}).addEventListener('click',()=>this.close());
   }
   private choose(option:AudioOption){
     if(this.settled)return;

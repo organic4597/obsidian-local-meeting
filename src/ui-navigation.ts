@@ -1,8 +1,9 @@
+import {t as i18nT} from './i18n';
 export interface NavigationPanel {id:string;label:string;element:HTMLElement;}
 
 export function mountNavigation(parent:HTMLElement,panels:NavigationPanel[],initial:string,change?:(id:string)=>void){
- const mount=parent.createEl('nav',{cls:'lm-navigation',attr:{'aria-label':'회의록 화면'}});
- const list=mount.createDiv({cls:'lm-tab-list',attr:{role:'tablist','aria-label':'회의록 화면 전환'}});
+ const mount=parent.createEl('nav',{cls:'lm-navigation',attr:{'aria-label':i18nT('회의록 화면')}});
+ const list=mount.createDiv({cls:'lm-tab-list',attr:{role:'tablist','aria-label':i18nT('회의록 화면 전환')}});
  const initialId=panels.some(p=>p.id===initial)?initial:panels[0]?.id??'';
  const buttons=new Map<string,HTMLButtonElement>();
 

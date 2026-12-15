@@ -3,6 +3,7 @@ import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {isObject,jsonObject} from './json-value';
 import {OpenAITransport} from './openai-http';
+import {Locale,getLocale,t} from './i18n';
 import {ModelChoice} from './openai-auth';
 import {dateContext,normalizeEvents,validDay} from './meeting-dates';
 import {
@@ -53,12 +54,12 @@ export function stripLocalModelPrefix(model:string):string{
 
 function parseLocalTarget(raw:string):URL{
   const trimmed=raw.trim();
-  if(!trimmed)throw new Error('로컬 LLM 서버 주소를 입력하세요. 예: http://127.0.0.1:11434/v1');
+  if(!trimmed)throw new Error(t('로컬 LLM 서버 주소를 입력하세요. 예: http://127.0.0.1:11434/v1'));
   let target:URL;
-  try{target=new URL(trimmed);}catch{throw new Error('올바른 로컬 LLM 주소 형식이 아닙니다. 예: http://127.0.0.1:11434/v1');}
-  if(target.protocol!=='http:'&&target.protocol!=='https:')throw new Error('로컬 LLM 주소는 http:// 또는 https://만 허용합니다.');
-  if(!ALLOWED_LOCAL_HOSTS.has(target.hostname.toLowerCase()))throw new Error('보안을 위해 로컬 LLM은 localhost, 127.0.0.1, [::1] 주소만 연결할 수 있습니다.');
-  if(target.username||target.password||target.search||target.hash)throw new Error('로컬 LLM 주소에 인증 정보나 쿼리를 포함할 수 없습니다.');
+  try{target=new URL(trimmed);}catch{throw new Error(t('올바른 로컬 LLM 주소 형식이 아닙니다. 예: http://127.0.0.1:11434/v1'));}
+  if(target.protocol!=='http:'&&target.protocol!=='https:')throw new Error(t('로컬 LLM 주소는 http:// 또는 https://만 허용합니다.'));
+  if(!ALLOWED_LOCAL_HOSTS.has(target.hostname.toLowerCase()))throw new Error(t('보안을 위해 로컬 LLM은 localhost, 127.0.0.1, [::1] 주소만 연결할 수 있습니다.'));
+  if(target.username||target.password||target.search||target.hash)throw new Error(t('로컬 LLM 주소에 인증 정보나 쿼리를 포함할 수 없습니다.'));
   return target;
 }
 
@@ -85,7 +86,7 @@ export const localLlmRequest:OpenAITransport=(url,method,headers,body)=>new Prom
     res.setEncoding('utf8');
     res.on('data',(chunk:string)=>{
       bytes+=Buffer.byteLength(chunk);
-      if(bytes>8_000_000){fail('로컬 LLM 응답이 너무 큽니다.');return;}
+      if(bytes>8_000_000){fail(t('로컬 LLM 응답이 너무 큽니다.'));return;}
       text+=chunk;
     });
     res.on('end',()=>resolve({
@@ -93,13 +94,13 @@ export const localLlmRequest:OpenAITransport=(url,method,headers,body)=>new Prom
       headers:Object.fromEntries(Object.entries(res.headers).map(([k,v])=>[k,Array.isArray(v)?v.join(','):v])),
       text
     }));
-    res.on('aborted',()=>reject(abortError??new Error('로컬 LLM 응답 연결이 중단됐습니다.')));
-    res.on('error',()=>reject(abortError??new Error('로컬 LLM 응답 연결이 중단됐습니다.')));
+    res.on('aborted',()=>reject(abortError??new Error(t('로컬 LLM 응답 연결이 중단됐습니다.'))));
+    res.on('error',()=>reject(abortError??new Error(t('로컬 LLM 응답 연결이 중단됐습니다.'))));
   });
-  const deadline=setTimeout(()=>fail('로컬 LLM 응답 시간이 초과됐습니다.'),timeoutMs);
+  const deadline=setTimeout(()=>fail(t('로컬 LLM 응답 시간이 초과됐습니다.')),timeoutMs);
   req.once('close',()=>clearTimeout(deadline));
-  req.on('timeout',()=>fail('로컬 LLM 응답 시간이 초과됐습니다.'));
-  req.on('error',()=>reject(abortError??new Error('로컬 LLM 서버에 연결하지 못했습니다. Ollama 또는 MLX-LM 서버가 실행 중인지 확인하세요.')));
+  req.on('timeout',()=>fail(t('로컬 LLM 응답 시간이 초과됐습니다.')));
+  req.on('error',()=>reject(abortError??new Error(t('로컬 LLM 서버에 연결하지 못했습니다. Ollama 또는 MLX-LM 서버가 실행 중인지 확인하세요.'))));
   if(body)req.write(body);
   req.end();
 });
@@ -113,7 +114,7 @@ function requireLocalSuccess(status:number,text:string){
     if(typeof err==='string')detail=err.slice(0,160);
     else if(isObject(err)&&typeof err.message==='string')detail=err.message.slice(0,160);
   }catch{/* Ignore non-JSON error bodies. */}
-  throw new Error(`로컬 LLM 요청 실패 (${status}${detail?' · '+detail:''}). 서버와 모델 이름을 확인해 주세요.`);
+  throw new Error(t('로컬 LLM 요청 실패 ({status}{detail}). 서버와 모델 이름을 확인해 주세요.',{status,detail:detail?' · '+detail:''}));
 }
 
 export async function fetchLocalLlmModels(baseUrl:string,http:OpenAITransport=localLlmRequest):Promise<ModelChoice[]>{
@@ -121,7 +122,7 @@ export async function fetchLocalLlmModels(baseUrl:string,http:OpenAITransport=lo
   const r=await http(endpoint,'GET',{accept:'application/json'});
   requireLocalSuccess(r.status,r.text);
   let parsed:Record<string,unknown>;
-  try{parsed=jsonObject(r.text);}catch{throw new Error('로컬 LLM 모델 목록 JSON을 읽지 못했습니다.');}
+  try{parsed=jsonObject(r.text);}catch{throw new Error(t('로컬 LLM 모델 목록 JSON을 읽지 못했습니다.'));}
   const seen=new Set<string>(),choices:ModelChoice[]=[];
   const add=(id:unknown)=>{
     if(typeof id!=='string')return;
@@ -169,7 +170,7 @@ export function extractJsonObject(text:string):unknown{
       }
     }
   }
-  throw new Error('로컬 LLM 응답에서 유효한 JSON 객체를 읽지 못했습니다.');
+  throw new Error(t('로컬 LLM 응답에서 유효한 JSON 객체를 읽지 못했습니다.'));
 }
 
 function cleanText(value:unknown,max:number):string|null{
@@ -314,9 +315,9 @@ function cleanSpeakerSummaries(raw:unknown,input:SummaryInput):SpeakerSummary[]{
 }
 
 export function coerceLocalSummary(raw:unknown,input:SummaryInput,preset?:SummaryPreset):MeetingSummary{
-  if(!isObject(raw))throw new Error('로컬 LLM 정리 형식을 확인하지 못했습니다.');
+  if(!isObject(raw))throw new Error(t('로컬 LLM 정리 형식을 확인하지 못했습니다.'));
   const summary=cleanText(raw.summary,30000);
-  if(!summary)throw new Error('로컬 LLM 응답에 summary 항목이 비어 있습니다.');
+  if(!summary)throw new Error(t('로컬 LLM 응답에 summary 항목이 비어 있습니다.'));
   const ids=new Set(input.sources.map(s=>s.id));
   const candidate:MeetingSummary={
     ...(preset?{sections:normalizeSummarySections(raw.sections,preset,ids,true)}:{}),
@@ -340,23 +341,27 @@ export function coerceLocalSummary(raw:unknown,input:SummaryInput,preset?:Summar
 
 function readCompletionContent(text:string):string{
   let parsed:Record<string,unknown>;
-  try{parsed=jsonObject(text);}catch{throw new Error('로컬 LLM 응답 JSON을 읽지 못했습니다.');}
+  try{parsed=jsonObject(text);}catch{throw new Error(t('로컬 LLM 응답 JSON을 읽지 못했습니다.'));}
   const choices=parsed.choices;
-  if(!Array.isArray(choices)||!choices.length||!isObject(choices[0]))throw new Error('로컬 LLM 응답에 choices가 없습니다.');
+  if(!Array.isArray(choices)||!choices.length||!isObject(choices[0]))throw new Error(t('로컬 LLM 응답에 choices가 없습니다.'));
   const message=choices[0].message;
-  if(!isObject(message))throw new Error('로컬 LLM 응답에 message가 없습니다.');
+  if(!isObject(message))throw new Error(t('로컬 LLM 응답에 message가 없습니다.'));
   const content=message.content;
   if(typeof content==='string'&&content.trim())return content;
   if(Array.isArray(content)){
     const joined=content.map(part=>isObject(part)&&typeof part.text==='string'?part.text:'').join('').trim();
     if(joined)return joined;
   }
-  throw new Error('로컬 LLM 응답 내용이 비어 있습니다.');
+  throw new Error(t('로컬 LLM 응답 내용이 비어 있습니다.'));
 }
 
 const LOCAL_JSON_GUIDE='\n\n반드시 설명 문장 없이 아래 키를 가진 단일 JSON 객체만 반환한다: {"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
 const LOCAL_JSON_PRESET_GUIDE='\n\n반드시 설명 문장 없이 아래 키를 가진 단일 JSON 객체만 반환한다: {"sections":[{"id":string,"title":string,"items":[{"heading":string|null,"description":string,"details":[string],"cells":[string],"evidence":[string]}]}],"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
 const LOCAL_ROUTE_JSON_GUIDE='\n\n반드시 설명 문장 없이 {"presetId":string,"reason":string} 형식의 단일 JSON 객체만 반환한다.';
+const LOCAL_JSON_GUIDE_EN='\n\nReturn only one JSON object with these keys and no explanatory text: {"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
+const LOCAL_JSON_PRESET_GUIDE_EN='\n\nReturn only one JSON object with these keys and no explanatory text: {"sections":[{"id":string,"title":string,"items":[{"heading":string|null,"description":string,"details":[string],"cells":[string],"evidence":[string]}]}],"summary":string,"decisions":[{"description":string,"evidence":[string]}],"tasks":[{"title":string,"assignee":string|null,"due":string|null,"evidence":[string]}],"events":[{"title":string,"start":string|null,"end":string|null,"whenText":string,"date":string|null,"endDate":string|null,"evidence":[string]}],"openQuestions":[{"description":string,"evidence":[string]}],"terms":[{"canonicalCandidate":string,"observedForms":[string],"category":"technical"|"organization"|"product"|"person"|"abbreviation"|"other","evidence":[string]}],"speakerSummaries":[{"speakerId":string,"points":[{"description":string,"evidence":[string]}]}]}.';
+const LOCAL_ROUTE_JSON_GUIDE_EN='\n\nReturn only one JSON object in the form {"presetId":string,"reason":string} with no explanatory text.';
+const localGuide=(locale:Locale|undefined,ko:string,en:string)=>(locale??getLocale())==='en'?en:ko;
 
 async function postLocalChatCompletion(
   baseUrl:string,
@@ -365,7 +370,7 @@ async function postLocalChatCompletion(
   http:OpenAITransport
 ):Promise<{modelName:string;text:string}>{
   const modelName=stripLocalModelPrefix(model).trim();
-  if(!modelName)throw new Error('로컬 LLM 모델을 선택하거나 입력하세요.');
+  if(!modelName)throw new Error(t('로컬 LLM 모델을 선택하거나 입력하세요.'));
   const endpoint=normalizeLocalLlmUrl(baseUrl)+'/chat/completions';
   const makeBody=(withFormat:boolean)=>JSON.stringify({
     model:modelName,
@@ -397,7 +402,7 @@ export async function requestLocalPresetRoute(
     description:entry.description
   }));
   const messages=[
-    {role:'system',content:routingInstructions()+LOCAL_ROUTE_JSON_GUIDE},
+    {role:'system',content:routingInstructions(input.locale)+localGuide(input.locale,LOCAL_ROUTE_JSON_GUIDE,LOCAL_ROUTE_JSON_GUIDE_EN)},
     {role:'user',content:JSON.stringify({catalog:cleanCatalog,excerpt:buildRoutingExcerpt(input)})}
   ];
   const {text}=await postLocalChatCompletion(baseUrl,model,messages,http);
@@ -407,7 +412,7 @@ export async function requestLocalPresetRoute(
   }catch{
     parsed=null;
   }
-  return parseRouteDecision(parsed,cleanCatalog,fallback);
+  return parseRouteDecision(parsed,cleanCatalog,fallback,input.locale);
 }
 
 export async function requestLocalSummary(
@@ -419,8 +424,8 @@ export async function requestLocalSummary(
   selectionMeta?:PresetSelectionMeta
 ):Promise<SummaryResult>{
   const messages=[
-    {role:'system',content:buildSummaryInstructions(input,preset)+(preset?LOCAL_JSON_PRESET_GUIDE:LOCAL_JSON_GUIDE)},
-    {role:'user',content:JSON.stringify({...input,dateContext:dateContext(input.started)})}
+    {role:'system',content:buildSummaryInstructions(input,preset)+localGuide(input.locale,preset?LOCAL_JSON_PRESET_GUIDE:LOCAL_JSON_GUIDE,preset?LOCAL_JSON_PRESET_GUIDE_EN:LOCAL_JSON_GUIDE_EN)},
+    {role:'user',content:JSON.stringify({...input,dateContext:dateContext(input.started,input.locale)})}
   ];
   const {modelName,text}=await postLocalChatCompletion(baseUrl,model,messages,http);
   const rawJson=extractJsonObject(readCompletionContent(text));

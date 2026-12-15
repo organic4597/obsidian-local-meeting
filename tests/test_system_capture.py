@@ -65,6 +65,17 @@ sys.stderr.write('READY 48000 2\\n');sys.stderr.flush();time.sleep(.2);sys.exit(
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(RuntimeError):SystemCapture(tmp,lambda _:None,'/missing',device=2)
             self.assertFalse((Path(tmp)/'recording.wav').exists())
+    def test_worker_messages_follow_selected_language(self):
+        from i18n import set_language
+        with tempfile.TemporaryDirectory() as tmp:
+            set_language('en')
+            try:
+                c=SystemCapture(tmp,lambda _:None,'/missing')
+                self.assertEqual(c.diagnostics['device'],'Preparing')
+                with self.assertRaises(RuntimeError) as caught:SystemCapture(tmp,lambda _:None,'/missing',device=2)
+                self.assertIn('default microphone',str(caught.exception))
+            finally:
+                set_language('ko')
     def test_invalid_app_id_does_not_fall_back_to_global_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pid=0)

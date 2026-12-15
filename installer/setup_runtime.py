@@ -7,6 +7,7 @@ No mic, speaker, calendar, vault, OAuth, or AI API access is performed here.
 import argparse
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -18,6 +19,23 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BUNDLE = HERE.parent
 DEFAULT_ROOT = Path.home() / 'Library/Application Support/obsidian-local-meeting/runtime'
+
+
+def _load_i18n():
+    # Load the sibling module by path so this works both as a script and when
+    # tests import this file through importlib.
+    spec = importlib.util.spec_from_file_location('local_meeting_installer_i18n', HERE / 'i18n.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_i18n = _load_i18n()
+detect_language = _i18n.detect_language
+get_language = _i18n.get_language
+set_language = _i18n.set_language
+t = _i18n.t
+set_language(detect_language())
 
 def atomic_json(path, value):
     path = Path(path)
@@ -46,7 +64,7 @@ def verify_tree(root, manifest):
         checksum, relative = line.split('  ', 1)
         candidate = root / relative
         if not candidate.resolve().is_relative_to(root) or not candidate.is_file() or digest(candidate) != checksum:
-            raise ValueError('파일 검증 실패: ' + relative)
+            raise ValueError(t('파일 검증 실패: {path}', path=relative))
 
 def install_support(root, version):
     source = BUNDLE / 'support'
@@ -79,7 +97,7 @@ def environment(root, role, recipe):
     expected = {'lock': digest(lock), 'python': recipe['python'], 'role': role}
     if not python.is_file():
         if target.exists():
-            raise ValueError('불완전한 실행 환경 경로입니다. 기존 파일은 보존했습니다: ' + str(target))
+            raise ValueError(t('불완전한 실행 환경 경로입니다. 기존 파일은 보존했습니다: {path}', path=str(target)))
         run([HERE / 'uv', 'venv', '--python', sys.executable, target])
     ready = receipt.exists() and json.loads(receipt.read_text()) == expected
     if not ready:
@@ -100,24 +118,24 @@ HF_TOKENS_URL = 'https://huggingface.co/settings/tokens'
 
 
 def guide_community_access(interactive, open_url=None, input_fn=input):
-    print('\n[화자 구분 모델(Community-1) 접근 권한이 필요합니다 — 최초 1회]', flush=True)
-    print('1. 아래 모델 페이지에 로그인한 뒤 "Agree and access repository"를 눌러 이용 조건에 동의하세요:', flush=True)
+    print('\n' + t('[화자 구분 모델(Community-1) 접근 권한이 필요합니다 — 최초 1회]'), flush=True)
+    print(t('1. 아래 모델 페이지에 로그인한 뒤 "Agree and access repository"를 눌러 이용 조건에 동의하세요:'), flush=True)
     print('   ' + COMMUNITY_MODEL_URL, flush=True)
-    print('2. 아래 토큰 페이지에서 Read 권한 토큰(hf_...)을 만들어 복사하세요:', flush=True)
+    print(t('2. 아래 토큰 페이지에서 Read 권한 토큰(hf_...)을 만들어 복사하세요:'), flush=True)
     print('   ' + HF_TOKENS_URL, flush=True)
     if not interactive:
         return
     if sys.platform == 'darwin':
         try:
-            answer = input_fn('\n브라우저에서 위 두 페이지를 바로 열까요? (y/N): ').strip().lower()
+            answer = input_fn('\n' + t('브라우저에서 위 두 페이지를 바로 열까요? (y/N): ')).strip().lower()
         except EOFError:
             answer = ''
         if answer in ('y', 'yes', 'ㅛ'):
             opener = open_url or (lambda url: subprocess.run(['/usr/bin/open', url], check=False))
             opener(COMMUNITY_MODEL_URL)
             opener(HF_TOKENS_URL)
-    print('\n준비가 끝나면 아래에 Hugging Face 읽기 토큰(hf_...)을 붙여넣고 Enter를 누르세요.', flush=True)
-    print('(보안상 붙여넣을 때 화면에 글자가 보이지 않아도 정상 입력됩니다.)\n', flush=True)
+    print('\n' + t('준비가 끝나면 아래에 Hugging Face 읽기 토큰(hf_...)을 붙여넣고 Enter를 누르세요.'), flush=True)
+    print(t('(보안상 붙여넣을 때 화면에 글자가 보이지 않아도 정상 입력됩니다.)') + '\n', flush=True)
 
 
 def download_models(recipe, interactive):
@@ -127,7 +145,7 @@ def download_models(recipe, interactive):
     # Check gated-model access before downloading the much larger public ASR model.
     for kind in [k for k in ('community', 'asr', 'aligner') if k in recipe['models']]:
         spec = recipe['models'][kind]
-        print('모델 준비: ' + spec['repo'], flush=True)
+        print(t('모델 준비: {repo}', repo=spec['repo']), flush=True)
         def download():
             return snapshot_download(spec['repo'], revision=spec['revision'], allow_patterns=[
                 '*.json', '*.yaml', '*.safetensors', '*.bin', '*.npz', '*.txt', '*.jinja', '*.model', 'README.md', 'LICENSE*', 'NOTICE*'
@@ -136,15 +154,15 @@ def download_models(recipe, interactive):
             result[kind] = download()
         except HfHubHTTPError as error:
             if kind != 'community' or not (isinstance(error, GatedRepoError) or getattr(error.response, 'status_code', 0) in (401, 403)):
-                raise RuntimeError('모델 다운로드가 중단됐습니다. 연결을 확인하고 같은 설치 도구를 다시 실행하세요.') from None
+                raise RuntimeError(t('모델 다운로드가 중단됐습니다. 연결을 확인하고 같은 설치 도구를 다시 실행하세요.')) from None
             guide_community_access(interactive)
             if not interactive:
-                raise RuntimeError(COMMUNITY_MODEL_URL + ' 에서 직접 이용 조건에 동의한 뒤 Hugging Face 읽기 토큰으로 로그인하세요.') from None
+                raise RuntimeError(t('{url} 에서 직접 이용 조건에 동의한 뒤 Hugging Face 읽기 토큰으로 로그인하세요.', url=COMMUNITY_MODEL_URL)) from None
             login(add_to_git_credential=False)
             try:
                 result[kind] = download()
             except HfHubHTTPError:
-                raise RuntimeError('Community-1 접근을 확인하지 못했습니다. 모델 페이지의 동의와 토큰 권한(Read)을 확인하고 다시 실행하세요.') from None
+                raise RuntimeError(t('Community-1 접근을 확인하지 못했습니다. 모델 페이지의 동의와 토큰 권한(Read)을 확인하고 다시 실행하세요.')) from None
     return result
 
 def model_health(runtime):
@@ -168,7 +186,7 @@ def main():
     parser.add_argument('--phase', choices=['all', 'environments'], default='all')
     parser.add_argument('--non-interactive', action='store_true')
     parser.add_argument('--verify-only', action='store_true')
-    parser.add_argument('--asr-only', action='store_true', help='화자 구분(Community-1) 없이 Cohere Transcribe 2 음성 인식만 설치합니다.')
+    parser.add_argument('--asr-only', action='store_true', help=t('화자 구분(Community-1) 없이 Cohere Transcribe 2 음성 인식만 설치합니다.'))
     args = parser.parse_args()
     if not args.root.is_absolute():
         parser.error('--root must be absolute')
@@ -181,21 +199,21 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.') from None
+            raise RuntimeError(t('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.')) from None
         if args.verify_only:
             runtime = json.loads((root / 'local-runtime.json').read_text())
             install_support(root, version)
             model_health(runtime)
-            print('기존 설치 검증 완료. 설정을 변경하지 않았습니다.', flush=True)
+            print(t('기존 설치 검증 완료. 설정을 변경하지 않았습니다.'), flush=True)
             return
-        print('[2/4] 지원 파일 및 실행 환경 준비', flush=True)
+        print(t('[2/4] 지원 파일 및 실행 환경 준비'), flush=True)
         support = install_support(root, version)
         python = environment(root, 'asr', recipe)
         community_python = '' if args.asr_only else str(environment(root, 'community', recipe))
         if args.phase == 'environments':
-            print('실행 환경 준비 완료. 모델은 미설치 상태이며 활성 연결 정보는 변경하지 않았습니다.', flush=True)
+            print(t('실행 환경 준비 완료. 모델은 미설치 상태이며 활성 연결 정보는 변경하지 않았습니다.'), flush=True)
             return
-        print('[3/4] 모델 다운로드 — 중단 후 재실행하면 캐시를 재사용합니다.', flush=True)
+        print(t('[3/4] 모델 다운로드 — 중단 후 재실행하면 캐시를 재사용합니다.'), flush=True)
         models_file = root / ('model-snapshots-' + recipe['id'] + '.json')
         active_recipe = recipe if not args.asr_only else {**recipe, 'models': {k: v for k, v in recipe['models'].items() if k != 'community'}}
         recipe_file = root / ('recipe-' + recipe['id'] + ('-asr-only' if args.asr_only else '') + '.json')
@@ -213,23 +231,23 @@ def main():
                 if output.exists():
                     saved = json.loads((output / 'conversion.json').read_text())
                     if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
-                        raise RuntimeError('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: ' + str(output))
+                        raise RuntimeError(t('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: {path}', path=str(output)))
                 else:
                     run([python, support / 'tools/prepare_model.py', '--source', models['asr'], '--output', output, '--bits', '8'])
                 atomic_json(conversion, expected)
             elif json.loads(conversion.read_text()) != expected:
-                raise RuntimeError('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.')
+                raise RuntimeError(t('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.'))
             model_path = str(output)
         runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', ''), 'alignerModel': models.get('aligner', '')}
-        print('[4/4] 네트워크 없이 모델 검사 및 연결 정보 저장', flush=True)
+        print(t('[4/4] 네트워크 없이 모델 검사 및 연결 정보 저장'), flush=True)
         finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': active_recipe, 'runtime': runtime})
         print('\n============================================================', flush=True)
-        print(' 로컬 음성 엔진 설치가 완료되었습니다!', flush=True)
+        print(' ' + t('로컬 음성 엔진 설치가 완료되었습니다!'), flush=True)
         print('============================================================', flush=True)
-        print('다음 단계:', flush=True)
-        print('1. Obsidian 실행 → 설정(⌘,) → 커뮤니티 플러그인 → Local Meeting', flush=True)
-        print('2. [자동으로 다시 연결] 버튼 클릭', flush=True)
-        print('(회의록·녹음·기존 설정은 변경하지 않았습니다.)', flush=True)
+        print(t('다음 단계:'), flush=True)
+        print(t('1. Obsidian 실행 → 설정(⌘,) → 커뮤니티 플러그인 → Local Meeting'), flush=True)
+        print(t('2. [자동으로 다시 연결] 버튼 클릭'), flush=True)
+        print(t('(회의록·녹음·기존 설정은 변경하지 않았습니다.)'), flush=True)
 
 if __name__ == '__main__':
     try:
@@ -238,9 +256,10 @@ if __name__ == '__main__':
         else:
             main()
     except KeyboardInterrupt:
-        print('\n설치를 중단했습니다. 같은 도구를 다시 실행하면 이어서 준비합니다.', file=sys.stderr)
+        print('\n' + t('설치를 중단했습니다. 같은 도구를 다시 실행하면 이어서 준비합니다.'), file=sys.stderr)
         sys.exit(130)
     except Exception as error:
         # No headers, login tokens, or subprocess output are serialized to a report.
-        print('설치 실패: ' + (str(error) if not isinstance(error, subprocess.CalledProcessError) else '위 단계가 완료되지 않았습니다. 오류를 확인하고 다시 실행하세요.') + '\n기존 활성 연결 정보는 유지했습니다.', file=sys.stderr)
+        detail = t('위 단계가 완료되지 않았습니다. 오류를 확인하고 다시 실행하세요.') if isinstance(error, subprocess.CalledProcessError) else str(error)
+        print(t('설치 실패: {message}', message=detail) + '\n' + t('기존 활성 연결 정보는 유지했습니다.'), file=sys.stderr)
         sys.exit(1)

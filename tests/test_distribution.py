@@ -16,4 +16,13 @@ class DistributionTests(unittest.TestCase):
    (root/'companion/support/worker/main.py').write_text('corrupt')
    probe=subprocess.run(['bash',str(command),'--dry-run'],capture_output=True,text=True)
    self.assertNotEqual(probe.returncode,0)
-   with zipfile.ZipFile(root/result['supportArchive']) as z:self.assertIsNone(z.testzip())
+   with zipfile.ZipFile(root/result['supportArchive']) as z:
+    self.assertIsNone(z.testzip())
+    names=set(z.namelist())
+    for expected in [
+     'support/native/calendar-bridge-en',
+     'support/native/Local Meeting Audio.app/Contents/Resources/en.lproj/InfoPlist.strings',
+     'support/native/Local Meeting Audio.app/Contents/Resources/ko.lproj/InfoPlist.strings',
+     'installer/i18n.py',
+     'installer/locales/en.json',
+    ]:self.assertIn(expected,names)

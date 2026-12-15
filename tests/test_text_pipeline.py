@@ -71,6 +71,25 @@ class TextPipelineTests(unittest.TestCase):
    self.assertEqual(saved[0]['text'],'테스트 발언입니다')
    self.assertTrue(any(e.get('type')=='postprocess_stage' and e.get('stage')=='asr' and e.get('status')=='succeeded' for e in events))
    self.assertEqual(events[-1]['type'],'stopped')
+ def test_pipeline_language_is_used_for_batch_asr(self):
+  import json,wave
+  from unittest.mock import patch
+  from i18n import set_language
+  self.addCleanup(set_language,'ko')
+  import text_worker
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)/'session';root.mkdir()
+   (root/'pipeline.json').write_text(json.dumps({'language':'en','streamingSTT':False,'retranscribeAfterStop':False,'dictionary':{'terms':[]}}))
+   wav_path=Path(tmp)/'input.wav'
+   with wave.open(str(wav_path),'wb') as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes((np.sin(np.linspace(0,200,16000))*12000).astype('<i2').tobytes())
+   calls=[]
+   class FakeBackend:
+    model_type='qwen3_asr';supports_streaming=False;supports_native_word_timestamps=False
+    def transcribe(self,audio,**kw):calls.append(kw);return SimpleNamespace(text='hello',words=[])
+   args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=True)
+   with patch('asr_backend.load_asr_backend',return_value=FakeBackend()):code=text_worker.run(args,lambda event:None)
+   self.assertEqual(code,0);self.assertTrue(calls);self.assertEqual(calls[0]['language'],'en')
  def test_source_separated_mode_disables_live_speaker_labels(self):
   from text_worker import live_speakers_enabled
   config={'diarizationEnabled':True,'liveSpeakers':True,'sourceSeparated':True}

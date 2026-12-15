@@ -185,3 +185,15 @@ test('localLlmRequest preserves oversized response error instead of reporting se
     await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
 });
+
+test('local LLM English requests use localized instructions and valid JSON guides',async()=>{
+  const input=summaryInput(meeting,'# Meeting Notes\n\n## Notes\n\n- Ship Friday',undefined,undefined,'en');
+  let body:any;
+  await requestLocalSummary(input,'http://127.0.0.1:11434/v1','test-model',async(_url,_method,_headers,raw)=>{body=JSON.parse(raw!);return {status:200,headers:{},text:JSON.stringify({choices:[{message:{content:JSON.stringify({summary:'Ship Friday.',decisions:[],tasks:[],events:[],openQuestions:[],terms:[],speakerSummaries:[]})}}]})};});
+  assert.doesNotMatch(body.messages[0].content,/[가-힣]/);
+  assert.match(body.messages[0].content,/Return only one JSON object/);
+  const userPayload=JSON.parse(body.messages[1].content);
+  assert.equal(userPayload.locale,'en');
+  assert.match(userPayload.dateContext.weekdays,/Mon=0/);
+  assert.equal(userPayload.document,'# Meeting Notes\n\n## Notes\n\n- Ship Friday');
+});

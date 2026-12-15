@@ -1,3 +1,5 @@
+import {tf as i18nTf} from '../i18n';
+import {t as i18nT} from '../i18n';
 import {ChildProcess,ChildProcessWithoutNullStreams,spawn} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 
@@ -68,7 +70,7 @@ export class ProcessSupervisor {
       };
       const timer=setTimeout(()=>{
         terminateProcess(child,graceMs);
-        finish(new Error(options.timeoutMessage??`하위 프로세스 시간이 초과됐습니다 (${options.timeoutMs}ms).`));
+        finish(new Error(options.timeoutMessage??i18nTf`하위 프로세스 시간이 초과됐습니다 (${options.timeoutMs}ms).`));
       },options.timeoutMs);
       timer.unref();
 
@@ -80,7 +82,7 @@ export class ProcessSupervisor {
         stdoutBytes+=chunk.length;
         if(stdoutBytes>maxStdout){
           terminateProcess(child,graceMs);
-          finish(new Error(options.overflowMessage??'하위 프로세스 출력이 너무 큽니다.'));
+          finish(new Error(options.overflowMessage??i18nT('하위 프로세스 출력이 너무 큽니다.')));
           return;
         }
         stdout+=chunk.toString();

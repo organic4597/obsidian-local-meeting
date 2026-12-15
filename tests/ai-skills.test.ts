@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import {join} from 'node:path';import {createHash} from 'node:crypto';
-import {AI_SKILLS,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile,aiSkillInstructions} from '../src/ai-skills';
+import {AI_SKILLS,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile,aiSkillInstructions,aiSkills} from '../src/ai-skills';
 import {summaryInput,requestSummary,summarySchema,chooseSummaryPath} from '../src/ai-summary';
 import {Meeting} from '../src/model';
 const m:Meeting={id:'m',note:'회의.md',directory:'/tmp/m',started:'2026-11-11T00:00:00Z',speakers:{s1:'민수'},segments:[{id:'a',text:'원래 대사',speaker:'s1',start:1000,end:5000,textLocked:true,speakerLocked:true}],rendered:{}};
@@ -11,3 +11,12 @@ test('settings normalize missing and invalid flags while keeping every explicit 
 test('an invalid or stale skill profile fails before contacting the provider',async()=>{const input=summaryInput(m,'메모');let calls=0;for(const skills of [{...input.skills!,hash:'old'},{...input.skills!,enabled:['download-and-execute']},{...input.skills!,enabled:['im-not-ai','im-not-ai']},{...input.skills!,version:2}])await assert.rejects(()=>requestSummary({...input,skills:skills as any},'test','fake',async()=>{calls++;return response;}),/AI 스킬/);assert.equal(calls,0);});
 test('bundled adaptations pin upstream source and preserve full license notices and source file hashes',()=>{for(const skill of AI_SKILLS){const root=join('skills',skill.id),source=JSON.parse(readFileSync(join(root,'SOURCE.json'),'utf8'));assert.equal(skill.commit,source.commit);assert.match(source.commit,/^[a-f0-9]{40}$/);assert.match(readFileSync(join(root,'LICENSE'),'utf8'),/MIT License[\s\S]*copyright notice[\s\S]*permission notice/i);assert.match(readFileSync(join(root,'SKILL.md'),'utf8'),/^---/);for(const [path,file] of Object.entries(source.files)){assert.equal(createHash('sha256').update(readFileSync(join(root,path))).digest('hex'),(file as any).sha256);}}});
 test('a changed selection allocates a new note while restoring the previous selection restores its result identity',()=>{const original=summaryInput(m,'필기'),changed=summaryInput(m,'필기',{...DEFAULT_AI_SKILLS,'im-not-ai':false}),restored=summaryInput(m,'필기');assert.notEqual(original.sourceHash,changed.sourceHash);assert.equal(original.sourceHash,restored.sourceHash);const prior={sourceHash:original.sourceHash,model:'test',note:'회의 정리.md',created:'now',stale:false};assert.equal(chooseSummaryPath('회의 정리.md',prior,changed.sourceHash,'test',p=>p===prior.note),'회의 정리 2.md');assert.equal(chooseSummaryPath('회의 정리.md',prior,restored.sourceHash,'test',()=>true),'회의 정리.md');});
+
+test('English skills and contracts are fully localized and produce distinct profile hashes',()=>{
+  const en=aiSkills('en');
+  assert.doesNotMatch(JSON.stringify(en),/[가-힣]/);
+  assert.notEqual(aiSkillProfile(DEFAULT_AI_SKILLS,'en').hash,aiSkillProfile(DEFAULT_AI_SKILLS,'ko').hash);
+  const instructions=aiSkillInstructions(aiSkillProfile(DEFAULT_AI_SKILLS,'en'),'en');
+  assert.doesNotMatch(instructions,/[가-힣]/);
+  assert.match(instructions,/English/);
+});

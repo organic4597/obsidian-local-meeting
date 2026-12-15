@@ -3,21 +3,26 @@ import os, subprocess, threading
 from pathlib import Path
 from capture import Capture
 
+try:
+    from .i18n import t
+except ImportError:
+    from i18n import t
+
 class SystemCapture(Capture):
     def __init__(self, root, emit, helper, app_pids=None, app_pid=None, watch_app_pid=None, device=None, rate=16000, seconds=8):
         super().__init__(root,emit,device=device,rate=rate,seconds=seconds)
-        if device is not None: raise RuntimeError('시스템 오디오 사용 시 기본 마이크를 선택해 주세요.')
-        if rate != 16000: raise ValueError('16kHz 출력이 필요합니다.')
-        if app_pids is not None and not isinstance(app_pids,(list,tuple)):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+        if device is not None: raise RuntimeError(t('시스템 오디오 사용 시 기본 마이크를 선택해 주세요.'))
+        if rate != 16000: raise ValueError(t('16kHz 출력이 필요합니다.'))
+        if app_pids is not None and not isinstance(app_pids,(list,tuple)):raise ValueError(t('선택한 앱의 프로세스를 확인해 주세요.'))
         raw_pids=list(app_pids) if app_pids is not None else []
         if app_pid is not None:raw_pids.append(app_pid)
-        if app_pids is not None and not raw_pids:raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+        if app_pids is not None and not raw_pids:raise ValueError(t('선택한 앱의 프로세스를 확인해 주세요.'))
         pids=[]
         for value in raw_pids:
-            if isinstance(value,bool) or not isinstance(value,int) or value<=0:raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+            if isinstance(value,bool) or not isinstance(value,int) or value<=0:raise ValueError(t('선택한 앱의 프로세스를 확인해 주세요.'))
             if value not in pids:pids.append(value)
-        if len(pids)>64:raise ValueError('선택한 앱의 프로세스가 너무 많습니다.')
-        if watch_app_pid is not None and (isinstance(watch_app_pid,bool) or not isinstance(watch_app_pid,int) or watch_app_pid<=0):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+        if len(pids)>64:raise ValueError(t('선택한 앱의 프로세스가 너무 많습니다.'))
+        if watch_app_pid is not None and (isinstance(watch_app_pid,bool) or not isinstance(watch_app_pid,int) or watch_app_pid<=0):raise ValueError(t('선택한 앱의 프로세스를 확인해 주세요.'))
         self.helper=str(Path(helper).resolve());self.app_pids=pids or None;self.app_pid=pids[0] if len(pids)==1 else None;self.watch_app_pid=watch_app_pid;self.proc=None;self.reader=None;self.stderr_thread=None;self.source_writer=None
         self.ready=threading.Event();self.stderr=[];self.ending=False
         self.diagnostics={**self.diagnostics,'deviceSwitches':0,'lastDeviceSwitch':'','sourceSeparated':False}
@@ -28,7 +33,7 @@ class SystemCapture(Capture):
         from scipy.signal import butter,sosfilt
         self.np=np;self.sosfilt=sosfilt;self.sos=butter(8,7200,fs=48000,output='sos')
         if (self.root/'recording.wav').exists() or (self.root/'sources.json').exists() or list(self.root.glob('audio-*.wav')) or list(self.root.glob('queue/audio-*.pcm')):
-            raise RuntimeError('기존 세션에는 추가 녹음할 수 없습니다. 새 회의를 시작하세요.')
+            raise RuntimeError(t('기존 세션에는 추가 녹음할 수 없습니다. 새 회의를 시작하세요.'))
         from recording import ContinuousWav
         from source_audio import SourceAudioWriter
         self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
@@ -44,11 +49,11 @@ class SystemCapture(Capture):
             self.stderr_thread=threading.Thread(target=self._stderr,daemon=True);self.stderr_thread.start()
             self.thread=threading.Thread(target=self.write_loop,daemon=True);self.thread.start()
             self.reader=threading.Thread(target=self._read,daemon=True);self.reader.start()
-            if not self.ready.wait(15): raise RuntimeError('시스템 오디오 시작 시간이 초과됐습니다. 권한과 오디오 장치를 확인하세요.')
+            if not self.ready.wait(15): raise RuntimeError(t('시스템 오디오 시작 시간이 초과됐습니다. 권한과 오디오 장치를 확인하세요.'))
             if self.error or self.proc.poll() is not None:
                 self._finish_process()
-                raise RuntimeError(self.error or '시스템 오디오 캡처를 시작하지 못했습니다.')
-            self.diagnostics['device']='기본 마이크 + '+('선택한 앱 오디오' if self.app_pids else '전체 시스템 오디오')
+                raise RuntimeError(self.error or t('시스템 오디오 캡처를 시작하지 못했습니다.'))
+            self.diagnostics['device']=t('기본 마이크 + {device}',device=t('선택한 앱 오디오') if self.app_pids else t('전체 시스템 오디오'))
         except BaseException:
             if self.source_writer:
                 try:self.source_writer.abort()
@@ -76,7 +81,7 @@ class SystemCapture(Capture):
                 count=len(pending)//8*8
                 if not count:continue
                 frames=np.frombuffer(pending[:count],dtype='<f4').reshape(-1,2);pending=pending[count:]
-                if not np.isfinite(frames).all():raise RuntimeError('시스템 오디오에 잘못된 샘플이 있습니다.')
+                if not np.isfinite(frames).all():raise RuntimeError(t('시스템 오디오에 잘못된 샘플이 있습니다.'))
                 mic_filtered,zi_mic=sosfilt(sos,frames[:,0],zi=zi_mic)
                 sys_filtered,zi_sys=sosfilt(sos,frames[:,1],zi=zi_sys)
                 phase=(-received)%3
@@ -85,17 +90,17 @@ class SystemCapture(Capture):
                 mix_pcm=(np.clip(((mic_filtered+sys_filtered)*0.5)[phase::3],-1,1)*32767).astype('<i2').tobytes()
                 received+=len(frames)
                 if mix_pcm:
-                    if self.source_writer is None:raise RuntimeError('소스 오디오 저장이 준비되지 않았습니다.')
+                    if self.source_writer is None:raise RuntimeError(t('소스 오디오 저장이 준비되지 않았습니다.'))
                     self.source_writer.append(mic_pcm,sys_pcm)
                     self.callback(mix_pcm,len(mix_pcm)//2,None,None)
-            if pending:raise RuntimeError('시스템 오디오 데이터가 중간에 끊겼습니다.')
-            if not self.ending:raise RuntimeError('시스템 오디오 입력이 예기치 않게 중단됐습니다.')
+            if pending:raise RuntimeError(t('시스템 오디오 데이터가 중간에 끊겼습니다.'))
+            if not self.ending:raise RuntimeError(t('시스템 오디오 입력이 예기치 않게 중단됐습니다.'))
             if self.source_writer:self.source_writer.close()
         except BaseException as exc:
             if self.source_writer:
                 try:self.source_writer.abort()
                 except Exception:pass
-            self.error=self.error or str(exc) or '시스템 오디오 입력을 처리하지 못했습니다.';self.stop_event.set()
+            self.error=self.error or str(exc) or t('시스템 오디오 입력을 처리하지 못했습니다.');self.stop_event.set()
     def _finish_process(self):
         proc=self.proc
         if not proc:return
@@ -106,13 +111,13 @@ class SystemCapture(Capture):
         finally:
             if proc.stdin:proc.stdin.close()
         try:proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:proc.kill();proc.wait();self.error=self.error or '시스템 오디오 종료 시간이 초과됐습니다.'
+        except subprocess.TimeoutExpired:proc.kill();proc.wait();self.error=self.error or t('시스템 오디오 종료 시간이 초과됐습니다.')
         if self.reader:self.reader.join(timeout=5)
-        if self.reader and self.reader.is_alive():self.error=self.error or '시스템 오디오 입력 종료를 확인하지 못했습니다.'
+        if self.reader and self.reader.is_alive():self.error=self.error or t('시스템 오디오 입력 종료를 확인하지 못했습니다.')
         if self.stderr_thread:self.stderr_thread.join(timeout=2)
         if proc.returncode:
             detail=' '.join(self.stderr)[-500:]
-            self.error=(self.error or '시스템 오디오 캡처 실패')+(': '+detail if detail else ' (종료 코드 '+str(proc.returncode)+')')
+            self.error=(self.error or t('시스템 오디오 캡처 실패'))+(': '+detail if detail else t(' (종료 코드 {code})',code=proc.returncode))
         if proc.stdout:proc.stdout.close()
         if proc.stderr:proc.stderr.close()
         self.proc=None
@@ -120,5 +125,5 @@ class SystemCapture(Capture):
         with self.stop_lock:
             self._finish_process();self.stop_event.set()
             if self.thread:self.thread.join(timeout=15)
-            if self.thread and not self.finished.is_set():raise RuntimeError('오디오 저장 종료를 확인하지 못했습니다.')
+            if self.thread and not self.finished.is_set():raise RuntimeError(t('오디오 저장 종료를 확인하지 못했습니다.'))
             if self.error:raise RuntimeError(self.error)
