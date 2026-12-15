@@ -1,6 +1,7 @@
 import {setTimeout,clearTimeout} from 'node:timers';
 import {desktopShell} from './desktop-shell';
-import {jsonObject,isObject} from './json-value';
+import {jsonObject} from './json-value';
+import {AudioOption,normalizeAudioOptions} from './audio-apps';
 import {supportFile} from './support-files';
 import {discoverRuntime,rememberRuntime,missingRuntime,RUNTIME_LABELS,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
@@ -441,9 +442,9 @@ export default class LocalMeeting extends Plugin {
     let note=inputWav?this.app.workspace.getActiveFile():null;
     if(inputWav&&(!(note instanceof TFile)||note.extension!=='md')) throw new Error('회의를 기록할 Markdown 노트를 먼저 여세요.');
     const audioHelper=this.supportFile('native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio');
-    const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:{pid:number;name:string}[]=[];
+    const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:AudioOption[]=[];
     if(!inputWav&&this.settings.pendingStartDirectory){await this.openPendingStart();return;}
-    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:5000,maxStdoutBytes:65536});if(code===0){const data:unknown=JSON.parse(stdout);if(Array.isArray(data))audioOptions=data.filter((v:unknown):v is {pid:number;name:string}=>isObject(v)&&typeof v.pid==='number'&&Number.isSafeInteger(v.pid)&&v.pid>0&&typeof v.name==='string').slice(0,100);}}catch{/* Missing optional metadata is handled by the caller. */}
+    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:5000,maxStdoutBytes:65536});if(code===0)audioOptions=normalizeAudioOptions(JSON.parse(stdout));}catch{/* Missing optional metadata is handled by the caller. */}
     const participantLimit=inputWav?{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable);
     if(!participantLimit)return;
     const diarizationEnabled=participantLimit.diarizationEnabled!==false;
