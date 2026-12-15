@@ -86,6 +86,18 @@ test('source refinement parser allows up to 64 combined speakers but caps each s
   assert.throws(()=>parseEvent(JSON.stringify(event(33,0))));
 });
 
+test('mixed and source fallback events keep the 32 detected speaker limit',()=>{
+  const turns=Array.from({length:33},(_,i)=>({start:i*10,end:i*10+5,speaker:`community_${i}`}));
+  const mixed={type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',turns,detectedSpeakers:33,processingSeconds:0};
+  assert.throws(()=>parseEvent(JSON.stringify(mixed)));
+  assert.throws(()=>parseEvent(JSON.stringify({...mixed,detectedLocalSpeakers:32,detectedRemoteSpeakers:1,sourceFallback:'mixed-auto'})));
+  const sourceTurns=[
+    ...Array.from({length:32},(_,i)=>({start:i*10,end:i*10+5,speaker:`local_SPEAKER_${String(i).padStart(2,'0')}`,source:'microphone'})),
+    {start:325,end:330,speaker:'remote_SPEAKER_00',source:'system'},
+  ];
+  assert.equal(parseEvent(JSON.stringify({...mixed,turns:sourceTurns,detectedSpeakers:33,detectedRemoteSpeakers:1})).type,'speaker_refinement');
+});
+
 test('worker source refinement events pass strict event parsing',()=>{
   const pass={type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact',remoteSpeakerCount:0,remoteSpeakerCountMode:'maximum'};
   assert.equal(parseEvent(JSON.stringify(pass)).type,'speaker_refinement');
