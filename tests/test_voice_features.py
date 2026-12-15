@@ -13,6 +13,11 @@ class VoiceFeaturesTests(unittest.TestCase):
   self.assertEqual([x['cluster'] for x in result['items']],['community_00']);self.assertAlmostEqual(sum(x*x for x in result['items'][0]['vector']),1,places=5)
   self.assertEqual(features_from_output(['SPEAKER_00'],[[float('nan')]*256],turns,'a'*64,'b'*64,'session')['items'],[])
   self.assertIsNone(features_from_output(['SPEAKER_00'],None,turns,'a'*64,'b'*64,'session'))
+ def test_source_prefix_preserves_local_speaker_cluster_key(self):
+  turns=[{'start':0,'end':5000,'speaker':'local_SPEAKER_00'}]
+  result=features_from_output(['SPEAKER_00'],[[1.0]*256],turns,'a'*64,'b'*64,'session',speaker_prefix='local_',strip_speaker_prefix=False)
+  self.assertEqual([x['cluster'] for x in result['items']],['local_SPEAKER_00'])
+  self.assertAlmostEqual(sum(x*x for x in result['items'][0]['vector']),1,places=5)
  def test_local_file_private_and_without_transcript(self):
   with tempfile.TemporaryDirectory() as root:
    value={'schemaVersion':1,'session':'x','items':[]};save_features(root,value);path=Path(root)/'voice-features.json'

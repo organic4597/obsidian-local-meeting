@@ -117,10 +117,9 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
         from voice_features import features_from_output,save_features
         try:
             if source_mode:
-                feature_turns=[{**t,'speaker':'community_'+str(t['speaker']).removeprefix('local_').removeprefix('SPEAKER_')} for t in mic_turns]
                 labels=mic_output.speaker_diarization.labels() if mic_output is not None else []
                 embeddings=mic_output.speaker_embeddings if mic_output is not None else None
-                features=features_from_output(labels,embeddings,feature_turns,manifest_digest,pass_id,root.name)
+                features=features_from_output(labels,embeddings,mic_turns,manifest_digest,pass_id,root.name,speaker_prefix='local_',strip_speaker_prefix=False)
             else:
                 features=features_from_output(output.speaker_diarization.labels(),output.speaker_embeddings,turns,manifest_digest,pass_id,root.name)
             if features is not None:save_features(output_root,features)

@@ -9,11 +9,12 @@ export interface VoiceSample {key:string;session:string;passId:string;cluster:st
 export interface VoiceProfile {schemaVersion:1;id:string;name:string;enabled:boolean;samples:VoiceSample[];created:string;updated:string;}
 export interface VoiceMatch {profileId:string;name:string;score:number;speechMs:number;}
 const validId=(s:string)=>/^[a-f0-9-]{36}$/.test(s);
+const validCluster=(s:string)=>/^(community_\d{1,2}|local_(?:SPEAKER_)?\d{1,2})$/.test(s);
 const key=(name:string)=>name.trim().normalize('NFC').toLocaleLowerCase();
 const vectorOK=(v:unknown):v is number[]=>Array.isArray(v)&&v.length===256&&v.every(x=>typeof x==='number'&&Number.isFinite(x))&&v.some((x:unknown)=>typeof x==='number'&&Math.abs(x)>1e-8);
 export function validateFeatures(value:unknown,session:string,passId:string):VoiceFeatures{
  const v=value as VoiceFeatures;
- if(!v||v.schemaVersion!==1||v.session!==session||v.passId!==passId||!/^[a-f0-9]{64}$/.test(v.modelHash)||!Array.isArray(v.items)||v.items.length>32||v.items.some(x=>!/^community_\d{1,2}$/.test(x.cluster)||!Number.isSafeInteger(x.speechMs)||x.speechMs<3000||!vectorOK(x.vector))||new Set(v.items.map(x=>x.cluster)).size!==v.items.length)throw new Error('화자 특징 데이터를 확인하지 못했습니다.');
+ if(!v||v.schemaVersion!==1||v.session!==session||v.passId!==passId||!/^[a-f0-9]{64}$/.test(v.modelHash)||!Array.isArray(v.items)||v.items.length>32||v.items.some(x=>!validCluster(x.cluster)||!Number.isSafeInteger(x.speechMs)||x.speechMs<3000||!vectorOK(x.vector))||new Set(v.items.map(x=>x.cluster)).size!==v.items.length)throw new Error('화자 특징 데이터를 확인하지 못했습니다.');
  return v;
 }
 export function cosine(a:number[],b:number[]){if(!vectorOK(a)||!vectorOK(b))return NaN;let dot=0,x=0,y=0;for(let i=0;i<a.length;i++){dot+=a[i]!*b[i]!;x+=a[i]!**2;y+=b[i]!**2;}return dot/Math.sqrt(x*y);}
@@ -33,7 +34,7 @@ export class VoiceProfiles {
  private async readAll():Promise<VoiceProfile[]>{await this.ensure();const out:VoiceProfile[]=[];for(const name of await readdir(this.dir)){if(!/^[a-f0-9-]{36}\.json$/.test(name))continue;const path=join(this.dir,name),data=await readFile(path,'utf8');if(Buffer.byteLength(data)>LIMIT)throw new Error('2MB를 초과한 화자 프로필을 발견했습니다.');const v=JSON.parse(data) as VoiceProfile;if(v.schemaVersion!==1||!validId(v.id)||name!==v.id+'.json'||typeof v.name!=='string'||!Array.isArray(v.samples)||v.samples.some(s=>!vectorOK(s.vector)||!/^[a-f0-9]{64}$/.test(s.modelHash)))throw new Error('화자 프로필 데이터를 확인하지 못했습니다.');out.push(v);}return out;}
  private async save(profile:VoiceProfile){await this.ensure();const data=JSON.stringify(profile);if(Buffer.byteLength(data)>LIMIT)throw new Error('화자 프로필이 2MB를 넘습니다. 기존 데이터를 보존했습니다.');const path=join(this.dir,profile.id+'.json'),tmp=path+'.tmp';await writeFile(tmp,data,{mode:0o600});await chmod(tmp,0o600);await rename(tmp,path);}
  private async purgeFeature(session:string,passId:string,cluster:string){
-  if(!validId(session)||!/^[a-f0-9]{64}$/.test(passId)||!/^community_\d{1,2}$/.test(cluster))return;
+  if(!validId(session)||!/^[a-f0-9]{64}$/.test(passId)||!validCluster(cluster))return;
   const path=join(this.root,session,'voice-features.json');let raw:string;try{raw=await readFile(path,'utf8');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return;throw e;}
   const parsed=JSON.parse(raw) as VoiceFeatures;if(parsed.passId!==passId)return;const f=validateFeatures(parsed,session,passId),items=f.items.filter(i=>i.cluster!==cluster);if(items.length===f.items.length)return;
   const temp=path+'.tmp';await writeFile(temp,JSON.stringify({...f,items}),{mode:0o600});await rename(temp,path);

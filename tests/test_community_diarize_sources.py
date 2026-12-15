@@ -132,5 +132,6 @@ class SourceDiarizationTest(unittest.TestCase):
                 result=run(root,model,count=1,mode='exact',emit=lambda _:None)
             features=json.loads((root/'voice-features.json').read_text())
             self.assertEqual(features['passId'],result['passId'])
-            self.assertEqual([item['cluster'] for item in features['items']],['community_00'])
+            self.assertEqual([item['cluster'] for item in features['items']],['local_SPEAKER_00'])
+            self.assertEqual({item['cluster'] for item in features['items']},{t['speaker'] for t in result['turns'] if t.get('source')=='microphone'})
             self.assertAlmostEqual(features['items'][0]['vector'][0],1.0/16.0,places=5)
