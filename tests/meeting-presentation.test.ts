@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Meeting} from '../src/model';
-import {participantIds,candidateGroups,reviewGroups,compactStatus,numberCandidateGroups,speakerModelSummary,speakerDetectionSummary} from '../src/meeting-presentation';
+import {participantIds,candidateGroups,reviewGroups,compactStatus,numberCandidateGroups,speakerModelSummary,speakerDetectionSummary,speakerProcessingSummary} from '../src/meeting-presentation';
 const base:Meeting={id:'m',note:'m.md',directory:'/tmp',started:'',speakers:{speaker_1:'진행자',final_old:'새 화자 4',final_named:'개발자'},segments:[{id:'a',text:'대사',speaker:'final_old',start:0,end:1,reviewReasons:['새로 분리된 화자 이름 확인 필요']}],rendered:{}};
 test('unconfirmed legacy clusters are separated without modifying names or dialogue',()=>{const m=structuredClone(base),before=structuredClone(m);assert.deepEqual(participantIds(m),['final_old','speaker_1','final_named']);assert.equal(candidateGroups(m).length,1);assert.deepEqual(m,before);m.segments[0]!.speakerLocked=true;assert.ok(participantIds(m).includes('final_old'));});
 test('hundreds of repeated flags become a small number of groups without deleting review data',()=>{const m=structuredClone(base);m.segments=Array.from({length:100},(_,i)=>({id:String(i),text:'네',speaker:'overlap',start:i*1000,end:i*1000+500,reviewReasons:['종료 후 동시 발언 확인 필요']}));assert.equal(reviewGroups(m).length,1);assert.equal(reviewGroups(m)[0]!.segments.length,100);assert.equal(m.segments.length,100);});
@@ -19,6 +19,13 @@ test('source-separated summary distinguishes microphone and online counts and de
  const m={...structuredClone(base),sourceSeparated:true,speakerCount:2,speakerCountMode:'maximum' as const,remoteSpeakerCount:3,remoteSpeakerCountMode:'exact' as const,speakerRefinement:{detected:1,expected:1,remoteDetected:2,warning:'',processingSeconds:4}};
  assert.equal(speakerModelSummary(m),'마이크 쪽 1명 상한 · 온라인 3명 고정');
  assert.equal(speakerDetectionSummary(m),'로컬 1개 음성 그룹 · 온라인 2개 음성 그룹');
+});
+
+test('speaker processing summary reuses detection wording and processing time',()=>{
+ const fallback={...structuredClone(base),sourceSeparated:true,speakerRefinement:{detected:2,expected:0,warning:'',processingSeconds:4}};
+ assert.equal(speakerProcessingSummary(fallback),'종료 후 2개 화자 구분 · 4.0초');
+ const source={...structuredClone(base),sourceSeparated:true,speakerRefinement:{detected:1,expected:1,remoteDetected:2,warning:'',processingSeconds:4}};
+ assert.equal(speakerProcessingSummary(source),'종료 후 로컬 1개 · 온라인 2개 화자 구분 · 4.0초');
 });
 
 test('removing a participant preserves words, transfers utterances and retains undo history',async()=>{const {removeParticipant}=await import('../src/meeting-presentation');const m=structuredClone(base);m.speakers={a:'화자 1',b:'김'};m.speakerCandidates={a:{label:'화자 1',passId:'pass'}};m.speakerClusters={community_00:'a'};m.segments=[{id:'a1',text:'직접 확인한 내용',speaker:'a',start:0,end:1000,candidates:[{speaker:'a',activity:1,activeSeconds:1}]}];assert.deepEqual(removeParticipant(m,'a','b'),['a1']);assert.equal(m.segments[0]!.text,'직접 확인한 내용');assert.equal(m.segments[0]!.speaker,'b');assert.equal(m.segments[0]!.history![0]!.before.speaker,'a');assert.equal(m.speakers.a,undefined);assert.deepEqual(m.segments[0]!.candidates,[]);assert.ok(m.speakerClusterConflicts!.includes('community_00'));});

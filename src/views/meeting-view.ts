@@ -2,7 +2,7 @@ import {App,ItemView,Modal,Notice,Setting,TFile,WorkspaceLeaf,setIcon} from 'obs
 import {randomUUID} from 'node:crypto';
 import {Meeting,speakerName,timestamp} from '../model';
 import {needsReview} from '../quality-model';
-import {compactStatus,isUnconfirmedSpeaker,participantIds,speakerModelSummary,speakerDetectionSummary} from '../meeting-presentation';
+import {compactStatus,isUnconfirmedSpeaker,participantIds,speakerModelSummary,speakerDetectionSummary,speakerProcessingSummary} from '../meeting-presentation';
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
 import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
@@ -332,11 +332,7 @@ export class MeetingView extends ItemView {
     const refine=advanced.createEl('button',{text:'종료 후 화자 재분석'});
     refine.disabled=!!p.bridge||!meeting;
     refine.addEventListener('click',()=>{void p.guard(()=>p.reanalyseSpeakers());});
-    if(meeting?.speakerRefinement){
-      const sourceSplit=meeting.sourceSeparated===true&&meeting.speakerRefinement.remoteDetected!==undefined;
-      const refined=sourceSplit?`종료 후 로컬 ${meeting.speakerRefinement.detected}개 · 온라인 ${meeting.speakerRefinement.remoteDetected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`:`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`;
-      advanced.createEl('p',{text:meeting.speakerRefinement.warning||refined,cls:'lm-hint'});
-    }
+    if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||speakerProcessingSummary(meeting),cls:'lm-hint'});
     advanced.createEl('p',{text:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요.',cls:'lm-shortcuts',attr:{style:'white-space:pre-line'}});
     const nav=container.createDiv({cls:'lm-panel-navigation'});
     const panels=[createNavigationPanel(container,'lm-panel-meeting','회의'),createNavigationPanel(container,'lm-panel-people','참여자'),createNavigationPanel(container,'lm-panel-review','검토'),createNavigationPanel(container,'lm-panel-tools','도구')];

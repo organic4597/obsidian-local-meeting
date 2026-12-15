@@ -22,6 +22,10 @@ export function speakerDetectionSummary(m:Meeting):string{
  if(sourceSeparatedSummary(m))return `로컬 ${detected}개 음성 그룹 · 온라인 ${m.speakerRefinement!.remoteDetected}개 음성 그룹`;
  return `${detected}개 음성 그룹`;
 }
+export function speakerProcessingSummary(m:Meeting):string{
+ const detected=speakerDetectionSummary(m).replace(/ 음성 그룹/g,'');
+ return `종료 후 ${detected} 화자 구분 · ${(m.speakerRefinement?.processingSeconds??0).toFixed(1)}초`;
+}
 
 /** Upgrade only confidently associated old candidate groups; ambiguous or edited segments remain untouched. */
 export function numberCandidateGroups(m:Meeting):string[]{
