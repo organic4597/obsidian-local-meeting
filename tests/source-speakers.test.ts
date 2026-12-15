@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {speakerName,Meeting,SpeakerRefinement,parseEvent} from '../src/model';
+import {speakerName,segmentText,Meeting,SpeakerRefinement,parseEvent} from '../src/model';
 import {refineSpeakers} from '../src/speaker-refinement';
 
 function meeting():Meeting{
@@ -103,4 +103,13 @@ test('worker source refinement events pass strict event parsing',()=>{
   assert.equal(parseEvent(JSON.stringify(pass)).type,'speaker_refinement');
   assert.throws(()=>parseEvent(JSON.stringify({...pass,turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'unknown'}]})));
   assert.equal(parseEvent(JSON.stringify({...pass,sourceFallback:'mixed-auto'})).type,'speaker_refinement');
+});
+
+test('English speaker fallback names and segment text',()=>{
+  assert.equal(speakerName({speaker:'local_1'} as any,{},'en'),'Local 1');
+  assert.equal(speakerName({speaker:'remote_2'} as any,{},'en'),'Online 2');
+  assert.equal(speakerName({speaker:'unknown'} as any,{},'en'),'Unconfirmed speaker');
+  assert.equal(speakerName({speaker:'overlap'} as any,{},'en'),'Overlapping speech');
+  assert.equal(speakerName({speaker:'pending'} as any,{},'en'),'Pending speaker');
+  assert.equal(segmentText({id:'s',start:0,end:1,text:'Hello',speaker:'local_1'},{},false,true,'en'),'Local 1: Hello');
 });

@@ -4,8 +4,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worker'))
 from retranscribe import run,reason
 from worker_cleanup import cleanup
 class FakeSession:
- def __init__(self):self.calls=[]
- def transcribe(self,audio,**kw):self.calls.append(len(audio[0]));return types.SimpleNamespace(text='재전사 후보')
+ def __init__(self):self.calls=[];self.languages=[]
+ def transcribe(self,audio,**kw):self.calls.append(len(audio[0]));self.languages.append(kw.get('language'));return types.SimpleNamespace(text='재전사 후보')
 class RetranscriptionTests(unittest.TestCase):
  def test_candidates_never_rewrite_sources_and_carry_bounded_context(self):
   with tempfile.TemporaryDirectory() as tmp:
@@ -13,6 +13,12 @@ class RetranscriptionTests(unittest.TestCase):
    with wave.open(str(root/'recording.wav'),'wb') as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(bytes(32000*4))
    session=FakeSession();out=run(root,session);c=out['items']['a'];self.assertEqual(c['sourceText'],'원문');self.assertEqual(c['text'],'재전사 후보');self.assertEqual(c['contextStart'],0);self.assertEqual(c['contextEnd'],4000);self.assertEqual(session.calls,[16000,64000]);self.assertEqual((root/'transcript.json').read_text(),source)
    self.assertEqual(run(root,session,budget=0,ids=['a'])['pending'],['a'])
+ def test_language_is_forwarded_to_both_retranscribe_decodes(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp);(root/'transcript.json').write_text(json.dumps({'segments':[{'id':'a','start':1000,'end':2000,'text':'원문','suspect':True}]}))
+   with wave.open(str(root/'recording.wav'),'wb') as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(bytes(32000*4))
+   session=FakeSession();run(root,session,language='en')
+   self.assertEqual(session.languages,['en','en'])
  def test_cleanup_attempts_every_step_after_failure(self):
   steps=[]
   def bad():raise RuntimeError('input failure')

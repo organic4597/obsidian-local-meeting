@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {requestSummary,responseText,summaryInput,summaryMarkdown,validateSummary,chooseSummaryPath,validateSpeakerEvidence} from '../src/ai-summary';
+import {requestSummary,responseText,summaryInput,summaryMarkdown,validateSummary,chooseSummaryPath,validateSpeakerEvidence,buildSummaryInstructions} from '../src/ai-summary';
 import {Meeting} from '../src/model';
 const value={summary:'검토를 진행했습니다.',decisions:[{description:'수정본 검토',evidence:['a']}],tasks:[{title:'자료 확인',assignee:null,due:null,evidence:['note']}],events:[{title:'다음 회의',start:null,end:null,whenText:'다음 주',evidence:['a']}],openQuestions:[],terms:[]};
 const meeting:Meeting={id:'m',note:'meeting.md',directory:'/tmp/m',started:'2026-10-28T00:00:00Z',speakers:{},segments:[{id:'a',start:0,end:5000,text:'과거 ASR 텍스트',speaker:'speaker_1'}],rendered:{}};
@@ -45,3 +45,18 @@ test('new summaries allocate a fresh readable note while matching cached summari
  assert.throws(()=>validateSpeakerEvidence({...good,speakerSummaries:[{speakerId:'s1',points:[{description:'다른 사람 의견',evidence:['b']}]}]},input),/일치/);
  assert.throws(()=>validateSummary({...value,speakerSummaries:[{speakerId:'s1',points:[]}]},new Set(['a'])),/인물별/);
  });
+
+test('English summary input, instructions, cache identity, and markdown are localized',()=>{
+  const input=summaryInput(meeting,'# 12-16 Meeting Notes\n\n## Notes\n\n- Ship Friday',undefined,undefined,'en');
+  assert.equal(input.locale,'en');
+  assert.notEqual(input.sourceHash,summaryInput(meeting,'# 12-16 Meeting Notes\n\n## Notes\n\n- Ship Friday',undefined,undefined,'ko').sourceHash);
+  const instructions=buildSummaryInstructions(input);
+  assert.match(instructions,/English/);
+  assert.doesNotMatch(instructions,/[가-힣]/);
+  const result={sourceHash:input.sourceHash,model:'test',created:'now',value:{summary:'Ship on Friday.',decisions:[{description:'Ship Friday',evidence:['a']}],tasks:[{title:'Share notes',assignee:'Minsoo',due:'Friday',evidence:['a']}],events:[],openQuestions:[],terms:[],speakerSummaries:[]}};
+  const md=summaryMarkdown(result,input,'meeting.md');
+  for(const heading of ['# Meeting Summary','## Summary','## Decisions','## Tasks','## Events','## Open Questions'])assert.ok(md.includes(heading),heading);
+  assert.match(md,/Assignee: Minsoo/);
+  assert.match(md,/Due: Friday/);
+  assert.doesNotMatch(md,/[가-힣]/);
+});

@@ -1,3 +1,5 @@
+import {t as i18nT} from './i18n';
+import {Locale,getLocale,tLocale} from './i18n';
 import {jsonObject,isObject} from './json-value';
 import {accessSync,constants,readFileSync,statSync} from 'node:fs';
 import {readFile,readdir,rename,unlink} from 'node:fs/promises';
@@ -8,7 +10,7 @@ import {atomicJson} from './session-registry';
 export const RUNTIME_KEYS=['python','model','communityPython','communityModel','alignerModel'] as const;
 export type RuntimeKey=typeof RUNTIME_KEYS[number];
 export type LocalRuntime=Record<RuntimeKey,string>;
-export const RUNTIME_LABELS:Record<RuntimeKey,string>={python:'음성 인식 실행 환경',model:'음성 인식 모델',communityPython:'화자 분석 실행 환경',communityModel:'화자 분석 모델',alignerModel:'대사 시간 정렬 모델'};
+export function runtimeLabels(locale:Locale=getLocale()):Record<RuntimeKey,string>{return {python:tLocale(locale,'음성 인식 실행 환경'),model:tLocale(locale,'음성 인식 모델'),communityPython:tLocale(locale,'화자 분석 실행 환경'),communityModel:tLocale(locale,'화자 분석 모델'),alignerModel:tLocale(locale,'대사 시간 정렬 모델')};}
 const SUPPORTED_ASR_TYPES=new Set(['cohere_asr_v2','qwen3_asr']);
 const file=(path:string)=>{try{return statSync(path).isFile();}catch{return false;}};
 function readModelType(path:unknown):string{
@@ -63,7 +65,7 @@ export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirect
  return {runtime,missing:missingRuntime(runtime,options),sharedFile,managed};
 }
 export async function rememberRuntime(path:string,runtime:Partial<LocalRuntime>,options?:RuntimeRequirementOptions){
- if(missingRuntime(runtime,options).length)throw new Error('준비되지 않은 실행 환경은 저장하지 않습니다.');
+ if(missingRuntime(runtime,options).length)throw new Error(i18nT('준비되지 않은 실행 환경은 저장하지 않습니다.'));
  const prior=await readConfig(path);
  const normalized:Record<string,string>=Object.fromEntries(RUNTIME_KEYS.map(key=>[key,validRuntimePath(key,runtime[key])?runtime[key]:'']));
  if(RUNTIME_KEYS.every(key=>(prior[key]??'')===normalized[key]))return;

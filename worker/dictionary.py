@@ -12,31 +12,36 @@ import unicodedata
 import uuid
 from pathlib import Path
 
+try:
+    from .i18n import set_language,t
+except ImportError:
+    from i18n import set_language,t
+
 POLICIES={'hint','normalize','suggest'}
 CATEGORIES={'technical','organization','product','person','abbreviation','other'}
 SCOPES={'meeting','project','vault','personal'}
 
 def clean(value,limit=80):
-    if not isinstance(value,str):raise ValueError('문자열을 입력해 주세요.')
+    if not isinstance(value,str):raise ValueError(t('문자열을 입력해 주세요.'))
     value=unicodedata.normalize('NFC',value).strip()
-    if not value or len(value)>limit or any(unicodedata.category(c).startswith('C') for c in value):raise ValueError(f'1~{limit}자의 일반 텍스트를 입력해 주세요.')
-    if any(x in value for x in ('<|','|>','://','<!--','\n','\r')):raise ValueError('용어에는 명령이나 URL을 넣을 수 없습니다.')
+    if not value or len(value)>limit or any(unicodedata.category(c).startswith('C') for c in value):raise ValueError(t('1~{limit}자의 일반 텍스트를 입력해 주세요.',limit=limit))
+    if any(x in value for x in ('<|','|>','://','<!--','\n','\r')):raise ValueError(t('용어에는 명령이나 URL을 넣을 수 없습니다.'))
     return value
 
 def validate_term(term):
-    if not isinstance(term,dict):raise ValueError('잘못된 사전 항목')
+    if not isinstance(term,dict):raise ValueError(t('잘못된 사전 항목'))
     scope=term.get('scope',{})
-    if not isinstance(scope,dict) or scope.get('kind') not in SCOPES:raise ValueError('잘못된 사전 범위')
+    if not isinstance(scope,dict) or scope.get('kind') not in SCOPES:raise ValueError(t('잘못된 사전 범위'))
     kind=scope['kind'];scope_id=clean(scope.get('id','shared'),100)
     policy=term.get('postprocess','hint');category=term.get('category','technical')
-    if policy not in POLICIES or category not in CATEGORIES:raise ValueError('잘못된 사전 종류 또는 정책')
+    if policy not in POLICIES or category not in CATEGORIES:raise ValueError(t('잘못된 사전 종류 또는 정책'))
     lists={}
     for key in ('pronunciations','observedErrors','contextTags'):
         values=term.get(key,[])
-        if not isinstance(values,list) or len(values)>10:raise ValueError('별칭과 오인식은 각각 10개까지 입력할 수 있습니다.')
+        if not isinstance(values,list) or len(values)>10:raise ValueError(t('별칭과 오인식은 각각 10개까지 입력할 수 있습니다.'))
         lists[key]=list(dict.fromkeys(clean(v) for v in values))
     ident=term.get('id') or str(uuid.uuid4())
-    if not isinstance(ident,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',ident):raise ValueError('잘못된 항목 ID')
+    if not isinstance(ident,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',ident):raise ValueError(t('잘못된 항목 ID'))
     return {'schemaVersion':1,'id':ident,'canonical':clean(term.get('canonical')),
         **lists,'category':category,'scope':{'kind':kind,'id':scope_id},
         'recognitionHint':bool(term.get('recognitionHint',True)),'postprocess':policy,
@@ -105,7 +110,7 @@ def postprocess(raw,snap):
 
 class Dictionary:
     def __init__(self,root,vault):
-        if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',vault):raise ValueError('잘못된 Vault ID')
+        if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',vault):raise ValueError(t('잘못된 Vault ID'))
         self.root=Path(root).resolve()/'.local-meeting-quality';self.vault=vault
         folder=self.root/vault;folder.mkdir(parents=True,exist_ok=True)
         personal=self.root/'personal';personal.mkdir(exist_ok=True)
@@ -118,21 +123,21 @@ class Dictionary:
     def terms(self):
         return [json.loads(row[0]) for schema in ('main','personal') for row in self.db.execute(f'SELECT value FROM {schema}.terms ORDER BY id')]
     def upsert(self,value):
-        t=validate_term(value);schema='personal' if t['scope']['kind']=='personal' else 'main'
-        if any(x['id']!=t['id'] and key(x)==key(t) and x['scope']==t['scope'] for x in self.terms()):raise ValueError('같은 범위에 이미 있는 용어입니다. 기존 항목을 수정해 주세요.')
-        existing=self.db.execute(f'SELECT value FROM {schema}.terms WHERE id=?',(t['id'],)).fetchone()
+        term=validate_term(value);schema='personal' if term['scope']['kind']=='personal' else 'main'
+        if any(x['id']!=term['id'] and key(x)==key(term) and x['scope']==term['scope'] for x in self.terms()):raise ValueError(t('같은 범위에 이미 있는 용어입니다. 기존 항목을 수정해 주세요.'))
+        existing=self.db.execute(f'SELECT value FROM {schema}.terms WHERE id=?',(term['id'],)).fetchone()
         other='main' if schema=='personal' else 'personal'
-        if not existing:existing=self.db.execute(f'SELECT value FROM {other}.terms WHERE id=?',(t['id'],)).fetchone()
+        if not existing:existing=self.db.execute(f'SELECT value FROM {other}.terms WHERE id=?',(term['id'],)).fetchone()
         if existing:
             old=json.loads(existing[0])
-            if int(value.get('revision',0))!=old['revision']:raise ValueError('다른 변경이 저장되었습니다. 목록을 새로 열어 주세요.')
-            t['revision']=old['revision']+1
-        else:t['revision']=1
-        t['updatedAt']=int(time.time()*1000)
+            if int(value.get('revision',0))!=old['revision']:raise ValueError(t('다른 변경이 저장되었습니다. 목록을 새로 열어 주세요.'))
+            term['revision']=old['revision']+1
+        else:term['revision']=1
+        term['updatedAt']=int(time.time()*1000)
         # Scope moves are a delete/add transaction, keeping a single stable ID.
-        self.db.execute(f'DELETE FROM {other}.terms WHERE id=?',(t['id'],))
-        self.db.execute(f'INSERT OR REPLACE INTO {schema}.terms VALUES(?,?)',(t['id'],json.dumps(t,ensure_ascii=False)))
-        return t
+        self.db.execute(f'DELETE FROM {other}.terms WHERE id=?',(term['id'],))
+        self.db.execute(f'INSERT OR REPLACE INTO {schema}.terms VALUES(?,?)',(term['id'],json.dumps(term,ensure_ascii=False)))
+        return term
     def request(self,request):
         kind=request.get('type')
         if kind=='save':
@@ -146,27 +151,28 @@ class Dictionary:
             with self.db:self.db.execute('INSERT INTO projects VALUES(?,?)',(ident,name))
         elif kind in ('import_preview','import_commit'):
             data=request['data']
-            if not isinstance(data,dict) or data.get('schemaVersion')!=1 or not isinstance(data.get('terms'),list) or len(data['terms'])>5000:raise ValueError('지원하는 사전 JSON이 아닙니다.')
+            if not isinstance(data,dict) or data.get('schemaVersion')!=1 or not isinstance(data.get('terms'),list) or len(data['terms'])>5000:raise ValueError(t('지원하는 사전 JSON이 아닙니다.'))
             # Imported data is always scoped to this Vault and never overwrites an existing term.
             terms=[validate_term({**t,'id':str(uuid.uuid4()),'scope':{'kind':'vault','id':self.vault}}) for t in data['terms']]
             known={key(t) for t in self.terms()};accepted=[];skipped=[]
-            for t in terms:
-                if key(t) in known:skipped.append(t['canonical'])
-                else:accepted.append(t);known.add(key(t))
+            for term in terms:
+                if key(term) in known:skipped.append(term['canonical'])
+                else:accepted.append(term);known.add(key(term))
             if kind=='import_commit':
                 with self.db:
-                    for t in accepted:self.upsert(t)
+                    for term in accepted:self.upsert(term)
             return {'accepted':len(accepted),'skipped':skipped,'preview':accepted}
-        elif kind not in ('list','snapshot','export'):raise ValueError('지원하지 않는 사전 명령')
+        elif kind not in ('list','snapshot','export'):raise ValueError(t('지원하지 않는 사전 명령'))
         terms=self.terms();snap=snapshot(terms,request.get('project',''),request.get('meeting',''),request.get('enabled',True))
         return {'terms':terms,'projects':[{'id':r[0],'name':r[1]} for r in self.db.execute('SELECT id,name FROM projects ORDER BY name')],'snapshot':snap}
     def close(self):self.db.close()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--vault',required=True);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--vault',required=True);p.add_argument('--language',default='ko');args=p.parse_args()
+    set_language(args.language)
     try:
         payload=sys.stdin.read(2_000_001)
-        if len(payload)>2_000_000:raise ValueError('사전 파일은 2MB 이하만 지원합니다.')
+        if len(payload)>2_000_000:raise ValueError(t('사전 파일은 2MB 이하만 지원합니다.'))
         db=Dictionary(args.root,args.vault)
         try:print(json.dumps(db.request(json.loads(payload)),ensure_ascii=False))
         finally:db.close()

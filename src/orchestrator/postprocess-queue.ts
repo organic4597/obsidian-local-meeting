@@ -1,3 +1,5 @@
+import {tf as i18nTf} from '../i18n';
+import {t as i18nT} from '../i18n';
 import type {PostprocessConcurrencyMode} from '../views/meeting-settings';
 
 export type EffectivePostprocessPolicy='concurrent'|'defer';
@@ -124,13 +126,13 @@ export class PostProcessQueue {
     const total=refineTotal+rescanTotal;
     let label='';
     if(active?.kind==='refine'){
-      label=pending.length>0?`이전 회의 화자 분석 중 · 대기 ${pending.length}건`:'이전 회의 화자 분석 중';
+      label=pending.length>0?i18nTf`이전 회의 화자 분석 중 · 대기 ${pending.length}건`:i18nT('이전 회의 화자 분석 중');
     }else if(active?.kind==='rescan'){
-      label='이전 회의 재전사 후보 정리 중';
+      label=i18nT('이전 회의 재전사 후보 정리 중');
     }else if(refineTotal>0){
-      label=`후처리 대기 ${refineTotal}건 · 녹음 종료 후 자동 실행`;
+      label=i18nTf`후처리 대기 ${refineTotal}건 · 녹음 종료 후 자동 실행`;
     }else if(rescanTotal>0){
-      label=`재전사 후보 대기 ${rescanTotal}건 · 유휴 시 자동 실행`;
+      label=i18nTf`재전사 후보 대기 ${rescanTotal}건 · 유휴 시 자동 실행`;
     }
     return {active,pending,pendingRescans,total,label};
   }

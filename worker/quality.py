@@ -5,6 +5,11 @@ import time
 from pathlib import Path
 import numpy as np
 
+try:
+    from .i18n import t
+except ImportError:
+    from i18n import t
+
 RATE=16000
 
 class Activity:

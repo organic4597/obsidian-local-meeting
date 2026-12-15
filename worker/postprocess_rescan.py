@@ -2,8 +2,16 @@ import json,contextlib,sys
 from pathlib import Path
 from stage_artifacts import StageArtifacts,digest_file,model_digest,session_lock
 
+try:
+    from .i18n import is_supported,set_language,t
+except ImportError:
+    from i18n import is_supported,set_language,t
+
 def run(root,args,emit,session=None,locked=False):
     root=Path(root).resolve();cfg=json.loads((root/'pipeline.json').read_text());source=json.loads((root/'transcript.json').read_text())
+    language=cfg.get('language','ko')
+    if not is_supported(language):language='ko'
+    set_language(language)
     from retranscribe import reason,run as rescan
     requested=[]
     try:
@@ -24,7 +32,7 @@ def run(root,args,emit,session=None,locked=False):
         context=''
         if previous:from quality import write_atomic;write_atomic(out/'retranscription.json',{k:v for k,v in previous.items() if k!='candidateFile'})
         remaining=[id for id in ids if not previous or id not in previous.get('items',{}) or id in previous.get('pending',[])]
-        data=rescan(root,session,context,ids=remaining,output_root=out)
+        data=rescan(root,session,context,ids=remaining,output_root=out) if language=='ko' else rescan(root,session,context,ids=remaining,output_root=out,language=language)
         data['candidateFile']=str((out/'retranscription.json').relative_to(root));return data
     def execute():
         stages=StageArtifacts(root,emit)
@@ -37,7 +45,7 @@ def run(root,args,emit,session=None,locked=False):
             {'source':digest_file(root/'transcript.json'),'audio':digest_file(root/'recording.wav'),'ids':ids,'dictionary':cfg.get('dictionary',{}),'model':model},
             work,
             lambda x:not x.get('pending'),
-            incomplete_message=lambda x:f"재전사 후보 {len(x.get('items',{}))}건 완료 · 남은 {len(x.get('pending',[]))}건 (이어서 처리로 계속)",
+            incomplete_message=lambda x:t('재전사 후보 {completed}건 완료 · 남은 {pending}건 (이어서 처리로 계속)',completed=len(x.get('items',{})),pending=len(x.get('pending',[]))),
         )
     if locked:return execute()
     with session_lock(root):return execute()

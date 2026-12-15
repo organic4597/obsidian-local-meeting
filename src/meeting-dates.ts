@@ -1,9 +1,11 @@
+import {Locale,getLocale,tLocale} from './i18n';
+
 /** Calendar arithmetic is independent of the host clock and timezone. */
 export const MEETING_ZONE='Asia/Seoul';
 export function validDay(value:unknown):value is string{return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;}
-export function meetingDay(started:string){const date=new Date(started);if(!Number.isFinite(date.valueOf()))throw new Error('회의 시작 날짜를 확인해 주세요.');const p=new Intl.DateTimeFormat('en-CA',{timeZone:MEETING_ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);const get=(t:string)=>p.find(x=>x.type===t)!.value;return `${get('year')}-${get('month')}-${get('day')}`;}
+export function meetingDay(started:string){const date=new Date(started);if(!Number.isFinite(date.valueOf()))throw new Error(tLocale(getLocale(),'회의 시작 날짜를 확인해 주세요.'));const p=new Intl.DateTimeFormat('en-CA',{timeZone:MEETING_ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);const get=(t:string)=>p.find(x=>x.type===t)!.value;return `${get('year')}-${get('month')}-${get('day')}`;}
 export function addDays(day:string,days:number){return new Date(Date.parse(day+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);}
-export function dateContext(started:string){const date=meetingDay(started),weekday=(new Date(date+'T00:00:00Z').getUTCDay()+6)%7,monday=addDays(date,-weekday);return {referenceDate:date,timeZone:MEETING_ZONE,weekStartsOn:'Monday',today:date,tomorrow:addDays(date,1),dayAfterTomorrow:addDays(date,2),thisWeekMonday:monday,nextWeekMonday:addDays(monday,7),weekdays:'월=0, 화=1, 수=2, 목=3, 금=4, 토=5, 일=6'};}
+export function dateContext(started:string,locale:Locale=getLocale()){const date=meetingDay(started),weekday=(new Date(date+'T00:00:00Z').getUTCDay()+6)%7,monday=addDays(date,-weekday);return {referenceDate:date,timeZone:MEETING_ZONE,weekStartsOn:'Monday',today:date,tomorrow:addDays(date,1),dayAfterTomorrow:addDays(date,2),thisWeekMonday:monday,nextWeekMonday:addDays(monday,7),weekdays:tLocale(locale,'월=0, 화=1, 수=2, 목=3, 금=4, 토=5, 일=6')};}
 export function resolveMeetingDays(expression:string,started:string):string[]|null{
  const c=dateContext(started),s=expression.replace(/\s+/g,'');
  if(/내일모레|지난|저번|언젠가|조만간/.test(s))return null;
@@ -31,6 +33,6 @@ export function normalizeEventDates<T extends DatedEvent>(event:T,started:string
  if(dates.length>1&&/부터|까지|[~～]/.test(event.whenText))return [apply(dates[0]!,dates.at(-1)!)];
  return dates.map(day=>apply(day,null));
 }
-export function eventDateLabel(e:DatedEvent){const date=e.date??(e.start?meetingDay(e.start):null);if(!date)return e.whenText?`${e.whenText} · 날짜 확인 필요`:'날짜·시간 미정';const range=e.endDate&&e.endDate!==date?`${date}–${e.endDate}`:date;const time=e.allDay?'종일':e.start?new Intl.DateTimeFormat('ko-KR',{timeZone:MEETING_ZONE,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.start)):'시간 미정';return `${range} · ${time}`;}
+export function eventDateLabel(e:DatedEvent,locale:Locale=getLocale()){const date=e.date??(e.start?meetingDay(e.start):null);if(!date)return e.whenText?`${e.whenText} · ${tLocale(locale,'날짜 확인 필요')}`:tLocale(locale,'날짜·시간 미정');const range=e.endDate&&e.endDate!==date?`${date}–${e.endDate}`:date;const time=e.allDay?tLocale(locale,'종일'):e.start?new Intl.DateTimeFormat(locale==='ko'?'ko-KR':'en-US',{timeZone:MEETING_ZONE,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.start)):tLocale(locale,'시간 미정');return `${range} · ${time}`;}
 
 export function normalizeEvents<T extends DatedEvent>(events:T[],started:string){const seen=new Set<string>();return events.flatMap(e=>normalizeEventDates(e,started)).filter(e=>{const key=JSON.stringify([e.title,e.whenText,e.date,e.endDate,e.start,e.end]);if(seen.has(key))return false;seen.add(key);return true;});}

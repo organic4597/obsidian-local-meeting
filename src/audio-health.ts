@@ -1,3 +1,5 @@
+import {tf as i18nTf} from './i18n';
+import {t as i18nT} from './i18n';
 export type AudioCaptureMode='microphone'|'system'|'app';
 
 export type SilenceStatus='ok'|'silent'|'recovered';
@@ -35,8 +37,8 @@ export class SilenceMonitor {
 
   warningMessage():string{
     const permission=this.audioMode==='microphone'
-      ?'마이크 권한과 입력 장치 음소거 상태'
-      :'마이크·시스템 오디오 기록 권한과 입력 장치 음소거 상태';
-    return `녹음 시작 후 ${this.thresholdSeconds}초간 소리 입력이 감지되지 않습니다. macOS 시스템 설정 → 개인정보 보호 및 보안에서 ${permission}를 확인해 주세요.`;
+      ?i18nT('마이크 권한과 입력 장치 음소거 상태')
+      :i18nT('마이크·시스템 오디오 기록 권한과 입력 장치 음소거 상태');
+    return i18nTf`녹음 시작 후 ${this.thresholdSeconds}초간 소리 입력이 감지되지 않습니다. macOS 시스템 설정 → 개인정보 보호 및 보안에서 ${permission}를 확인해 주세요.`;
   }
 }

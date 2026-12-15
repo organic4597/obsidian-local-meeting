@@ -13,18 +13,42 @@ for argument in "$@"; do
   previous="$argument"
 done
 
+# Korean by default; English when LOCAL_MEETING_LANG or the system locale is English.
+ui_lang=ko
+if [ -n "${LOCAL_MEETING_LANG:-}" ]; then
+  case "$(printf '%s' "$LOCAL_MEETING_LANG" | /usr/bin/tr '[:upper:]' '[:lower:]')" in
+    en*) ui_lang=en ;;
+    ko*) ui_lang=ko ;;
+  esac
+else
+  for candidate in "${LC_ALL:-}" "${LANG:-}"; do
+    case "$(printf '%s' "$candidate" | /usr/bin/tr '[:upper:]' '[:lower:]')" in
+      en*) ui_lang=en; break ;;
+    esac
+  done
+fi
+export LOCAL_MEETING_LANG="$ui_lang"
+
+text() {
+  if [ "$ui_lang" = "en" ]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+line() {
+  text "$1" "$2"
+  printf '\n'
+}
+
 pause_on_exit() {
   if [ "$dry_run" -eq 0 ] && [ "$non_interactive" -eq 0 ] && [ -t 0 ]; then
     printf '\n'
-    read -r -p "엔터(Enter)를 누르면 이 창을 닫습니다... " _ || true
+    read -r -p "$(text 'Press Enter to close this window... ' '엔터(Enter)를 누르면 이 창을 닫습니다... ')" _ || true
   fi
 }
 trap pause_on_exit EXIT
 
-case "$target_root" in /*) ;; *) printf '설치 경로는 절대 경로여야 합니다.\n' >&2; exit 1;; esac
+case "$target_root" in /*) ;; *) line 'The install path must be absolute.' '설치 경로는 절대 경로여야 합니다.' >&2; exit 1;; esac
 cd "$bundle"
 if ! /usr/bin/shasum -a 256 -c BUNDLE-SHA256SUMS.txt >/dev/null 2>&1; then
-  printf '설치 파일 무결성 검증에 실패했습니다. GitHub Releases에서 압축 파일을 다시 내려받아 주세요.\n' >&2
+  line 'Installer integrity check failed. Please download the archive again from GitHub Releases.' '설치 파일 무결성 검증에 실패했습니다. GitHub Releases에서 압축 파일을 다시 내려받아 주세요.' >&2
   exit 1
 fi
 if [ "$dry_run" -eq 1 ]; then
@@ -33,26 +57,27 @@ if [ "$dry_run" -eq 1 ]; then
 fi
 if [ "$non_interactive" -eq 0 ]; then
   printf '\n============================================================\n'
-  printf ' Obsidian Local Meeting — 로컬 음성 엔진 설치기\n'
+  line ' Obsidian Local Meeting — Local speech engine installer' ' Obsidian Local Meeting — 로컬 음성 엔진 설치기'
   printf '============================================================\n'
-  printf '• 지원 환경: Apple Silicon Mac (M1~M4) · macOS 15 이상\n'
-  printf '• 필요 공간: 약 4.5GB (Cohere Transcribe 2 8-bit MLX + 화자 모델 포함)\n'
-  printf '• 안전 보장: 시스템 Python·PATH·기존 회의록·녹음 파일은 건드리지 않습니다.\n'
-  printf '• 중단해도 다시 실행하면 이어서 설치합니다.\n'
-  printf '------------------------------------------------------------\n'
+  line '• Supported: Apple Silicon Mac (M1–M4) · macOS 15 or later' '• 지원 환경: Apple Silicon Mac (M1~M4) · macOS 15 이상'
+  line '• Required space: about 4.5GB (Cohere Transcribe 2 8-bit MLX + speaker model)' '• 필요 공간: 약 4.5GB (Cohere Transcribe 2 8-bit MLX + 화자 모델 포함)'
+  line '• Safe: system Python, PATH, existing notes, and recordings are not touched.' '• 안전 보장: 시스템 Python·PATH·기존 회의록·녹음 파일은 건드리지 않습니다.'
+  line '• If interrupted, run again to resume.' '• 중단해도 다시 실행하면 이어서 설치합니다.'
+  printf '%s\n' '------------------------------------------------------------'
 fi
 if [ "$(/usr/bin/uname -s)" != "Darwin" ] || [ "$(/usr/bin/uname -m)" != "arm64" ]; then
-  printf 'Apple Silicon Mac에서만 실행할 수 있습니다.\n' >&2; exit 1
+  line 'This installer runs only on Apple Silicon Macs.' 'Apple Silicon Mac에서만 실행할 수 있습니다.' >&2; exit 1
 fi
 if [ "$(/usr/bin/sw_vers -productVersion | /usr/bin/cut -d. -f1)" -lt 15 ]; then
-  printf 'macOS 15 이상이 필요합니다.\n' >&2; exit 1
+  line 'macOS 15 or later is required.' 'macOS 15 이상이 필요합니다.' >&2; exit 1
 fi
 export UV_PYTHON_INSTALL_DIR="$target_root/python"
 export UV_CACHE_DIR="$target_root/cache/uv"
 export UV_PYTHON_PREFERENCE=only-managed
 export HF_HUB_DISABLE_TELEMETRY=1
 uv="$bundle/installer/uv"
-printf '\n[1/4] 전용 Python 준비 — 시스템 Python과 PATH는 변경하지 않습니다.\n'
+printf '\n'
+line '[1/4] Preparing dedicated Python — system Python and PATH are not changed.' '[1/4] 전용 Python 준비 — 시스템 Python과 PATH는 변경하지 않습니다.'
 "$uv" python install 3.11.14 --no-bin
 python_path="$("$uv" python find 3.11.14)"
 "$python_path" "$bundle/installer/setup_runtime.py" "$@"

@@ -5,6 +5,11 @@ os.environ.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',HF_HUB_DISABLE_TEL
 import argparse,json,sys,threading
 from pathlib import Path
 
+try:
+    from .i18n import set_language,t
+except ImportError:
+    from i18n import set_language,t
+
 OUTPUT=sys.stdout
 LOCK=threading.Lock()
 def emit(event):
@@ -39,7 +44,7 @@ def main(args):
             if complete:
                 path=Path(args.session)/'transcript.json'
                 if not path.exists():revisions.export()
-                elif json.loads(path.read_text()).get('segments')!=saved:raise RuntimeError('전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.')
+                elif json.loads(path.read_text()).get('segments')!=saved:raise RuntimeError(t('전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.'))
             else:
                 # A recovery may repair only the WAV header. Preserve original bytes first.
                 audio=Path(args.session)/'recording.wav'
@@ -79,8 +84,9 @@ if __name__=='__main__':
     p.add_argument('--refine-only',action='store_true');p.add_argument('--community-python');p.add_argument('--community-model');p.add_argument('--aligner-model')
     p.add_argument('--speaker-count',type=int);p.add_argument('--speaker-count-mode',choices=['maximum','exact'])
     p.add_argument('--retry-stage',choices=['rescan']);p.add_argument('--realtime-input',action='store_true',help='Test WAV replay at capture speed')
+    p.add_argument('--language',default='ko')
     try:
-        args=p.parse_args();Path(args.session).mkdir(parents=True,exist_ok=True)
+        args=p.parse_args();set_language(args.language);Path(args.session).mkdir(parents=True,exist_ok=True)
         from stage_artifacts import session_lock
         with session_lock(args.session,'.worker.lock'):code=main(args)
         sys.exit(code)
