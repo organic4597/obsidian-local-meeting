@@ -1,4 +1,5 @@
-import json, sys, tempfile, unittest, wave
+import json, sys, tempfile, types, unittest, wave
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worker'))
@@ -18,27 +19,48 @@ class FakePipeline:
     def to(self,device): return self
     def __call__(self,payload,**options): return Output()
 
+class FakeInference:
+    def __enter__(self): return self
+    def __exit__(self,*args): return False
+class FakeTensor:
+    def __init__(self,value): self.value=value
+    def unsqueeze(self,axis): return self
+def fake_torch():
+    module=types.ModuleType('torch')
+    module.backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda:True))
+    module.mps=types.SimpleNamespace(synchronize=lambda:None)
+    module.set_num_threads=lambda count:None
+    module.device=lambda name:name
+    module.inference_mode=lambda:FakeInference()
+    module.from_numpy=lambda value:FakeTensor(value)
+    return module
+@contextmanager
+def fake_runtime(pipeline):
+    pyannote=types.ModuleType('pyannote');pyannote.__path__=[]
+    audio=types.ModuleType('pyannote.audio')
+    class Pipeline:
+        @staticmethod
+        def from_pretrained(model): return pipeline
+    audio.Pipeline=Pipeline;pyannote.audio=audio
+    with patch.dict(sys.modules,{'torch':fake_torch(),'pyannote':pyannote,'pyannote.audio':audio}):
+        yield
+
 class SourceDiarizationTest(unittest.TestCase):
-    def model(self,tmp):
-        model=Path(tmp)/'model'
+    def create_model(self,model):
         for name in ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz']:
-            p=model/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
-        return model
-    def recording(self,root):
+            p=Path(model)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
+    def create_recording(self,root,frames=16000):
         with wave.open(str(Path(root)/'recording.wav'),'wb') as w:
-            w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*16000)
+            w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*frames)
+    def create_sources(self,root,frames=16000):
+        writer=SourceAudioWriter(root)
+        writer.append(b'\x01\x00'*frames,b'\x02\x00'*frames)
+        writer.close()
     def test_local_and_remote_turns_keep_source_identity(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
-            root=Path(tmp)
-            for name in ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz']:
-                p=Path(model)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
-            with wave.open(str(root/'recording.wav'),'wb') as w:
-                w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*16000)
-            writer=SourceAudioWriter(root)
-            writer.append(b'\x01\x00'*16000,b'\x02\x00'*16000)
-            writer.close()
+            root=Path(tmp);self.create_model(model);self.create_recording(root);self.create_sources(root)
             (root/'pipeline.json').write_text(json.dumps({'voiceProfiles':False}))
-            with patch('pyannote.audio.Pipeline.from_pretrained',return_value=FakePipeline()), patch('torch.backends.mps.is_available',return_value=True), patch('torch.mps.synchronize'):
+            with fake_runtime(FakePipeline()):
                 result=run(root,model,count=1,mode='exact',remote_count=2,remote_mode='exact',emit=lambda _:None)
             speakers={t['speaker'] for t in result['turns']}
             self.assertEqual(speakers,{'local_SPEAKER_00','remote_SPEAKER_00'})
@@ -51,14 +73,10 @@ class SourceDiarizationTest(unittest.TestCase):
             def __init__(self): self.options=[]
             def __call__(self,payload,**options): self.options.append(options); return Output()
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
-            root=Path(tmp)
-            for name in ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz']:
-                p=Path(model)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
-            with wave.open(str(root/'recording.wav'),'wb') as w:
-                w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*16000)
+            root=Path(tmp);self.create_model(model);self.create_recording(root)
             (root/'pipeline.json').write_text(json.dumps({'voiceProfiles':False,'sourceSeparated':True,'speakerCount':2}))
             pipeline=RecordingPipeline()
-            with patch('pyannote.audio.Pipeline.from_pretrained',return_value=pipeline), patch('torch.backends.mps.is_available',return_value=True), patch('torch.mps.synchronize'):
+            with fake_runtime(pipeline):
                 result=run(root,model,count=2,mode='exact',emit=lambda _:None)
             self.assertEqual(pipeline.options,[{}])
             self.assertEqual(result['sourceFallback'],'mixed-auto')
@@ -72,38 +90,26 @@ class SourceDiarizationTest(unittest.TestCase):
                 if self.calls==2: raise RuntimeError('remote failed')
                 return Output()
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
-            root=Path(tmp)
-            for name in ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz']:
-                p=Path(model)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
-            with wave.open(str(root/'recording.wav'),'wb') as w:
-                w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*16000)
-            writer=SourceAudioWriter(root);writer.append(b'\x01\x00'*16000,b'\x02\x00'*16000);writer.close()
+            root=Path(tmp);self.create_model(model);self.create_recording(root);self.create_sources(root)
             (root/'pipeline.json').write_text(json.dumps({'voiceProfiles':False}))
-            with patch('pyannote.audio.Pipeline.from_pretrained',return_value=FailingPipeline()), patch('torch.backends.mps.is_available',return_value=True), patch('torch.mps.synchronize'):
+            with fake_runtime(FailingPipeline()):
                 with self.assertRaises(RuntimeError): run(root,model,count=1,mode='exact',emit=lambda _:None)
             self.assertFalse((root/'community-refinement.json').exists())
 
-    def test_source_voice_features_use_microphone_output_only(self):
-        class FakePipelineEmbeddings(FakePipeline):
-            pass
-        # Ensure source-specific count options are sent to each inference call.
+    def test_source_options_are_applied_to_each_source(self):
         class RecordingPipeline(FakePipeline):
             def __init__(self): self.options=[]
             def __call__(self,payload,**options): self.options.append(options); return Output()
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
-            root=Path(tmp)
-            for name in ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz']:
-                p=Path(model)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
-            with wave.open(str(root/'recording.wav'),'wb') as w:
-                w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*16000)
-            writer=SourceAudioWriter(root);writer.append(b'\x01\x00'*16000,b'\x02\x00'*16000);writer.close()
+            root=Path(tmp);self.create_model(model);self.create_recording(root);self.create_sources(root)
             (root/'pipeline.json').write_text(json.dumps({'voiceProfiles':False}))
             pipeline=RecordingPipeline()
-            with patch('pyannote.audio.Pipeline.from_pretrained',return_value=pipeline), patch('torch.backends.mps.is_available',return_value=True), patch('torch.mps.synchronize'):
+            with fake_runtime(pipeline):
                 result=run(root,model,count=1,mode='exact',remote_count=2,remote_mode='exact',emit=lambda _:None)
             self.assertEqual(pipeline.options,[{'num_speakers':1},{'num_speakers':2}])
             self.assertEqual(result['detectedLocalSpeakers'],1)
             self.assertEqual(result['detectedRemoteSpeakers'],1)
+
     def test_source_voice_features_never_include_remote_speakers(self):
         class MicDiarization(Diarization):
             def itertracks(self,yield_label=True): yield Segment(0,4),None,'SPEAKER_00'
@@ -120,14 +126,9 @@ class SourceDiarizationTest(unittest.TestCase):
             def __call__(self,payload,**options):
                 self.calls+=1;return MicOutput() if self.calls==1 else RemoteOutput()
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
-            root=Path(tmp)
-            for name in ['config.yaml','segmentation/pytorch_model.bin','embedding/pytorch_model.bin','plda/plda.npz','plda/xvec_transform.npz']:
-                p=Path(model)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'x')
-            with wave.open(str(root/'recording.wav'),'wb') as w:
-                w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*64000)
-            writer=SourceAudioWriter(root);writer.append(b'\x01\x00'*64000,b'\x02\x00'*64000);writer.close()
+            root=Path(tmp);self.create_model(model);self.create_recording(root,64000);self.create_sources(root,64000)
             (root/'pipeline.json').write_text(json.dumps({'voiceProfiles':True}))
-            with patch('pyannote.audio.Pipeline.from_pretrained',return_value=SplitPipeline()), patch('torch.backends.mps.is_available',return_value=True), patch('torch.mps.synchronize'):
+            with fake_runtime(SplitPipeline()):
                 result=run(root,model,count=1,mode='exact',emit=lambda _:None)
             features=json.loads((root/'voice-features.json').read_text())
             self.assertEqual(features['passId'],result['passId'])
