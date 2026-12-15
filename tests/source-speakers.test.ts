@@ -70,6 +70,22 @@ test('pass speakerCount takes priority and source fallback uses expected zero',(
   assert.equal(fallback.speakerRefinement?.warning,'');
 });
 
+test('source refinement parser allows up to 64 combined speakers but caps each source at 32',()=>{
+  const event=(localCount:number,remoteCount:number)=>({
+    type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',
+    turns:[
+      ...Array.from({length:localCount},(_,i)=>({start:i*10,end:i*10+5,speaker:`local_SPEAKER_${String(i).padStart(2,'0')}`,source:'microphone'})),
+      ...Array.from({length:remoteCount},(_,i)=>({start:i*10+5,end:i*10+10,speaker:`remote_SPEAKER_${String(i).padStart(2,'0')}`,source:'system'})),
+    ],
+    detectedSpeakers:localCount+remoteCount,detectedLocalSpeakers:localCount,detectedRemoteSpeakers:remoteCount,processingSeconds:0,
+    speakerCount:localCount,speakerCountMode:'maximum',remoteSpeakerCount:remoteCount,remoteSpeakerCountMode:'maximum',
+  });
+  assert.equal(parseEvent(JSON.stringify(event(32,1))).type,'speaker_refinement');
+  assert.equal(parseEvent(JSON.stringify(event(32,32))).type,'speaker_refinement');
+  assert.throws(()=>parseEvent(JSON.stringify(event(32,33))));
+  assert.throws(()=>parseEvent(JSON.stringify(event(33,0))));
+});
+
 test('worker source refinement events pass strict event parsing',()=>{
   const pass={type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact',remoteSpeakerCount:0,remoteSpeakerCountMode:'maximum'};
   assert.equal(parseEvent(JSON.stringify(pass)).type,'speaker_refinement');
