@@ -73,7 +73,7 @@ export default class LocalMeeting extends Plugin {
   private status!:HTMLElement;
   private closing=false;
   private transitioning=false;
-  private sessionAudio?:{helper:string;pid?:number};
+  private sessionAudio?:{helper:string;pids?:number[];pid?:number;watchAppPid?:number};
   private voiceStore?:VoiceProfiles;private voiceRoot='';
   private overlay!:HTMLElement;
   private overlayButton!:HTMLButtonElement;
@@ -453,8 +453,11 @@ export default class LocalMeeting extends Plugin {
       if(diarizationMissing.length)throw new Error('화자 구분을 켜려면 화자 분석 엔진이 필요합니다. 화자 구분을 끄고 시작하거나 설정에서 엔진을 연결해 주세요. 필요한 항목: '+diarizationMissing.map(key=>RUNTIME_LABELS[key]).join(' · '));
     }
     if(participantLimit.audio!=='microphone'&&this.settings.device.trim())throw new Error('시스템 오디오는 현재 기본 마이크에서만 지원합니다. 설정의 입력 장치 번호를 비워 주세요.');
-    if(participantLimit.audio==='app'&&(!Number.isSafeInteger(participantLimit.audioPid)||(participantLimit.audioPid??0)<=0))throw new Error('녹음할 앱을 다시 선택하세요.');
-    this.sessionAudio=participantLimit.audio==='microphone'?undefined:{helper:audioHelper,...(participantLimit.audio==='app'?{pid:participantLimit.audioPid}:{})};
+    if(participantLimit.audio==='app'){
+      const pids=participantLimit.audioPids;
+      if(!participantLimit.audioApp||!pids?.length||pids.some(pid=>!Number.isSafeInteger(pid)||pid<=0))throw new Error('녹음할 앱을 다시 선택하세요.');
+    }
+    this.sessionAudio=participantLimit.audio==='microphone'?undefined:{helper:audioHelper,...(participantLimit.audio==='app'?{pids:[...(participantLimit.audioPids??[])],...(participantLimit.audioApp?.appPid?{watchAppPid:participantLimit.audioApp.appPid}:{})}:{})};
     const id=randomUUID(),started=new Date().toISOString(),directory=join(this.root(),id);
     await mkdir(directory,{recursive:true});
     const dictionary=await this.dictionary().request({type:'snapshot',project:this.settings.dictionaryProject,meeting:id,enabled:this.settings.dictionaryEnabled});

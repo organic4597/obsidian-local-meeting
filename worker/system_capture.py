@@ -4,12 +4,21 @@ from pathlib import Path
 from capture import Capture
 
 class SystemCapture(Capture):
-    def __init__(self, root, emit, helper, app_pid=None, device=None, rate=16000, seconds=8):
+    def __init__(self, root, emit, helper, app_pids=None, app_pid=None, watch_app_pid=None, device=None, rate=16000, seconds=8):
         super().__init__(root,emit,device=device,rate=rate,seconds=seconds)
         if device is not None: raise RuntimeError('시스템 오디오 사용 시 기본 마이크를 선택해 주세요.')
         if rate != 16000: raise ValueError('16kHz 출력이 필요합니다.')
-        if app_pid is not None and (not isinstance(app_pid,int) or isinstance(app_pid,bool) or app_pid<=0):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
-        self.helper=str(Path(helper).resolve());self.app_pid=app_pid;self.proc=None;self.reader=None;self.stderr_thread=None
+        if app_pids is not None and not isinstance(app_pids,(list,tuple)):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+        raw_pids=list(app_pids) if app_pids is not None else []
+        if app_pid is not None:raw_pids.append(app_pid)
+        if app_pids is not None and not raw_pids:raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+        pids=[]
+        for value in raw_pids:
+            if isinstance(value,bool) or not isinstance(value,int) or value<=0:raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+            if value not in pids:pids.append(value)
+        if len(pids)>64:raise ValueError('선택한 앱의 프로세스가 너무 많습니다.')
+        if watch_app_pid is not None and (isinstance(watch_app_pid,bool) or not isinstance(watch_app_pid,int) or watch_app_pid<=0):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
+        self.helper=str(Path(helper).resolve());self.app_pids=pids or None;self.app_pid=pids[0] if len(pids)==1 else None;self.watch_app_pid=watch_app_pid;self.proc=None;self.reader=None;self.stderr_thread=None
         self.ready=threading.Event();self.stderr=[];self.ending=False
         self.diagnostics={**self.diagnostics,'deviceSwitches':0,'lastDeviceSwitch':''}
     def start(self):
@@ -23,7 +32,11 @@ class SystemCapture(Capture):
         from recording import ContinuousWav
         self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
         try:
-            args=[self.helper,'--pid',str(self.app_pid)] if self.app_pid is not None else [self.helper,'--global']
+            if self.app_pids:
+                args=[self.helper,'--pids',','.join(str(pid) for pid in self.app_pids)]
+                if self.watch_app_pid is not None:args+=['--watch-app-pid',str(self.watch_app_pid)]
+            else:
+                args=[self.helper,'--global']
             self.proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
             self.stderr_thread=threading.Thread(target=self._stderr,daemon=True);self.stderr_thread.start()
             self.thread=threading.Thread(target=self.write_loop,daemon=True);self.thread.start()
@@ -32,7 +45,7 @@ class SystemCapture(Capture):
             if self.error or self.proc.poll() is not None:
                 self._finish_process()
                 raise RuntimeError(self.error or '시스템 오디오 캡처를 시작하지 못했습니다.')
-            self.diagnostics['device']='기본 마이크 + '+('선택한 앱 오디오' if self.app_pid else '전체 시스템 오디오')
+            self.diagnostics['device']='기본 마이크 + '+('선택한 앱 오디오' if self.app_pids else '전체 시스템 오디오')
         except BaseException:
             self._finish_process();self.stop_event.set()
             if self.thread:self.thread.join(timeout=15)

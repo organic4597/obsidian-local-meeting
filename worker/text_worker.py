@@ -10,6 +10,21 @@ from store import Store
 def committed_cursor(saved,cursor):
     return max(float(cursor),max((s['end']/1000 for s in saved if s.get('textState')=='stable'),default=0))
 
+def parse_app_pids(value):
+    if value is None:return None
+    if not isinstance(value,str):raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+    parts=value.split(',')
+    if not parts or len(parts)>64:raise ValueError('선택한 앱의 프로세스가 너무 많습니다.')
+    pids=[]
+    for part in parts:
+        token=part.strip()
+        if not token or not token.isascii() or not token.isdigit():raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+        pid=int(token)
+        if pid<=0 or pid>2147483647:raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+        if pid not in pids:pids.append(pid)
+    if not pids:raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
+    return pids
+
 def run(args,emit):
     root=Path(args.session).resolve();store=Store(root);store.recover();revisions=RevisionStore(store)
     config_path=root/'pipeline.json';config=json.loads(config_path.read_text())
@@ -28,7 +43,8 @@ def run(args,emit):
     audio=queue.Queue();inbox=queue.Queue()
     if getattr(args,'system_audio_helper',None) and not args.resume and not args.input_wav:
         from system_capture import SystemCapture
-        cap=SystemCapture(root,audio.put,helper=args.system_audio_helper,app_pid=args.system_audio_pid,device=args.device,seconds=1 if streaming else args.chunk_seconds)
+        app_pids=parse_app_pids(getattr(args,'system_audio_pids',None))
+        cap=SystemCapture(root,audio.put,helper=args.system_audio_helper,app_pids=app_pids,app_pid=getattr(args,'system_audio_pid',None),watch_app_pid=getattr(args,'system_audio_watch_app_pid',None),device=args.device,seconds=1 if streaming else args.chunk_seconds)
     else:cap=Capture(root,audio.put,device=args.device,seconds=1 if streaming else args.chunk_seconds)
     hints=PauseHistory(root)
     realtime=getattr(args,'realtime_input',False);stopped=args.resume or bool(args.input_wav) and not realtime;session=None;failed=False;times=[];fed=set();cursor=committed_cursor(saved,revisions.get('cursor',0));pending_dictionary=None;live=None

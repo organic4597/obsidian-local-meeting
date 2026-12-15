@@ -1,4 +1,4 @@
-import os,sys,tempfile,time,unittest,wave
+import json,os,sys,tempfile,time,unittest,wave
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worker'))
 from system_capture import SystemCapture
@@ -62,3 +62,36 @@ sys.stdin.readline()
             self.assertIn('AirPods Pro',c.diagnostics['lastDeviceSwitch'])
             with wave.open(str(Path(tmp)/'recording.wav'),'rb') as w:
                 self.assertEqual(w.getnframes(),16000)
+    def test_multiple_app_pids_are_forwarded_to_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker=Path(tmp)/'args.json'
+            h=self.helper(tmp,f"""import json,sys
+open({str(marker)!r},'w').write(json.dumps(sys.argv[1:]))
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pids=[101,102],seconds=2)
+            c.start()
+            deadline=time.monotonic()+5
+            while not marker.exists() and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            args=json.loads(marker.read_text())
+            self.assertEqual(args[:2],['--pids','101,102'])
+    def test_watch_app_pid_is_forwarded_and_invalid_pid_lists_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker=Path(tmp)/'args.json'
+            h=self.helper(tmp,f"""import json,sys
+open({str(marker)!r},'w').write(json.dumps(sys.argv[1:]))
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pids=[101,102],watch_app_pid=55,seconds=2)
+            c.start()
+            deadline=time.monotonic()+5
+            while not marker.exists() and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            self.assertEqual(json.loads(marker.read_text()),['--pids','101,102','--watch-app-pid','55'])
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=[])
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=[101,0])
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=list(range(1,66)))
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=[101],watch_app_pid=0)
