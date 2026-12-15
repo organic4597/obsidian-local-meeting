@@ -27,6 +27,31 @@ sys.stdin.readline()
                 self.assertAlmostEqual(float(values[1000:].mean())/32767,.3,places=2)
             self.assertEqual(len(events),1)
             self.assertEqual((Path(tmp)/events[0]['path']).stat().st_size,32000)
+    def test_diagnostics_report_16khz_output_samples_and_capture_wall_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h=self.helper(tmp,"""import struct,sys
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+block=struct.pack('<ff',.2,.4)*4800
+sys.stdout.buffer.write(block);sys.stdout.buffer.flush()
+if sys.stdin.readline().strip()!='more':sys.exit(1)
+sys.stdout.buffer.write(block);sys.stdout.buffer.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pid=123,seconds=2)
+            c.start()
+            deadline=time.monotonic()+5
+            while c.diagnostics['samples']<1600 and time.monotonic()<deadline:time.sleep(.01)
+            self.assertEqual(c.diagnostics['samples'],1600)
+            first_wall=c.diagnostics['captureWallTimeMs']
+            self.assertGreater(first_wall,0)
+            c.proc.stdin.write(b'more\n');c.proc.stdin.flush()
+            while c.diagnostics['samples']<3200 and time.monotonic()<deadline:time.sleep(.01)
+            c.stop()
+            self.assertEqual(c.diagnostics['sampleRate'],16000)
+            self.assertEqual(c.diagnostics['samples'],3200)
+            wall=c.diagnostics['captureWallTimeMs']
+            self.assertGreaterEqual(wall,first_wall)
+            self.assertAlmostEqual(wall,time.time()*1000,delta=5000)
     def test_unexpected_helper_exit_stops_and_preserves_wav(self):
         with tempfile.TemporaryDirectory() as tmp:
             h=self.helper(tmp,"""import sys,time

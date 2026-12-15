@@ -1,6 +1,6 @@
 # 구현 상태와 설치 검증
 
-기준일: 2026-12-16. 현재 정식 버전은 **0.19.0**이며, 현재 로드맵과 잔여 과제는 [road_map.md](../road_map.md)를 따른다. 병합 후 `develop`의 최신 자동 검증은 TypeScript **251건**, Python **119건**, `npm run lint:community` 오류·경고 **0건**이다. 최신 릴리즈는 [0.19.0 GitHub Release](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.19.0)에서 확인한다.
+기준일: 2026-12-16. 현재 정식 버전은 **0.19.0**이며, 현재 로드맵과 잔여 과제는 [road_map.md](../road_map.md)를 따른다. 최신 자동 검증은 TypeScript **255건**, Python **120건**, `npm run lint:community` 오류·경고 **0건**이다. 시스템·앱 캡처의 16kHz 필기 시계 진단과 사용자 필기 시점 연결 회귀 검사를 포함한다. 최신 릴리즈는 [0.19.0 GitHub Release](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.19.0)에서 확인한다.
 
 P1-4 구현 브랜치 `feature/source-separated-capture`를 `develop`에 병합하고 0.19.0 릴리스에 포함했다. 실제 GUI·권한·앱별 녹음·30~60분 E2E는 남아 있다. 현재 승인된 신규 작업은 [소스 분리 캡처·시각적 앱 선택 설계](superpowers/specs/2026-12-15-source-separated-capture-design.md)와 [로드맵 검증 설계](superpowers/plans/2026-12-15-roadmap-verification.md)를 따른다.
 
