@@ -5,7 +5,7 @@ import {AudioAppPickerModal} from './audio-app-picker';
 import {App,Modal,Setting} from 'obsidian';
 export type {AudioOption} from './audio-apps';
 export interface ParticipantLimit {count:number;mode:'maximum'|'exact';}
-export interface MeetingSetup extends ParticipantLimit {diarizationEnabled:boolean;audio:'microphone'|'system'|'app';audioApp?:AudioOption;audioPids?:number[];audioPid?:number;voiceProfiles:boolean;liveSpeakers:boolean;folder:string;}
+export interface MeetingSetup extends ParticipantLimit {diarizationEnabled:boolean;audio:'microphone'|'system'|'app';audioApp?:AudioOption;audioPids?:number[];audioPid?:number;remoteCount:number;remoteMode:'maximum'|'exact';voiceProfiles:boolean;liveSpeakers:boolean;folder:string;}
 export class MeetingSetupModal extends Modal {
  private settled=false;
  private folderSuggest?:VaultFolderSuggest;
@@ -16,20 +16,31 @@ export class MeetingSetupModal extends Modal {
   this.folderSuggest=addFolderInput(new Setting(this.contentEl).setName('회의록 기본 폴더').setDesc('선택 폴더 아래 YYYY-MM-DD/MM-DD.md로 저장합니다. 시작 시각과 회의 정보도 기록합니다.'),this.app,this.value.folder,v=>this.value.folder=v);
   let countInput:HTMLInputElement|undefined;
   let modeSelect:HTMLSelectElement|undefined;
+  let remoteCountInput:HTMLInputElement|undefined;
+  let remoteModeSelect:HTMLSelectElement|undefined;
   let liveToggleEl:HTMLInputElement|undefined;
   let voiceToggleEl:HTMLInputElement|undefined;
   const advanced=this.contentEl.createEl('details',{cls:'lm-setup-advanced'});
   const syncDiarization=(enabled:boolean)=>{
    if(countInput)countInput.disabled=!enabled;
    if(modeSelect)modeSelect.disabled=!enabled;
+   if(remoteCountInput)remoteCountInput.disabled=!enabled;
+   if(remoteModeSelect)remoteModeSelect.disabled=!enabled;
    if(liveToggleEl)liveToggleEl.disabled=!enabled;
    if(voiceToggleEl)voiceToggleEl.disabled=!enabled;
    advanced.hidden=!enabled;
   };
   new Setting(this.contentEl).setName('화자 구분 실행').setDesc('끄면 Community-1 화자 분석을 건너뛰고 전사만 즉시 확정·요약합니다. 원본 녹음은 보존되므로 나중에 화자 재분석할 수 있습니다.').addToggle(t=>t.setValue(this.value.diarizationEnabled).onChange(v=>{this.value.diarizationEnabled=v;syncDiarization(v);}));
-  new Setting(this.contentEl).setName('말할 수 있는 최대 인원').setDesc('전체 참석 인원보다 실제 발언할 수 있는 인원을 기준으로 입력하세요. 0은 자동 추정입니다.').addText(t=>{countInput=t.inputEl;t.inputEl.type='number';t.inputEl.min='0';t.inputEl.max='32';t.inputEl.step='1';t.setValue(String(this.value.count)).onChange(v=>{this.value.count=Number(v);});});
+  const countSetting=new Setting(this.contentEl).setName('말할 수 있는 최대 인원').setDesc('전체 참석 인원보다 실제 발언할 수 있는 인원을 기준으로 입력하세요. 0은 자동 추정입니다.').addText(t=>{countInput=t.inputEl;t.inputEl.type='number';t.inputEl.min='0';t.inputEl.max='32';t.inputEl.step='1';t.setValue(String(this.value.count)).onChange(v=>{this.value.count=Number(v);});});
   advanced.createEl('summary',{text:'화자 분석 · 음성 프로필 옵션'});
-  new Setting(advanced).setName('화자 수 적용 방식').addDropdown(d=>{modeSelect=d.selectEl;d.addOptions({maximum:'입력한 인원 이하에서 추정',exact:'정확히 이 인원으로 구분'}).setValue(this.value.mode).onChange(v=>{this.value.mode=v as ParticipantLimit['mode'];});});
+  const modeSetting=new Setting(advanced).setName('화자 수 적용 방식').addDropdown(d=>{modeSelect=d.selectEl;d.addOptions({maximum:'입력한 인원 이하에서 추정',exact:'정확히 이 인원으로 구분'}).setValue(this.value.mode).onChange(v=>{this.value.mode=v as ParticipantLimit['mode'];});});
+  new Setting(advanced).setName('온라인 쪽 인원').setDesc('온라인 소리에만 적용합니다. 0은 자동 추정입니다.').addText(t=>{remoteCountInput=t.inputEl;t.inputEl.type='number';t.inputEl.min='0';t.inputEl.max='32';t.inputEl.step='1';t.setValue(String(this.value.remoteCount)).onChange(v=>{this.value.remoteCount=Number(v);});});
+  new Setting(advanced).setName('온라인 쪽 인원 적용 방식').addDropdown(d=>{remoteModeSelect=d.selectEl;d.addOptions({maximum:'입력한 인원 이하에서 추정',exact:'정확히 이 인원으로 구분'}).setValue(this.value.remoteMode).onChange(v=>{this.value.remoteMode=v as ParticipantLimit['mode'];});});
+  const updateCountLabels=()=>{
+   const source=this.value.audio!=='microphone';
+   countSetting.setName(source?'마이크 쪽 인원':'말할 수 있는 최대 인원').setDesc(source?'온라인 소리는 별도 화자로 분석합니다. 마이크 주변 인원을 입력하세요.':'전체 참석 인원보다 실제 발언할 수 있는 인원을 기준으로 입력하세요. 0은 자동 추정입니다.');
+   modeSetting.setName(source?'마이크 쪽 인원 적용 방식':'화자 수 적용 방식').setDesc(source?'입력한 인원 제한은 마이크 소리에만 적용하고 온라인 소리는 별도로 추정합니다.':'');
+  };
   new Setting(advanced).setName('실시간 잠정 화자 구분').setDesc('시험 기능입니다. 최근 24초를 4초 간격으로 분석하고 화자는 최근 5초를 보류하며 텍스트는 먼저 표시합니다. 오분류가 있을 수 있으며 종료 후 전체 녹음으로 재분석합니다.').addToggle(t=>{liveToggleEl=t.toggleEl.querySelector('input')??undefined;t.setValue(this.value.liveSpeakers).onChange(v=>this.value.liveSpeakers=v);});
   new Setting(advanced).setName('회의 음성으로 프로필 자동 수집').setDesc('참여자에게 음성 특징 저장을 알리고 동의를 받은 경우에만 켜세요. 이름을 확인한 후 로컬에 보관하며, 종료 후 처리합니다.').addToggle(t=>{voiceToggleEl=t.toggleEl.querySelector('input')??undefined;t.setValue(this.value.voiceProfiles).onChange(v=>this.value.voiceProfiles=v);});
   if(this.audioAvailable){
@@ -71,7 +82,7 @@ export class MeetingSetupModal extends Modal {
         if(audioSelect)audioSelect.value='microphone';
         this.value.audio='microphone';
        }
-       describeAudioSelection();
+       describeAudioSelection();updateCountLabels();
       }).open();
       return;
      }
@@ -79,7 +90,7 @@ export class MeetingSetupModal extends Modal {
      this.value.audioApp=undefined;
      this.value.audioPids=undefined;
      this.value.audioPid=undefined;
-     describeAudioSelection();
+     describeAudioSelection();updateCountLabels();
     });
    });
    void audio;
@@ -88,6 +99,7 @@ export class MeetingSetupModal extends Modal {
    this.contentEl.createEl('p',{text:'스피커 재생음이 마이크에 다시 들어가지 않도록 헤드폰 사용을 권장합니다. 시스템 오디오에는 macOS 권한이 필요합니다.',cls:'lm-hint'});
   }
   this.contentEl.append(advanced);
+  updateCountLabels();
   syncDiarization(this.value.diarizationEnabled);
   this.contentEl.createEl('p',{text:'상한은 인원 수를 억지로 맞추지 않습니다. 고정값도 사람별 구분 정확도를 보장하지는 않습니다.',cls:'lm-hint'});
   const error=this.contentEl.createDiv({cls:'lm-form-error'}),footer=this.contentEl.createDiv({cls:'lm-form-actions'});
@@ -95,6 +107,7 @@ export class MeetingSetupModal extends Modal {
   footer.createEl('button',{text:'녹음 시작',cls:'mod-cta'}).addEventListener('click',()=>{
    try{this.value.folder=meetingFolder(this.value.folder);}catch(e){error.setText(String(e).replace(/^Error: /,''));return;}
    if(this.value.diarizationEnabled&&(!Number.isInteger(this.value.count)||this.value.count<0||this.value.count>32||this.value.mode==='exact'&&this.value.count===0)){error.setText('상한은 0~32명, 고정 인원은 1~32명을 입력해 주세요.');return;}
+   if(this.value.diarizationEnabled&&(!Number.isInteger(this.value.remoteCount)||this.value.remoteCount<0||this.value.remoteCount>32||this.value.remoteMode==='exact'&&this.value.remoteCount===0)){error.setText('온라인 쪽 인원은 0~32명, 고정 인원은 1~32명을 입력해 주세요.');return;}
    if(this.value.audio==='app'&&(!this.value.audioApp||!this.value.audioPids?.length)){error.setText('녹음할 앱을 선택해 주세요.');return;}
    this.settled=true;
    const selectedApp=this.value.audio==='app'?this.value.audioApp:undefined;
@@ -110,5 +123,5 @@ export class MeetingSetupModal extends Modal {
   });
  }
  onClose(){this.folderSuggest?.close();if(!this.settled)this.done(null);}
- static ask(app:App,value:ParticipantLimit & {diarizationEnabled?:boolean;voiceProfiles?:boolean;liveSpeakers?:boolean;folder?:string},options:AudioOption[]=[],audioAvailable=false){return new Promise<MeetingSetup|null>(resolve=>new MeetingSetupModal(app,{...value,diarizationEnabled:value.diarizationEnabled!==false,audio:'microphone',folder:value.folder??'',voiceProfiles:!!value.voiceProfiles,liveSpeakers:value.liveSpeakers!==false},options,audioAvailable,resolve).open());}
+ static ask(app:App,value:ParticipantLimit & {diarizationEnabled?:boolean;voiceProfiles?:boolean;liveSpeakers?:boolean;folder?:string},options:AudioOption[]=[],audioAvailable=false){return new Promise<MeetingSetup|null>(resolve=>new MeetingSetupModal(app,{...value,diarizationEnabled:value.diarizationEnabled!==false,audio:'microphone',folder:value.folder??'',remoteCount:0,remoteMode:'maximum',voiceProfiles:!!value.voiceProfiles,liveSpeakers:value.liveSpeakers!==false},options,audioAvailable,resolve).open());}
 }

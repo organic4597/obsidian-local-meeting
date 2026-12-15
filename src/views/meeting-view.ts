@@ -271,7 +271,11 @@ export class MeetingView extends ItemView {
         original.addEventListener('click',()=>{const file=this.app.vault.getAbstractFileByPath(meeting.note);if(file instanceof TFile)void this.app.workspace.getLeaf(false).openFile(file);});
       }
       participants.createEl('p',{text:'입력한 인원은 화자 모델의 제한입니다. 미연결 음성 그룹을 이름에 합치거나 이름을 직접 지정하세요. 녹음 중에는 아래 발언별 화자 수정에서 표시된 발언을 지정할 수 있습니다.',cls:'lm-hint'});
-      if(meeting.speakerRefinement)participants.createEl('p',{text:`화자 모델: ${meeting.speakerCount?`${meeting.speakerCount}명 ${meeting.speakerCountMode==='exact'?'고정':'상한'}`:'자동 추정'} · ${meeting.speakerRefinement.detected}개 음성 그룹`,cls:'lm-hint'});
+      if(meeting.speakerRefinement){
+        const countLabel=(count?:number,mode?:'maximum'|'exact')=>count?`${count}명 ${mode==='exact'?'고정':'상한'}`:'자동 추정';
+        const model=meeting.sourceSeparated?`마이크 쪽 ${countLabel(meeting.speakerCount,meeting.speakerCountMode)} · 온라인 ${countLabel(meeting.remoteSpeakerCount,meeting.remoteSpeakerCountMode)}`:countLabel(meeting.speakerCount,meeting.speakerCountMode);
+        participants.createEl('p',{text:`화자 모델: ${model} · ${meeting.speakerRefinement.detected}개 음성 그룹`,cls:'lm-hint'});
+      }
       if(!ids.length)participants.createEl('p',{text:'회의 종료 후 화자 구분이 끝나면 참여자가 표시됩니다.',cls:'lm-hint'});
       for(const [index,id] of ids.entries()){
         const row=participants.createDiv({cls:'lm-participant-row'});

@@ -3,7 +3,7 @@ export function meetingFolder(value:string){const p=value.trim().replace(/\\/g,'
 export function meetingDayFolder(folder:string,started:string){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(started));const get=(kind:string)=>parts.find(p=>p.type===kind)!.value;return `${meetingFolder(folder)}/${get('year')}-${get('month')}-${get('day')}`;}
 export function meetingTimeFolder(folder:string,started:string){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date(started));return meetingFolder(folder)+'/'+['month','day','hour'].map(kind=>parts.find(p=>p.type===kind)!.value).join('-');}
 export interface NoteVault {kind(path:string):'file'|'folder'|undefined;mkdir(path:string):Promise<unknown>;create(path:string,text:string):Promise<unknown>;}
-export interface NotePreparation {started:string;folder:string;path?:string;created?:boolean;sessionFolder?:string;folderCreated?:boolean;metadata?:{speakerCount:number;speakerCountMode:'maximum'|'exact';audio:'microphone'|'system'|'app'};}
+export interface NotePreparation {started:string;folder:string;path?:string;created?:boolean;sessionFolder?:string;folderCreated?:boolean;metadata?:{speakerCount:number;speakerCountMode:'maximum'|'exact';audio:'microphone'|'system'|'app';remoteSpeakerCount?:number;remoteSpeakerCountMode?:'maximum'|'exact';sourceSeparated?:boolean;};}
 /** Save folder and note intents before creation. An ambiguous acknowledgement never creates a second copy. */
 export async function createMeetingNote(vault:NoteVault,intent:NotePreparation,save:()=>Promise<void>){
  if(intent.path&&vault.kind(intent.path)){if(intent.created)return intent.path;throw new Error('이전 회의록 준비 기록이 있습니다. 문서를 확인한 뒤 계속하세요.');}
@@ -22,7 +22,9 @@ export async function createMeetingNote(vault:NoteVault,intent:NotePreparation,s
 export function meetingNoteHeader(intent:NotePreparation){
  const date=new Date(intent.started),parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date),get=(kind:string)=>parts.find(p=>p.type===kind)!.value;
  const day=get('year')+'-'+get('month')+'-'+get('day'),clock=get('hour')+':'+get('minute')+':'+get('second'),m=intent.metadata;
- const count=m?.speakerCount?String(m.speakerCount)+'명 ('+(m.speakerCountMode==='exact'?'고정':'최대')+')':'자동 추정';
+ const countText=(count?:number,mode?:'maximum'|'exact')=>count?String(count)+'명 ('+(mode==='exact'?'고정':'최대')+')':'자동 추정';
+ const local=countText(m?.speakerCount,m?.speakerCountMode);
+ const people=m?.sourceSeparated?'마이크 쪽 인원 설정: '+local+'\n\n온라인 인원 설정: '+countText(m?.remoteSpeakerCount,m?.remoteSpeakerCountMode):'참여 인원 설정: '+local;
  const audio=m?.audio==='system'?'마이크 + 시스템 오디오':m?.audio==='app'?'마이크 + 선택한 앱':'마이크';
- return '# '+get('month')+'-'+get('day')+' 회의록\n\n시작: '+day+' '+clock+' (Asia/Seoul · UTC+09:00)\n\n참여 인원 설정: '+count+'\n\n녹음 방식: '+audio+'\n\n## 필기\n\n';
+ return '# '+get('month')+'-'+get('day')+' 회의록\n\n시작: '+day+' '+clock+' (Asia/Seoul · UTC+09:00)\n\n'+people+'\n\n녹음 방식: '+audio+'\n\n## 필기\n\n';
 }
