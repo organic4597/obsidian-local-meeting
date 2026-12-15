@@ -18,7 +18,7 @@ Obsidian Local Meeting captures microphone and macOS system/app audio locally, s
 - **Diarization On/Off Fast Mode**: Toggle speaker diarization off globally or per meeting to skip Community-1 and commit/summarize immediately (original `recording.wav` and native word alignments are preserved so you can re-run diarization anytime later).
 - **Note-Safe Live Transcription**: Type freely in the active note during recording—cursor position, Korean IME composition, and manually edited lines are preserved.
 - **Click-to-Play Audio Ranges**: Jump straight to any timestamped transcript line or summary range in the local `recording.wav`.
-- **Optional AI Summary & Mac Calendar**: Optionally connect your ChatGPT account to generate structured summaries, action items, schedule candidates, and terminology suggestions (text only—no audio sent), and save confirmed events to macOS Calendar via EventKit.
+- **Optional AI Summary & Mac Calendar**: Connect your ChatGPT account or a localhost Ollama/MLX-LM server to generate structured summaries, action items, schedule candidates, and terminology suggestions (text only—no audio sent), and save confirmed events to macOS Calendar via EventKit.
 
 ## Requirements
 
@@ -48,6 +48,7 @@ To comply with Obsidian Community Plugin policies, the plugin itself ships only 
 - **No telemetry**: The plugin implements no analytics or usage tracking.
 - **Local external storage**: Recordings (`recording.wav`), SQLite queues, local voice profiles (opt-in), and isolated runtime/model files live outside the Obsidian Vault to keep Vault sync lightweight and support recovery.
 - **Optional OpenAI integration**: Uses `auth.openai.com` for browser sign-in and `api.openai.com` for summaries only when the user connects an account and triggers summarization. Credentials are stored in Obsidian `SecretStorage`. Only meeting text and notes are transmitted—never audio or voice embeddings.
+- **Optional localhost LLM**: Ollama/MLX-LM summarization accepts only `localhost`, `127.0.0.1`, or `[::1]` endpoints. Summary text stays on your Mac, and OpenAI credentials are never sent to the local server.
 - **Optional macOS Calendar**: Uses local EventKit; no Apple ID credentials are stored by the plugin.
 
 ## License & Third-Party Notices

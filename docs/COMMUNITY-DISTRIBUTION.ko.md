@@ -2,6 +2,8 @@
 
 2026-11-26 · 0.16.0 준비 브랜치. 현재 정식 공개본은 0.15.0이다. 스토어 승인·등록 완료 문서가 아니다.
 
+> 이 문서는 2026-11-26 제출 준비 기록이다. 현재 버전과 잔여 배포 과제는 [road_map.md](../road_map.md) 및 [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases)를 따른다.
+
 ## 확인한 공식 요건
 
 - [제출 방법](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin): 현재는 obsidian-releases 저장소 PR이 아니라 community.obsidian.md에서 Obsidian 계정 로그인·GitHub 연결 후 제출한다. default branch의 manifest를 읽는다. 버전과 같은 이름의 태그 및 개별 main.js/manifest.json/styles.css 첨부가 필요하다. 기존 `v0.15.0` 전체 ZIP만으로는 새 공식 설치 경로를 충족하지 않는다.

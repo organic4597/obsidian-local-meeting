@@ -17,12 +17,12 @@
 **Local Meeting** captures microphone and macOS system/app audio locally, streams Korean/multilingual speech-to-text on-device using **Cohere Transcribe 2 (2B 8-bit MLX)** (with built-in word timestamps and legacy Qwen3-ASR compatibility), and optionally refines speaker labels after the meeting with `pyannote/speaker-diarization-community-1` on Apple MPS—without ever sending your audio to external servers.
 
 - **Platform & Requirements**: Desktop only · Apple Silicon Mac (M1–M4) · macOS 15+ · Obsidian 1.13.0+ · 16 GB RAM minimum (24 GB+ recommended for concurrent post-processing) · ~4.5 GB free disk space (~3 GB with `--asr-only`).
-- **Key Features**: Continuous `recording.wav` capture with crash recovery and microphone hot-swap reconnection, **Diarization On/Off toggle** (skip Community-1 for instant transcript & summary, or re-run diarization later), Clean/Verbatim transcript style, note-safe live ghost transcription (preserves cursor, Korean IME, and manual edits), click-to-play audio timestamp ranges, optional ChatGPT/OpenAI text-only summaries (credentials stored in Obsidian `SecretStorage`), and optional macOS Calendar integration via local EventKit.
+- **Key Features**: Continuous `recording.wav` capture with crash recovery and microphone hot-swap reconnection, **Diarization On/Off toggle** (skip Community-1 for instant transcript & summary, or re-run diarization later), Clean/Verbatim transcript style, note-safe live ghost transcription (preserves cursor, Korean IME, and manual edits), click-to-play audio timestamp ranges, optional ChatGPT/OpenAI or localhost LLM (Ollama/MLX-LM) text summaries, and optional macOS Calendar integration via local EventKit.
 - **Quick Start (3 steps)**:
   1. Install **Local Meeting** from Obsidian Community Plugins (or via **BRAT** with `organic4597/obsidian-local-meeting`).
   2. Download `local-meeting-support-*-macos-arm64.zip` from [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases/latest), unzip it, and **Right-click → Open** `Install Local Meeting Support.command` once to install the isolated local Python runtime and models (the plugin itself never downloads dependencies or runs the installer).
   3. Open **Obsidian → Settings → Local Meeting**, click **자동으로 다시 연결** (Auto-reconnect), and grant macOS Microphone and System Audio permissions.
-- **Privacy & Disclosures**: Zero telemetry. Recordings, queues, opt-in local voice profiles, and model weights live outside the Vault. Optional OpenAI summarization sends meeting text/notes only (never audio) to `api.openai.com` after user sign-in via `auth.openai.com`. See [README.en.md](README.en.md) for the complete English guide.
+- **Privacy & Disclosures**: Zero telemetry. Recordings, queues, opt-in local voice profiles, and model weights live outside the Vault. Optional OpenAI summarization sends meeting text/notes only (never audio) to `api.openai.com` after user sign-in via `auth.openai.com`. Alternatively, localhost-only Ollama/MLX-LM summarization keeps the summary text on your Mac. See [README.en.md](README.en.md) for the complete English guide.
 
 ---
 
@@ -32,7 +32,7 @@
 - **화자 구분 On/Off 고속 모드**: 강의·1인 메모·단순 요약처럼 화자 분리가 불필요할 때는 화자 구분을 끄고 녹음 종료 즉시 본문 확정·AI 요약으로 넘어갈 수 있습니다. 원본 `recording.wav`가 보존되므로 나중에 필요하면 언제든 화자 재분석이 가능합니다.
 - **끊김 없는 연속 녹음 & 자동 복구**: 회의 중에는 실시간 고스트 전사로 즉시 확인하고, 종료 후 백그라운드에서 화자 구분·단어 정렬을 마무리합니다. 이어폰/마이크를 바꿔 끼워도 자동 재연결하며, 비정상 종료 시에도 원본 `recording.wav`를 보존해 복구할 수 있습니다.
 - **내 필기를 지키는 회의록 & 클릭 구간 재생**: 전사가 진행되는 노트에 바로 메모를 적어도 커서·한글 조합·직접 수정한 문장을 보호합니다. 요약이나 전사 문장의 시간 구간을 클릭하면 해당 녹음 위치부터 바로 재생됩니다.
-- **선택적 AI 요약 & Mac 캘린더 연동**: 원할 때만 ChatGPT 계정을 연결해 결정 사항·할 일·일정·용어 후보를 정리하고, macOS 기본 캘린더(iCloud)에 일정을 바로 등록할 수 있습니다.
+- **선택적 AI 요약 & Mac 캘린더 연동**: ChatGPT 계정 또는 내 Mac의 로컬 LLM(Ollama / MLX-LM)을 연결해 결정 사항·할 일·일정·용어 후보를 정리하고, macOS 기본 캘린더(iCloud)에 일정을 바로 등록할 수 있습니다.
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ flowchart LR
   C --> D["Obsidian 노트<br/>필기 보호 · 고스트 전사"]
   B -. "화자 구분 On 시" .-> E["종료 후 화자 구분<br/>(Community-1 · MPS)"]
   E -.-> D
-  D -. "선택 (텍스트만 전송)" .-> F["OpenAI 요약 · 할 일 · 일정"]
+  D -. "선택" .-> F["AI 요약 · 할 일 · 일정<br/>OpenAI 또는 로컬 LLM"]
   F -. "사용자 확인 후 저장" .-> G["Mac 캘린더 (EventKit)"]
 ```
 
@@ -97,7 +97,7 @@ Obsidian 플러그인 정책에 따라 음성 엔진과 AI 모델은 별도 동�
 - **실시간 필기 보호**: STT가 실행 중인 노트에 동시에 필기할 수 있습니다. 커서·선택 영역·스크롤·한글 조합을 방해하지 않으며, 사용자가 직접 고친 문장은 이후 자동 후처리에서도 덮어쓰지 않습니다.
 - **화자 이름 편집 & 음성 프로필**: 회의 종료 후 Community-1이 화자를 나누면 상세 보기에서 실제 이름으로 바꿀 수 있습니다. 동의받은 참여자의 음성 프로필을 로컬에 등록해 다음 회의에서 참고할 수도 있습니다.
 - **시간 구간 클릭 재생**: 회의 요약이나 전사 문장의 시간 범위를 클릭하면 해당 회의의 로컬 녹음 파일에서 그 시점부터 바로 재생합니다.
-- **선택적 AI 정리 & 용어 사전**: ChatGPT 계정을 연결하면 결정 사항·할 일·일정·질문·전문 용어 후보를 정리합니다. 용어는 사용자가 승인한 항목만 사전에 반영합니다.
+- **선택적 AI 정리 & 용어 사전**: ChatGPT 계정 또는 로컬 LLM(Ollama / MLX-LM)을 연결하면 결정 사항·할 일·일정·질문·전문 용어 후보를 정리합니다. 로컬 LLM은 `localhost`·`127.0.0.1`·`[::1]` 주소만 허용합니다. 용어는 사용자가 승인한 항목만 사전에 반영합니다.
 - **Mac 캘린더 & 할 일**: macOS EventKit으로 iCloud 캘린더의 월간 보기·일정 확인·새 일정 등록을 지원합니다.
 
 ---
@@ -110,7 +110,7 @@ Local Meeting은 자체 텔레메트리나 사용자 추적을 수행하지 않�
 | --- | --- | --- |
 | 녹음·음성인식·화자 구분 | **내 Mac (100% 로컬)** | 오디오와 음성 특징은 외부 서버로 전송하지 않습니다. |
 | 원본 WAV·로컬 모델 | **Vault 외부 로컬 폴더** | Vault 동기화 부하 방지 및 비정상 종료 복구용입니다. |
-| AI 요약 (선택 기능) | **OpenAI API** | ChatGPT 계정을 직접 연결하고 실행할 때만 **회의 텍스트와 필기**를 전송합니다(오디오 미전송). 자격정보는 Obsidian SecretStorage에 보관합니다. |
+| AI 요약 (선택 기능) | **OpenAI API 또는 localhost LLM** | OpenAI를 선택하면 ChatGPT 계정으로 **회의 텍스트와 필기**를 전송합니다(오디오 미전송). 로컬 LLM을 선택하면 같은 정리용 텍스트를 내 Mac의 Ollama/MLX-LM 서버로만 보냅니다. OpenAI 자격정보는 Obsidian SecretStorage에 보관합니다. |
 | Mac 캘린더 (선택 기능) | **macOS EventKit** | Mac에 이미 로그인된 캘린더만 읽고 씁니다. Apple ID 비밀번호를 저장하지 않습니다. |
 
 ---
@@ -136,9 +136,9 @@ Obsidian 커뮤니티 플러그인 정책에 따라 기본 단축키를 강제�
 </details>
 
 <details>
-<summary><strong>Q. AI 요약(ChatGPT 계정) 없이도 사용할 수 있나요?</strong></summary>
+<summary><strong>Q. AI 요약을 ChatGPT 계정 없이도 사용할 수 있나요?</strong></summary>
 
-네. 녹음, 실시간 한국어 전사, 종료 후 화자 구분, 문장 클릭 재생, Mac 캘린더 기능은 OpenAI 계정 없이 100% 로컬로 동작합니다.
+네. 녹음, 실시간 한국어 전사, 종료 후 화자 구분, 문장 클릭 재생, Mac 캘린더 기능은 OpenAI 계정 없이 100% 로컬로 동작합니다. AI 요약도 Ollama 또는 MLX-LM 서버를 연결하면 외부 네트워크 없이 사용할 수 있습니다.
 </details>
 
 <details>
