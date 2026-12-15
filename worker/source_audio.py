@@ -1,0 +1,102 @@
+"""Aligned microphone/system sidecar WAVs plus a local source manifest."""
+import hashlib,json,wave
+from datetime import datetime,timezone
+from pathlib import Path
+from recording import ContinuousWav
+from quality import write_atomic
+
+SOURCE_NAMES=('microphone','system')
+MIXED_NAME='recording.wav'
+
+def _paths(root):
+    base=Path(root)
+    return base, base/'sources.json', base/'sources'/'microphone.wav', base/'sources'/'system.wav'
+
+class SourceAudioWriter:
+    def __init__(self,root,rate=16000):
+        self.root,self.manifest_path,self.microphone_path,self.system_path=_paths(root)
+        if rate!=16000:raise ValueError('16kHz 출력이 필요합니다.')
+        self.rate=rate;self.frames_written=0;self._closed=False;self._complete=False
+        self.created_at=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
+        self.microphone_path.parent.mkdir(parents=True,exist_ok=True)
+        self._write_manifest(False)
+        self.microphone=ContinuousWav(self.microphone_path,rate)
+        try:self.system=ContinuousWav(self.system_path,rate)
+        except BaseException:
+            self.microphone.close()
+            raise
+    @property
+    def frames(self):
+        return self.frames_written
+    def _write_manifest(self,complete):
+        write_atomic(self.manifest_path,{
+            'schemaVersion':1,
+            'sampleRate':self.rate,
+            'channels':{'microphone':'sources/microphone.wav','system':'sources/system.wav','mixed':MIXED_NAME},
+            'complete':bool(complete),
+            'frames':self.frames_written,
+            'createdAt':self.created_at,
+        })
+    def append(self,microphone_pcm,system_pcm):
+        if self._closed:raise ValueError('이미 닫힌 소스 라이터입니다.')
+        if len(microphone_pcm)%2 or len(system_pcm)%2:raise ValueError('PCM16 sample boundary required')
+        if len(microphone_pcm)!=len(system_pcm):raise ValueError('마이크와 시스템 PCM 길이가 다릅니다.')
+        if not microphone_pcm:return
+        self.microphone.append(microphone_pcm)
+        try:self.system.append(system_pcm)
+        except BaseException:
+            raise
+        self.frames_written+=len(microphone_pcm)//2
+    def close(self):
+        if self._closed:return
+        self._closed=True
+        try:
+            self.microphone.close();self.system.close()
+        except BaseException:
+            self._write_manifest(False)
+            raise
+        self._complete=True
+        self._write_manifest(True)
+    def abort(self):
+        if self._closed:return
+        self._closed=True;self._complete=False
+        for audio in (self.microphone,self.system):
+            try:audio.close()
+            except Exception:pass
+        try:self._write_manifest(False)
+        except Exception:pass
+
+def read_source_manifest(root):
+    try:
+        raw=json.loads((Path(root)/'sources.json').read_text())
+    except (OSError,ValueError,TypeError):
+        return None
+    if not isinstance(raw,dict) or raw.get('schemaVersion')!=1 or raw.get('sampleRate')!=16000:return None
+    if not isinstance(raw.get('channels'),dict) or not isinstance(raw.get('complete'),bool):return None
+    return raw
+
+def _wav_format(path):
+    try:
+        with wave.open(str(path),'rb') as audio:
+            return (audio.getnchannels(),audio.getsampwidth(),audio.getframerate(),audio.getnframes())
+    except (OSError,wave.Error,EOFError):
+        return None
+
+def valid_source_pair(root):
+    manifest=read_source_manifest(root)
+    if not manifest or manifest.get('complete') is not True:return False
+    root,_,mic,system=_paths(root)
+    mic_info=_wav_format(mic);system_info=_wav_format(system)
+    if not mic_info or not system_info:return False
+    if mic_info[:3]!=(1,2,16000) or system_info[:3]!=(1,2,16000):return False
+    if mic_info[3]!=system_info[3] or mic_info[3]<=0:return False
+    if isinstance(manifest.get('frames'),int) and manifest['frames']!=mic_info[3]:return False
+    return True
+
+def source_digest(root):
+    _,_,mic,system=_paths(root)
+    digest=hashlib.sha256()
+    for path in (mic,system):
+        with path.open('rb') as file:
+            for block in iter(lambda:file.read(1024*1024),b''):digest.update(block)
+    return digest.hexdigest()
