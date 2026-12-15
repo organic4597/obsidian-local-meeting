@@ -31,6 +31,8 @@ Download the ZIP file starting with `local-meeting-support-` from the [latest re
 
 Open **Settings → Local Meeting** and select **자동으로 다시 연결** (reconnect). Choose a folder for your notes. Ask participants for consent, then start a meeting. Allow microphone access and, for online meetings, system audio access.
 
+When recording an online meeting, choose the app playing the other participants from **마이크 + 앱 선택…**. The picker shows app icons, names and window details instead of process numbers. If window thumbnails are unavailable, the app icon and name remain selectable and recording still works. Selecting a window records the app’s audio as a whole. Browser tab-only capture and browser extensions are not supported.
+
 ## During and after a meeting
 
 ![Record and take notes, review speaker labels, then optionally summarize and schedule follow-ups.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-en.png)
