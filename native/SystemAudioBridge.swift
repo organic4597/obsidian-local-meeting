@@ -2,6 +2,7 @@ import Foundation
 import CoreAudio
 import AppKit
 import Darwin
+import ScreenCaptureKit
 
 // Capture helper: stdout carries interleaved 48 kHz Float32 microphone/system samples.
 // A private aggregate shares the input device clock with a drift-compensated tap.
@@ -20,7 +21,7 @@ func deviceString(_ object: AudioObjectID, _ selector: AudioObjectPropertySelect
     guard (try? scalar(object, selector, &raw)) != nil else { return nil }
     return raw?.takeUnretainedValue() as String?
 }
-func processes() throws -> [(pid_t, String)] {
+func outputProcessIds() throws -> [pid_t] {
     var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     var size: UInt32 = 0
     try check(AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size), "process size")
@@ -30,9 +31,190 @@ func processes() throws -> [(pid_t, String)] {
     return ids.compactMap { id in
         var pid: pid_t = 0, running: UInt32 = 0
         guard (try? scalar(id, kAudioProcessPropertyPID, &pid)) != nil, (try? scalar(id, kAudioProcessPropertyIsRunningOutput, &running)) != nil, running != 0, pid > 0 else { return nil }
-        let app = NSRunningApplication(processIdentifier: pid)
-        return (pid, app?.localizedName ?? "프로세스 \(pid)")
+        return pid
     }
+}
+func parentPid(_ pid: pid_t) -> pid_t? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    let result = mib.withUnsafeMutableBufferPointer { buffer in
+        sysctl(buffer.baseAddress, UInt32(buffer.count), &info, &size, nil, 0)
+    }
+    guard result == 0, size > 0 else { return nil }
+    let ppid = info.kp_eproc.e_ppid
+    return ppid > 0 && ppid != pid ? ppid : nil
+}
+func regularHostApp(for app: NSRunningApplication?) -> NSRunningApplication? {
+    guard let app else { return nil }
+    var current: NSRunningApplication? = app
+    var visited = Set<pid_t>()
+    for _ in 0..<12 {
+        guard let candidate = current else { break }
+        let pid = candidate.processIdentifier
+        if visited.contains(pid) { break }
+        visited.insert(pid)
+        if candidate.activationPolicy == .regular && !candidate.isTerminated { return candidate }
+        guard let ppid = parentPid(pid) else { break }
+        current = NSRunningApplication(processIdentifier: ppid)
+    }
+    return nil
+}
+func bundleHostApp(for app: NSRunningApplication?) -> NSRunningApplication? {
+    guard let bundle = app?.bundleIdentifier, !bundle.isEmpty else { return nil }
+    let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+    return regular.filter { candidate in
+        guard let candidateBundle = candidate.bundleIdentifier, !candidateBundle.isEmpty else { return false }
+        return bundle == candidateBundle || bundle.hasPrefix(candidateBundle + ".")
+    }.max { ($0.bundleIdentifier?.count ?? 0) < ($1.bundleIdentifier?.count ?? 0) }
+}
+func cacheDirectory() -> URL {
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("local-meeting-audio", isDirectory: true)
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+func cacheName(_ value: String) -> String {
+    var hash: UInt64 = 1469598103934665603
+    for byte in value.utf8 { hash ^= UInt64(byte); hash = hash &* 1099511628211 }
+    return String(hash, radix: 16)
+}
+func writePng(_ image: NSImage, size: NSSize, to url: URL) -> Bool {
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return false }
+    NSGraphicsContext.saveGraphicsState()
+    if let context = NSGraphicsContext(bitmapImageRep: rep) {
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver, fraction: 1)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+    return (try? data.write(to: url, options: .atomic)) != nil
+}
+func writePng(_ image: CGImage, to url: URL) -> Bool {
+    guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return false }
+    return (try? data.write(to: url, options: .atomic)) != nil
+}
+final class SyncResult<T> {
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var value: T?
+    private var finished = false
+    func complete(_ result: T?) {
+        lock.lock()
+        if finished { lock.unlock(); return }
+        value = result
+        finished = true
+        lock.unlock()
+        semaphore.signal()
+    }
+    func wait(seconds: Double) -> T? {
+        guard semaphore.wait(timeout: .now() + seconds) == .success else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+let maxListThumbnails = 12
+let maxListThumbnailSeconds = 2.0
+let maxThumbnailWaitSeconds = 0.35
+func shareableWindows() -> [SCWindow] {
+    guard CGPreflightScreenCaptureAccess() else { return [] }
+    let contentBox = SyncResult<SCShareableContent>()
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, _ in
+        contentBox.complete(content)
+    }
+    guard let content = contentBox.wait(seconds: 1.0) else { return [] }
+    return content.windows
+}
+func windowsForPids(_ windows: [SCWindow], _ pids: Set<pid_t>, key: String, thumbnailBudget: inout Int, thumbnailDeadline: Date) -> [[String: Any]] {
+    guard !pids.isEmpty, !windows.isEmpty else { return [] }
+    let matched = windows.filter { window in
+        guard let owner = window.owningApplication, pids.contains(owner.processID) else { return false }
+        guard let title = window.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return window.frame.width > 0 && window.frame.height > 0
+    }
+    var result: [[String: Any]] = []
+    let directory = cacheDirectory()
+    for window in matched {
+        if result.count >= 8 { break }
+        var entry: [String: Any] = ["title": String((window.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))]
+        let remaining = thumbnailDeadline.timeIntervalSinceNow
+        if thumbnailBudget > 0 && remaining > 0.05 {
+            thumbnailBudget -= 1
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let config = SCStreamConfiguration()
+            let width = max(1.0, window.frame.width), height = max(1.0, window.frame.height)
+            let scale = min(320.0 / width, 200.0 / height)
+            config.width = max(1, min(320, Int((width * scale).rounded())))
+            config.height = max(1, min(200, Int((height * scale).rounded())))
+            config.showsCursor = false
+            let imageBox = SyncResult<CGImage>()
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, _ in
+                imageBox.complete(image)
+            }
+            let wait=min(maxThumbnailWaitSeconds,max(0.05,remaining))
+            if let image = imageBox.wait(seconds: wait) {
+                let url = directory.appendingPathComponent("thumb-\(key)-\(window.windowID).png")
+                if writePng(image, to: url) { entry["thumbnailPath"] = url.path }
+            }
+        }
+        result.append(entry)
+    }
+    return result
+}
+func audioApps() throws -> [[String: Any]] {
+    struct Group {
+        var name: String
+        var bundleId: String?
+        var appPid: pid_t?
+        var icon: NSImage?
+        var pids: [pid_t]
+    }
+    var groups: [String: Group] = [:]
+    let regularApps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+    for pid in try outputProcessIds() {
+        let app = NSRunningApplication(processIdentifier: pid)
+        let host = regularHostApp(for: app) ?? bundleHostApp(for: app) ?? regularApps.first { $0.bundleIdentifier != nil && $0.bundleIdentifier == app?.bundleIdentifier }
+        let key: String
+        if let host {
+            key = "pid:\(host.processIdentifier)"
+        } else if let bundle = app?.bundleIdentifier, !bundle.isEmpty {
+            key = "bundle:\(bundle)"
+        } else {
+            key = "pid:\(pid)"
+        }
+        if var existing = groups[key] {
+            if !existing.pids.contains(pid) && existing.pids.count < 64 { existing.pids.append(pid) }
+            groups[key] = existing
+        } else {
+            let bundleId = host?.bundleIdentifier ?? app?.bundleIdentifier
+            let name = host?.localizedName ?? app?.localizedName ?? bundleId ?? "알 수 없는 앱"
+            groups[key] = Group(name: name, bundleId: bundleId, appPid: host?.processIdentifier, icon: host?.icon ?? app?.icon, pids: [pid])
+        }
+    }
+    if groups.isEmpty { return [] }
+    let directory = cacheDirectory()
+    let shareable = shareableWindows()
+    var thumbnailBudget = maxListThumbnails
+    let thumbnailDeadline = Date().addingTimeInterval(maxListThumbnailSeconds)
+    var result: [[String: Any]] = []
+    for (_, group) in groups {
+        let sortedPids = Array(Set(group.pids)).sorted()
+        guard !sortedPids.isEmpty else { continue }
+        let id = group.bundleId.flatMap { $0.isEmpty ? nil : $0 } ?? "app:\(sortedPids.map(String.init).joined(separator: "."))"
+        let key = cacheName(id)
+        var entry: [String: Any] = ["id": id, "name": group.name, "pids": sortedPids.map(Int.init)]
+        if let bundleId = group.bundleId, !bundleId.isEmpty { entry["bundleId"] = bundleId }
+        if let appPid = group.appPid { entry["appPid"] = Int(appPid) }
+        if let icon = group.icon {
+            let url = directory.appendingPathComponent("icon-\(key).png")
+            if writePng(icon, size: NSSize(width: 32, height: 32), to: url) { entry["iconPath"] = url.path }
+        }
+        var ownerPids = Set(sortedPids)
+        if let appPid = group.appPid { ownerPids.insert(appPid) }
+        entry["windows"] = windowsForPids(shareable, ownerPids, key: key, thumbnailBudget: &thumbnailBudget, thumbnailDeadline: thumbnailDeadline)
+        result.append(entry)
+    }
+    return result.sorted { String(describing: $0["name"] ?? "") < String(describing: $1["name"] ?? "") }
 }
 func processObject(_ pid: pid_t) throws -> AudioObjectID {
     var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -115,7 +297,7 @@ func resampleInterleaved(_ mic: [Float], _ sys: [Float], _ srcRate: Double) -> [
     }
     return out
 }
-func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ done: DispatchSemaphore, _ pids: [pid_t]?, _ isFirst: Bool, _ switchStartedMs: UInt64?) throws -> Bool {
+func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ done: DispatchSemaphore, _ pids: [pid_t]?, _ watchAppPid: pid_t?, _ isFirst: Bool, _ switchStartedMs: UInt64?) throws -> Bool {
     var aggregate: AudioObjectID = 0
     var input: AudioObjectID = 0
     try scalar(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice, &input)
@@ -175,7 +357,14 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
     while done.wait(timeout: .now() + 0.1) == .timedOut {
         if state.consumeReconnect() { shouldReconnect = true; break }
         if state.error() != nil { break }
-        if let pids, pids.contains(where: { kill($0, 0) != 0 && errno == ESRCH }) {
+        if let watchAppPid {
+            let alive = NSRunningApplication(processIdentifier: watchAppPid).map { !$0.isTerminated } ?? false
+            if !alive {
+                state.fail("선택한 앱이 종료되어 녹음을 중지했습니다.")
+                break
+            }
+        }
+        if let pids, pids.allSatisfy({ kill($0, 0) != 0 && errno == ESRCH }) {
             state.fail("선택한 앱이 종료되어 시스템 오디오 녹음을 중지했습니다")
             break
         }
@@ -184,11 +373,16 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
     writer.sync {}
     return shouldReconnect
 }
-func capture(_ pids: [pid_t]?) throws {
+func capture(_ pids: [pid_t]?, watchAppPid: pid_t? = nil) throws {
+    if let watchAppPid {
+        guard let app = NSRunningApplication(processIdentifier: watchAppPid), !app.isTerminated else {
+            throw NSError(domain: "선택한 앱이 종료되어 녹음을 중지했습니다.", code: 1)
+        }
+    }
     var tap: AudioObjectID = 0
     let desc: CATapDescription
     if let pids {
-        guard !pids.isEmpty else { throw NSError(domain: "선택한 앱이 없습니다", code: 1) }
+        guard !pids.isEmpty, pids.count <= 64 else { throw NSError(domain: "선택한 앱이 없습니다", code: 1) }
         desc = CATapDescription(monoMixdownOfProcesses: try pids.map { try processObject($0) })
     } else {
         desc = CATapDescription(monoGlobalTapButExcludeProcesses: [])
@@ -211,7 +405,7 @@ func capture(_ pids: [pid_t]?) throws {
     var switchStartedMs: UInt64? = nil
     while true {
         do {
-            let reconnect = try runAggregate(desc.uuid.uuidString, writer, state, done, pids, isFirst, switchStartedMs)
+            let reconnect = try runAggregate(desc.uuid.uuidString, writer, state, done, pids, watchAppPid, isFirst, switchStartedMs)
             isFirst = false
             if reconnect {
                 state.clearFailure()
@@ -229,7 +423,7 @@ func capture(_ pids: [pid_t]?) throws {
                 if done.wait(timeout: .now() + 0.25) == .success { return }
                 state.clearFailure()
                 do {
-                    let again = try runAggregate(desc.uuid.uuidString, writer, state, done, pids, false, switchStartedMs)
+                    let again = try runAggregate(desc.uuid.uuidString, writer, state, done, pids, watchAppPid, false, switchStartedMs)
                     recovered = true
                     if !again {
                         if let e = state.error() { throw NSError(domain: e, code: 1) }
@@ -243,11 +437,44 @@ func capture(_ pids: [pid_t]?) throws {
         }
     }
 }
+func parsePid(_ raw: String) throws -> pid_t {
+    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty, value.allSatisfy({ $0.isASCII && $0.isNumber }), let parsed = Int(value), parsed > 0, parsed <= Int(Int32.max) else {
+        throw NSError(domain: "오디오 대상 형식이 올바르지 않습니다", code: 1)
+    }
+    return pid_t(parsed)
+}
+func parsePids(_ raw: String) throws -> [pid_t] {
+    let parts = raw.split(separator: ",", omittingEmptySubsequences: false)
+    guard !parts.isEmpty, parts.count <= 64 else { throw NSError(domain: "오디오 대상은 최대 64개까지 선택할 수 있습니다", code: 1) }
+    var pids: [pid_t] = []
+    var seen = Set<pid_t>()
+    for part in parts {
+        let pid = try parsePid(String(part))
+        if seen.insert(pid).inserted { pids.append(pid) }
+    }
+    guard !pids.isEmpty else { throw NSError(domain: "선택한 앱이 없습니다", code: 1) }
+    return pids
+}
+func watchAppPid(_ args: [String]) throws -> pid_t? {
+    guard let index = args.firstIndex(of: "--watch-app-pid") else { return nil }
+    guard index + 1 < args.count else { throw NSError(domain: "앱 감시 대상이 올바르지 않습니다", code: 1) }
+    return try parsePid(args[index + 1])
+}
 do {
-    if CommandLine.arguments.contains("--list") {
-        let data = try JSONSerialization.data(withJSONObject: processes().map { ["pid": $0.0, "name": $0.1] })
+    let args = CommandLine.arguments
+    if args.contains("--list") {
+        let data = try JSONSerialization.data(withJSONObject: try audioApps())
         FileHandle.standardOutput.write(data)
-    } else if CommandLine.arguments.contains("--global") { try capture(nil) }
-    else if let i = CommandLine.arguments.firstIndex(of: "--pid"), i + 1 < CommandLine.arguments.count, let pid = pid_t(CommandLine.arguments[i + 1]), pid > 0 { try capture([pid]) }
-    else { throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1) }
+    } else if args.contains("--global") {
+        try capture(nil)
+    } else if let i = args.firstIndex(of: "--pids") {
+        guard i + 1 < args.count else { throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1) }
+        try capture(try parsePids(args[i + 1]), watchAppPid: try watchAppPid(args))
+    } else if let i = args.firstIndex(of: "--pid") {
+        guard i + 1 < args.count else { throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1) }
+        try capture([try parsePid(args[i + 1])], watchAppPid: try watchAppPid(args))
+    } else {
+        throw NSError(domain: "오디오 캡처 대상을 선택하세요", code: 1)
+    }
 } catch { fputs("\(error)\n", stderr); exit(1) }

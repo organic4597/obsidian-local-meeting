@@ -71,5 +71,17 @@ class TextPipelineTests(unittest.TestCase):
    self.assertEqual(saved[0]['text'],'테스트 발언입니다')
    self.assertTrue(any(e.get('type')=='postprocess_stage' and e.get('stage')=='asr' and e.get('status')=='succeeded' for e in events))
    self.assertEqual(events[-1]['type'],'stopped')
+ def test_source_separated_mode_disables_live_speaker_labels(self):
+  from text_worker import live_speakers_enabled
+  config={'diarizationEnabled':True,'liveSpeakers':True,'sourceSeparated':True}
+  self.assertFalse(live_speakers_enabled(config,done=False,resume=False,input_wav=None,realtime=False))
+  config['sourceSeparated']=False
+  self.assertTrue(live_speakers_enabled(config,done=False,resume=False,input_wav=None,realtime=False))
+  self.assertFalse(live_speakers_enabled(config,done=True,resume=False,input_wav=None,realtime=False))
+  self.assertFalse(live_speakers_enabled(config,done=False,resume=True,input_wav=None,realtime=False))
+  self.assertFalse(live_speakers_enabled(config,done=False,resume=False,input_wav='x.wav',realtime=False))
+  self.assertTrue(live_speakers_enabled(config,done=False,resume=False,input_wav='x.wav',realtime=True))
+  self.assertFalse(live_speakers_enabled({**config,'diarizationEnabled':False},done=False,resume=False,input_wav=None,realtime=False))
+  self.assertFalse(live_speakers_enabled({**config,'liveSpeakers':False},done=False,resume=False,input_wav=None,realtime=False))
 
 if __name__=='__main__':unittest.main()

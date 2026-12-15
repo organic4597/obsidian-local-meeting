@@ -1,6 +1,7 @@
 import {setTimeout,clearTimeout} from 'node:timers';
 import {desktopShell} from './desktop-shell';
-import {jsonObject,isObject} from './json-value';
+import {jsonObject} from './json-value';
+import {AudioOption,normalizeAudioOptions} from './audio-apps';
 import {supportFile} from './support-files';
 import {discoverRuntime,rememberRuntime,missingRuntime,RUNTIME_LABELS,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
@@ -72,7 +73,7 @@ export default class LocalMeeting extends Plugin {
   private status!:HTMLElement;
   private closing=false;
   private transitioning=false;
-  private sessionAudio?:{helper:string;pid?:number};
+  private sessionAudio?:{helper:string;pids?:number[];pid?:number;watchAppPid?:number};
   private voiceStore?:VoiceProfiles;private voiceRoot='';
   private overlay!:HTMLElement;
   private overlayButton!:HTMLButtonElement;
@@ -473,10 +474,10 @@ export default class LocalMeeting extends Plugin {
     let note=inputWav?this.app.workspace.getActiveFile():null;
     if(inputWav&&(!(note instanceof TFile)||note.extension!=='md')) throw new Error('회의를 기록할 Markdown 노트를 먼저 여세요.');
     const audioHelper=this.supportFile('native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio');
-    const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:{pid:number;name:string}[]=[];
+    const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:AudioOption[]=[];
     if(!inputWav&&this.settings.pendingStartDirectory){await this.openPendingStart();return;}
-    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:5000,maxStdoutBytes:65536});if(code===0){const data:unknown=JSON.parse(stdout);if(Array.isArray(data))audioOptions=data.filter((v:unknown):v is {pid:number;name:string}=>isObject(v)&&typeof v.pid==='number'&&Number.isSafeInteger(v.pid)&&v.pid>0&&typeof v.name==='string').slice(0,100);}}catch{/* Missing optional metadata is handled by the caller. */}
-    const participantLimit=inputWav?{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable);
+    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:15000,maxStdoutBytes:4*1024*1024});if(code===0)audioOptions=normalizeAudioOptions(JSON.parse(stdout));}catch{/* Missing optional metadata is handled by the caller. */}
+    const participantLimit=inputWav?{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,remoteCount:0,remoteMode:'maximum' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable);
     if(!participantLimit)return;
     const diarizationEnabled=participantLimit.diarizationEnabled!==false;
     if(diarizationEnabled&&!this.settings.diarizationEnabled){
@@ -484,17 +485,21 @@ export default class LocalMeeting extends Plugin {
       if(diarizationMissing.length)throw new Error('화자 구분을 켜려면 화자 분석 엔진이 필요합니다. 화자 구분을 끄고 시작하거나 설정에서 엔진을 연결해 주세요. 필요한 항목: '+diarizationMissing.map(key=>RUNTIME_LABELS[key]).join(' · '));
     }
     if(participantLimit.audio!=='microphone'&&this.settings.device.trim())throw new Error('시스템 오디오는 현재 기본 마이크에서만 지원합니다. 설정의 입력 장치 번호를 비워 주세요.');
-    if(participantLimit.audio==='app'&&(!Number.isSafeInteger(participantLimit.audioPid)||(participantLimit.audioPid??0)<=0))throw new Error('녹음할 앱을 다시 선택하세요.');
-    this.sessionAudio=participantLimit.audio==='microphone'?undefined:{helper:audioHelper,...(participantLimit.audio==='app'?{pid:participantLimit.audioPid}:{})};
+    if(participantLimit.audio==='app'){
+      const pids=participantLimit.audioPids;
+      if(!participantLimit.audioApp||!pids?.length||pids.some(pid=>!Number.isSafeInteger(pid)||pid<=0))throw new Error('녹음할 앱을 다시 선택하세요.');
+    }
+    this.sessionAudio=participantLimit.audio==='microphone'?undefined:{helper:audioHelper,...(participantLimit.audio==='app'?{pids:[...(participantLimit.audioPids??[])],...(participantLimit.audioApp?.appPid?{watchAppPid:participantLimit.audioApp.appPid}:{})}:{})};
+    const sourceSeparated=participantLimit.audio!=='microphone';
     const id=randomUUID(),started=new Date().toISOString(),directory=join(this.root(),id);
     await mkdir(directory,{recursive:true});
     const dictionary=await this.dictionary().request({type:'snapshot',project:this.settings.dictionaryProject,meeting:id,enabled:this.settings.dictionaryEnabled});
     const modelConfig=await readFile(join(this.settings.model,'config.json'),'utf8');
-    await writeFile(join(directory,'pipeline.json'),JSON.stringify({schemaVersion:3,workflow:'text-then-community',diarizationEnabled,streamingSTT:true,retranscribeAfterStop:true,transcriptMode:this.settings.transcriptStyle,audioMode:participantLimit.audio,voiceProfiles:diarizationEnabled&&participantLimit.voiceProfiles,liveSpeakers:diarizationEnabled&&participantLimit.liveSpeakers,dictionary:dictionary.snapshot,speakerCount:participantLimit.count,speakerCountMode:participantLimit.mode,asrConfigHash:createHash('sha256').update(modelConfig).digest('hex'),pluginVersion:this.manifest.version},null,2));
-    if(!inputWav){this.settings.meetingFolder=meetingFolder(participantLimit.folder);this.settings.pendingStartDirectory=directory;await this.saveData(this.settings);const intent:NotePreparation={folder:this.settings.meetingFolder,started,metadata:{speakerCount:participantLimit.count,speakerCountMode:participantLimit.mode,audio:participantLimit.audio}};const path=await createMeetingNote({kind:p=>{const f=this.app.vault.getAbstractFileByPath(p);return f instanceof TFolder?'folder':f instanceof TFile?'file':undefined;},mkdir:p=>this.app.vault.createFolder(p),create:(p,t)=>this.app.vault.create(p,t)},intent,()=>writeFile(join(directory,'note-preparation.json'),JSON.stringify(intent,null,2)));const created=this.app.vault.getAbstractFileByPath(path);note=created instanceof TFile?created:null;}
+    await writeFile(join(directory,'pipeline.json'),JSON.stringify({schemaVersion:3,workflow:'text-then-community',diarizationEnabled,streamingSTT:true,retranscribeAfterStop:true,transcriptMode:this.settings.transcriptStyle,audioMode:participantLimit.audio,sourceSeparated,voiceProfiles:diarizationEnabled&&participantLimit.voiceProfiles,liveSpeakers:diarizationEnabled&&participantLimit.liveSpeakers,dictionary:dictionary.snapshot,speakerCount:participantLimit.count,speakerCountMode:participantLimit.mode,remoteSpeakerCount:participantLimit.remoteCount,remoteSpeakerCountMode:participantLimit.remoteMode,asrConfigHash:createHash('sha256').update(modelConfig).digest('hex'),pluginVersion:this.manifest.version},null,2));
+    if(!inputWav){this.settings.meetingFolder=meetingFolder(participantLimit.folder);this.settings.pendingStartDirectory=directory;await this.saveData(this.settings);const intent:NotePreparation={folder:this.settings.meetingFolder,started,metadata:{speakerCount:participantLimit.count,speakerCountMode:participantLimit.mode,audio:participantLimit.audio,remoteSpeakerCount:participantLimit.remoteCount,remoteSpeakerCountMode:participantLimit.remoteMode,sourceSeparated}};const path=await createMeetingNote({kind:p=>{const f=this.app.vault.getAbstractFileByPath(p);return f instanceof TFolder?'folder':f instanceof TFile?'file':undefined;},mkdir:p=>this.app.vault.createFolder(p),create:(p,t)=>this.app.vault.create(p,t)},intent,()=>writeFile(join(directory,'note-preparation.json'),JSON.stringify(intent,null,2)));const created=this.app.vault.getAbstractFileByPath(path);note=created instanceof TFile?created:null;}
     if(!(note instanceof TFile))throw new Error('새 회의록 문서를 확인하지 못했습니다. 준비 기록을 확인하세요.');
     if(!inputWav&&diarizationEnabled)this.settings.voiceProfilesEnabled=participantLimit.voiceProfiles;
-    this.meeting={id,note:note.path,directory,started,...(!inputWav?{filesInMeetingFolder:true}:{}),diarizationEnabled,speakers:{},segments:[],rendered:{},paragraphPauseMs:this.settings.paragraphPauseSeconds*1000,pipelineVersion:3,transcriptMode:'text-only',presentation:'ghost',speakerCount:participantLimit.count,speakerCountMode:participantLimit.mode,dictionaryRevision:dictionary.snapshot.revision};
+    this.meeting={id,note:note.path,directory,started,...(!inputWav?{filesInMeetingFolder:true}:{}),diarizationEnabled,speakers:{},segments:[],rendered:{},paragraphPauseMs:this.settings.paragraphPauseSeconds*1000,pipelineVersion:3,transcriptMode:'text-only',presentation:'ghost',speakerCount:participantLimit.count,speakerCountMode:participantLimit.mode,remoteSpeakerCount:participantLimit.remoteCount,remoteSpeakerCountMode:participantLimit.remoteMode,sourceSeparated,dictionaryRevision:dictionary.snapshot.revision};
     await this.saveMeeting();
     this.settings.lastSession=directory;this.settings.pendingStartDirectory='';await this.saveData(this.settings);if(!inputWav)await this.app.workspace.getLeaf(false).openFile(note);
     this.meeting.noteSnapshot=await this.app.vault.read(note);

@@ -1,4 +1,4 @@
-import os,sys,tempfile,time,unittest,wave
+import json,os,sys,tempfile,time,unittest,wave
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worker'))
 from system_capture import SystemCapture
@@ -62,3 +62,72 @@ sys.stdin.readline()
             self.assertIn('AirPods Pro',c.diagnostics['lastDeviceSwitch'])
             with wave.open(str(Path(tmp)/'recording.wav'),'rb') as w:
                 self.assertEqual(w.getnframes(),16000)
+    def test_multiple_app_pids_are_forwarded_to_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker=Path(tmp)/'args.json'
+            h=self.helper(tmp,f"""import json,sys
+open({str(marker)!r},'w').write(json.dumps(sys.argv[1:]))
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pids=[101,102],seconds=2)
+            c.start()
+            deadline=time.monotonic()+5
+            while not marker.exists() and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            args=json.loads(marker.read_text())
+            self.assertEqual(args[:2],['--pids','101,102'])
+    def test_watch_app_pid_is_forwarded_and_invalid_pid_lists_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker=Path(tmp)/'args.json'
+            h=self.helper(tmp,f"""import json,sys
+open({str(marker)!r},'w').write(json.dumps(sys.argv[1:]))
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pids=[101,102],watch_app_pid=55,seconds=2)
+            c.start()
+            deadline=time.monotonic()+5
+            while not marker.exists() and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            self.assertEqual(json.loads(marker.read_text()),['--pids','101,102','--watch-app-pid','55'])
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=[])
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=[101,0])
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=list(range(1,66)))
+            with self.assertRaises(ValueError):SystemCapture(tmp,lambda _:None,'/missing',app_pids=[101],watch_app_pid=0)
+    def test_writes_source_sidecars_aligned_with_mix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h=self.helper(tmp,"""import struct,sys
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+block=struct.pack('<ff',.2,.4)*4800
+for i in range(10):sys.stdout.buffer.write(block);sys.stdout.buffer.flush()
+sys.stdin.readline()
+""")
+            events=[];c=SystemCapture(tmp,events.append,h,app_pid=123,seconds=2);c.start()
+            deadline=time.monotonic()+5
+            while c.diagnostics['samples']<16000 and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            with wave.open(str(Path(tmp)/'recording.wav'),'rb') as mix, wave.open(str(Path(tmp)/'sources/microphone.wav'),'rb') as mic, wave.open(str(Path(tmp)/'sources/system.wav'),'rb') as system:
+                self.assertEqual(mix.getnframes(),mic.getnframes())
+                self.assertEqual(mix.getnframes(),system.getnframes())
+                import numpy as np
+                self.assertAlmostEqual(float(np.frombuffer(mic.readframes(mic.getnframes()),dtype='<i2')[1000:].mean())/32767,.2,places=2)
+                self.assertAlmostEqual(float(np.frombuffer(system.readframes(system.getnframes()),dtype='<i2')[1000:].mean())/32767,.4,places=2)
+            from source_audio import read_source_manifest
+            self.assertTrue(read_source_manifest(tmp)['complete'])
+            self.assertTrue(c.diagnostics['sourceSeparated'])
+    def test_source_write_failure_stops_recording_and_marks_incomplete(self):
+        from unittest.mock import patch
+        from source_audio import SourceAudioWriter,read_source_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            h=self.helper(tmp,"""import struct,sys
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+sys.stdout.buffer.write(struct.pack('<ff',.2,.4)*4800);sys.stdout.buffer.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pid=123,seconds=2)
+            with patch.object(SourceAudioWriter,'append',side_effect=OSError('disk full')):
+                c.start()
+                self.assertTrue(c.stop_event.wait(5))
+            with self.assertRaises(RuntimeError):c.stop()
+            self.assertFalse(read_source_manifest(tmp)['complete'])

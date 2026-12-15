@@ -11,6 +11,22 @@ export function reviewGroups(m:Meeting){const groups=new Map<string,{key:string;
  }return [...groups.values()];}
 export function compactStatus(state:string,active:boolean,stopping:boolean,ai:boolean,error:string,hasTranscript:boolean){return error?'오류':ai?'AI 정리':active?(stopping?'정리 중':state.includes('로딩')?'준비 중':'녹음 중'):hasTranscript?'완료':'준비';}
 
+function sourceSeparatedSummary(m:Meeting){return m.sourceSeparated===true&&m.speakerRefinement?.remoteDetected!==undefined;}
+function speakerCountSummary(count?:number,mode?:'maximum'|'exact'){return count?`${count}명 ${mode==='exact'?'고정':'상한'}`:'자동 추정';}
+export function speakerModelSummary(m:Meeting):string{
+ if(sourceSeparatedSummary(m))return `마이크 쪽 ${speakerCountSummary(m.speakerRefinement!.expected,m.speakerCountMode)} · 온라인 ${speakerCountSummary(m.remoteSpeakerCount,m.remoteSpeakerCountMode)}`;
+ return speakerCountSummary(m.speakerRefinement?.expected??m.speakerCount,m.speakerCountMode);
+}
+export function speakerDetectionSummary(m:Meeting):string{
+ const detected=m.speakerRefinement?.detected??0;
+ if(sourceSeparatedSummary(m))return `로컬 ${detected}개 음성 그룹 · 온라인 ${m.speakerRefinement!.remoteDetected}개 음성 그룹`;
+ return `${detected}개 음성 그룹`;
+}
+export function speakerProcessingSummary(m:Meeting):string{
+ const detected=speakerDetectionSummary(m).replace(/ 음성 그룹/g,'');
+ return `종료 후 ${detected} 화자 구분 · ${(m.speakerRefinement?.processingSeconds??0).toFixed(1)}초`;
+}
+
 /** Upgrade only confidently associated old candidate groups; ambiguous or edited segments remain untouched. */
 export function numberCandidateGroups(m:Meeting):string[]{
  const used=new Set(Object.values(m.speakers)),changed:string[]=[];

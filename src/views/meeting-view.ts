@@ -2,7 +2,7 @@ import {App,ItemView,Modal,Notice,Setting,TFile,WorkspaceLeaf,setIcon} from 'obs
 import {randomUUID} from 'node:crypto';
 import {Meeting,speakerName,timestamp} from '../model';
 import {needsReview} from '../quality-model';
-import {compactStatus,isUnconfirmedSpeaker,participantIds} from '../meeting-presentation';
+import {compactStatus,isUnconfirmedSpeaker,participantIds,speakerModelSummary,speakerDetectionSummary,speakerProcessingSummary} from '../meeting-presentation';
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
 import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
@@ -290,7 +290,7 @@ export class MeetingView extends ItemView {
         original.addEventListener('click',()=>{const file=this.app.vault.getAbstractFileByPath(meeting.note);if(file instanceof TFile)void this.app.workspace.getLeaf(false).openFile(file);});
       }
       participants.createEl('p',{text:'입력한 인원은 화자 모델의 제한입니다. 미연결 음성 그룹을 이름에 합치거나 이름을 직접 지정하세요. 녹음 중에는 아래 발언별 화자 수정에서 표시된 발언을 지정할 수 있습니다.',cls:'lm-hint'});
-      if(meeting.speakerRefinement)participants.createEl('p',{text:`화자 모델: ${meeting.speakerCount?`${meeting.speakerCount}명 ${meeting.speakerCountMode==='exact'?'고정':'상한'}`:'자동 추정'} · ${meeting.speakerRefinement.detected}개 음성 그룹`,cls:'lm-hint'});
+      if(meeting.speakerRefinement)participants.createEl('p',{text:`화자 모델: ${speakerModelSummary(meeting)} · ${speakerDetectionSummary(meeting)}`,cls:'lm-hint'});
       if(!ids.length)participants.createEl('p',{text:'회의 종료 후 화자 구분이 끝나면 참여자가 표시됩니다.',cls:'lm-hint'});
       for(const [index,id] of ids.entries()){
         const row=participants.createDiv({cls:'lm-participant-row'});
@@ -350,7 +350,7 @@ export class MeetingView extends ItemView {
     const refine=advanced.createEl('button',{text:'종료 후 화자 재분석'});
     refine.disabled=!!p.bridge||!meeting;
     refine.addEventListener('click',()=>{void p.guard(()=>p.reanalyseSpeakers());});
-    if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`,cls:'lm-hint'});
+    if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||speakerProcessingSummary(meeting),cls:'lm-hint'});
     advanced.createEl('p',{text:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요.',cls:'lm-shortcuts',attr:{style:'white-space:pre-line'}});
     const nav=container.createDiv({cls:'lm-panel-navigation'});
     const panels=[createNavigationPanel(container,'lm-panel-meeting','회의'),createNavigationPanel(container,'lm-panel-people','참여자'),createNavigationPanel(container,'lm-panel-review','검토'),createNavigationPanel(container,'lm-panel-tools','도구')];

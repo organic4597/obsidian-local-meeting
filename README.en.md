@@ -1,58 +1,56 @@
-# Obsidian Local Meeting
+# Local Meeting
 
-**Local Korean & multilingual meeting recording, transcription, and optional speaker diarization for Obsidian on Apple Silicon Mac.**
+Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
-[한국어](README.md) · English · [Korean Install Guide](docs/INSTALL.ko.md) · [Privacy & Permissions (KO)](docs/PRIVACY.ko.md) · [Developer Guide](docs/DEVELOPMENT.md)
+**[Website](https://organic4597.github.io/obsidian-local-meeting/?lang=en) · [10-second demo](https://organic4597.github.io/obsidian-local-meeting/?lang=en#demo) · [Download](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [Installation](#install) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)**
 
-[![CI](https://github.com/organic4597/obsidian-local-meeting/actions/workflows/ci.yml/badge.svg)](https://github.com/organic4597/obsidian-local-meeting/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/organic4597/obsidian-local-meeting)](https://github.com/organic4597/obsidian-local-meeting/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Open the Local Meeting website](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/home-en.png)](https://organic4597.github.io/obsidian-local-meeting/?lang=en)
 
----
-
-## Overview
-
-Obsidian Local Meeting captures microphone and macOS system/app audio locally, streams Korean/multilingual speech-to-text on-device with **Cohere Transcribe 2 (2B 8-bit MLX)** (with built-in word timestamps and Clean/Verbatim transcript styles; legacy Qwen3-ASR also supported), and optionally refines speaker labels after the meeting using `pyannote/speaker-diarization-community-1` on Apple MPS.
-
-- **100% Local Audio & Transcription**: Audio never leaves your Mac. Every meeting records continuously to a single `recording.wav` outside the Vault with crash recovery and automatic microphone hot-swap reconnection.
-- **Diarization On/Off Fast Mode**: Toggle speaker diarization off globally or per meeting to skip Community-1 and commit/summarize immediately (original `recording.wav` and native word alignments are preserved so you can re-run diarization anytime later).
-- **Note-Safe Live Transcription**: Type freely in the active note during recording—cursor position, Korean IME composition, and manually edited lines are preserved.
-- **Click-to-Play Audio Ranges**: Jump straight to any timestamped transcript line or summary range in the local `recording.wav`.
-- **Optional AI Summary & Mac Calendar**: Connect your ChatGPT account or a localhost Ollama/MLX-LM server to generate structured summaries, action items, schedule candidates, and terminology suggestions (text only—no audio sent), and save confirmed events to macOS Calendar via EventKit.
+**Recording, transcription and speaker detection run on your Mac.** You can use all three without an OpenAI account. If you connect an external provider, check the automatic summary setting before recording.
 
 ## Requirements
 
-- **Mac**: Apple Silicon (M1–M4) only (Intel Mac, Windows, Linux, and mobile are not supported)
-- **OS**: macOS 15 (Sequoia) or later
-- **Obsidian**: Desktop 1.13.0 or later
-- **Memory**: 16 GB minimum / 24 GB+ recommended (24 GB+ enables concurrent background diarization while recording the next meeting; 16 GB prioritizes the active recording and defers background post-processing)
-- **Disk**: ~4.5 GB free space (~3 GB with `--asr-only` if skipping Community-1 diarization)
+- Apple Silicon Mac running macOS 15 or later and Obsidian desktop 1.13.0 or later.
+- At least 16 GB of memory. Use 24 GB or more to process a previous meeting while recording the next one.
+- About 4.5 GB of free space for the full installation, or 3 GB for transcription only. Allow extra space for recordings.
 
-## Installation
+## Install
 
-To comply with Obsidian Community Plugin policies, the plugin itself ships only `main.js`, `manifest.json`, and `styles.css`. It **never** downloads Python, packages, or model weights, and **never** invokes the companion installer automatically.
+### 1. Enable the plugin
 
-1. **Install the Obsidian Plugin**:
-   - From **Obsidian Community Plugins** (once listed), or via **BRAT** using `organic4597/obsidian-local-meeting`.
-2. **Run the Companion Runtime Installer (one-time)**:
-   - Download `local-meeting-support-<version>-macos-arm64.zip` from [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases/latest).
-   - Unzip it and **Right-click (Control-click) → Open** `Install Local Meeting Support.command`.
-   - The installer verifies bundled SHA-256 checksums, sets up isolated Python 3.11 environments under `~/Library/Application Support/obsidian-local-meeting/runtime` (without touching system Python or `PATH`), downloads pre-quantized `mlx-community/cohere-transcribe-2.0-8bit` (2.57 GB), and guides you through accepting the gated [Community-1 license](https://huggingface.co/pyannote/speaker-diarization-community-1) and entering a Hugging Face Read token.
-   - *Tip*: If you only want transcription & summary without speaker diarization, run `bash "Install Local Meeting Support.command" --asr-only` (no Hugging Face token required) and turn off **화자 구분 사용** in plugin settings.
-3. **Reconnect in Obsidian**:
-   - Open **Obsidian → Settings → Community Plugins → Local Meeting** and click **자동으로 다시 연결** (Auto-reconnect).
-   - Grant macOS Microphone and System Audio Recording permissions on your first recording.
+If you already have Local Meeting, skip to the next step. Otherwise, install and enable BRAT from Obsidian’s community plugins. In BRAT, choose **Add Beta plugin**, enter `organic4597/obsidian-local-meeting` and enable Local Meeting.
 
-## Privacy, Network & Vault Disclosures
+### 2. Install the speech engine
 
-- **No telemetry**: The plugin implements no analytics or usage tracking.
-- **Local external storage**: Recordings (`recording.wav`), SQLite queues, local voice profiles (opt-in), and isolated runtime/model files live outside the Obsidian Vault to keep Vault sync lightweight and support recovery.
-- **Optional OpenAI integration**: Uses `auth.openai.com` for browser sign-in and `api.openai.com` for summaries only when the user connects an account and triggers summarization. Credentials are stored in Obsidian `SecretStorage`. Only meeting text and notes are transmitted—never audio or voice embeddings.
-- **Optional localhost LLM**: Ollama/MLX-LM summarization accepts only `localhost`, `127.0.0.1`, or `[::1]` endpoints. Summary text stays on your Mac, and OpenAI credentials are never sent to the local server.
-- **Optional macOS Calendar**: Uses local EventKit; no Apple ID credentials are stored by the plugin.
+Download the ZIP file starting with `local-meeting-support-` from the [latest release](https://github.com/organic4597/obsidian-local-meeting/releases/latest). Extract it and run `Install Local Meeting Support.command`. The installer prepares an isolated Python 3.11 environment and downloads Cohere Transcribe 2. The plugin does not run the installer automatically.
 
-## License & Third-Party Notices
+- **With speaker detection**, accept the [Community-1 terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and supply a [Hugging Face read token](https://huggingface.co/settings/tokens) when prompted.
+- **For transcription only**, run `bash "Install Local Meeting Support.command" --asr-only` from the extracted folder instead. Disable speaker detection in the plugin settings. No token is required.
 
-- Plugin source code: [MIT License](LICENSE).
-- Bundled prompt skills & third-party notices: [skills/README.ko.md](skills/README.ko.md), [third-party/README.md](third-party/README.md).
-- Model weights (`CohereLabs/cohere-transcribe-2.0` / `mlx-community/cohere-transcribe-2.0-8bit` under Apache 2.0, `pyannote/speaker-diarization-community-1`) and inference packages (`mlx-audio` under MIT) are installed directly by the user via the separate companion installer and remain governed by their respective upstream licenses.
+### 3. Connect and record
+
+Open **Settings → Local Meeting** and select **자동으로 다시 연결** (reconnect). Choose a folder for your notes. Ask participants for consent, then start a meeting. Allow microphone access and, for online meetings, system audio access.
+
+When recording an online meeting, choose the app playing the other participants from **마이크 + 앱 선택…**. The picker shows app icons, names and window details instead of process numbers. If window thumbnails are unavailable, the app icon and name remain selectable and recording still works. Selecting a window records the app’s audio as a whole. Browser tab-only capture and browser extensions are not supported.
+
+## During and after a meeting
+
+![Record and take notes, review speaker labels, then optionally summarize and schedule follow-ups.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-en.png)
+
+[Explore settings ↗](https://organic4597.github.io/obsidian-local-meeting/?lang=en#tour)
+
+- Type in the note while the transcript appears below it. Your notes and manual corrections are preserved.
+- Select a timestamp to replay the original audio. You can rename speakers or run speaker detection later if you keep the recording and install Community-1.
+- Review optional AI summaries, tasks and proposed dates. Use your ChatGPT account or a localhost Ollama/MLX-LM server. Confirm events before saving them to macOS Calendar.
+
+## Storage and privacy
+
+Notes and summaries live in the vault. The plugin stores each meeting as one `recording.wav` outside the vault, alongside separate recovery data. Deleting a note does not delete the recording or optional local voice profiles.
+
+OpenAI sign-in uses `auth.openai.com`. Manual or automatic summaries can send notes, speaker names, transcript text and timestamps to `api.openai.com`. Audio and voice features stay local. Credentials use Obsidian SecretStorage. Alternatively, localhost-only Ollama/MLX-LM summarization sends summary text only to your Mac's local server; remote endpoints and OpenAI credentials are not accepted. The plugin has no usage tracking. Calendar access uses EventKit and follows your Mac’s sync settings.
+
+[Report an issue](https://github.com/organic4597/obsidian-local-meeting/issues) without including meeting content, recordings or credentials.
+
+## License
+
+The plugin uses the [MIT license](LICENSE). [Bundled instructions](skills/README.ko.md), [third-party components](third-party/README.md) and model weights are subject to their respective licenses.

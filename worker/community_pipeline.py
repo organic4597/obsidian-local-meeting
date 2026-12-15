@@ -1,6 +1,22 @@
 """Launch heavy diarization only after capture and ASR have released their resources."""
 import json,subprocess,sys
 from pathlib import Path
+from source_audio import valid_source_pair,source_digest
+
+def _remote_bounds(config):
+    count=config.get('remoteSpeakerCount',0)
+    if isinstance(count,bool) or not isinstance(count,int) or not 0<=count<=32:count=0
+    mode=config.get('remoteSpeakerCountMode','maximum')
+    if mode not in ('maximum','exact'):mode='maximum'
+    if count==0:mode='maximum'
+    return count,mode
+
+def source_stage_inputs(root,config):
+    if valid_source_pair(root):
+        remote_count,remote_mode=_remote_bounds(config)
+        return {'sources':source_digest(root),'remoteCount':remote_count,'remoteMode':remote_mode}
+    if config.get('sourceSeparated') is True:return {'sourceFallback':'mixed-auto'}
+    return {}
 
 def finalize(root,args,emit):
     if not getattr(args,'community_python',None) or not getattr(args,'community_model',None):raise ValueError('Community-1 Python과 로컬 모델 경로를 연결해 주세요.')
@@ -8,7 +24,14 @@ def finalize(root,args,emit):
     count=getattr(args,'speaker_count',None)
     if count is None:count=config.get('speakerCount',0)
     mode=getattr(args,'speaker_count_mode',None) or config.get('speakerCountMode','maximum')
-    command=[args.community_python,'-u',str(Path(__file__).with_name('community_diarize.py')),'--session',str(root),'--model',args.community_model,'--count',str(count),'--mode',mode]
+    remote_count,remote_mode=_remote_bounds(config)
+    source_inputs=source_stage_inputs(root,config)
+    source_fallback=source_inputs.get('sourceFallback')=='mixed-auto'
+    run_count=0 if source_fallback else count
+    run_mode='maximum' if source_fallback else mode
+    run_remote_count=0 if source_fallback else remote_count
+    run_remote_mode='maximum' if source_fallback else remote_mode
+    command=[args.community_python,'-u',str(Path(__file__).with_name('community_diarize.py')),'--session',str(root),'--model',args.community_model,'--count',str(run_count),'--mode',run_mode,'--remote-count',str(run_remote_count),'--remote-mode',run_remote_mode]
     from stage_artifacts import StageArtifacts,session_lock,digest_file,model_digest
     import hashlib
     with session_lock(root):
@@ -38,7 +61,7 @@ def finalize(root,args,emit):
             if code or result is None:raise RuntimeError('화자 구분이 완료되지 않았습니다. 완료된 결과와 원음은 보존됩니다.')
             features=out/'voice-features.json'
             return {'event':result,'features':str(features.relative_to(root)) if features.exists() else None}
-        data=stages.run('diarization',{'audio':audio,'model':model,'count':count,'mode':mode,'voiceProfiles':config.get('voiceProfiles')},diarize)
+        data=stages.run('diarization',{'audio':audio,'model':model,'count':run_count,'mode':run_mode,'voiceProfiles':config.get('voiceProfiles'),**source_inputs},diarize)
         result=dict(data['event'])
         if data.get('features'):result['voiceFeaturesArtifact']=data['features']
         native_path=root/'native-alignment.json'

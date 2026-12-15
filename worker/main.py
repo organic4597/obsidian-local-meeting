@@ -73,6 +73,7 @@ if __name__=='__main__':
     p.add_argument('--model',required=True);p.add_argument('--session',required=True)
     p.add_argument('--device',type=int);p.add_argument('--chunk-seconds',type=int,default=2,choices=range(2,16))
     p.add_argument('--system-audio-helper');p.add_argument('--system-audio-pid',type=int)
+    p.add_argument('--system-audio-pids');p.add_argument('--system-audio-watch-app-pid',type=int)
     p.add_argument('--resume',action='store_true');p.add_argument('--legacy-resume',action='store_true');p.add_argument('--input-wav')
     p.add_argument('--capture-only',action='store_true')
     p.add_argument('--refine-only',action='store_true');p.add_argument('--community-python');p.add_argument('--community-model');p.add_argument('--aligner-model')

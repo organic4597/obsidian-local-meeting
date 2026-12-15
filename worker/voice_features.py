@@ -13,11 +13,13 @@ def exclusive_durations(turns):
         last=at
     return result
 
-def features_from_output(labels,embeddings,turns,model_hash,pass_id,session):
+def features_from_output(labels,embeddings,turns,model_hash,pass_id,session,speaker_prefix='community_',strip_speaker_prefix=True):
     if embeddings is None or len(labels)!=len(embeddings):return None
     durations=exclusive_durations(turns);items=[]
     for label,row in zip(labels,embeddings):
-        speaker='community_'+str(label).removeprefix('SPEAKER_')
+        label_text=str(label)
+        if strip_speaker_prefix:label_text=label_text.removeprefix('SPEAKER_')
+        speaker=speaker_prefix+label_text
         values=[float(x) for x in row]
         if len(values)!=256 or not all(math.isfinite(x) for x in values):continue
         norm=math.sqrt(sum(x*x for x in values))
