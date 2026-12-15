@@ -50,11 +50,16 @@ class SourceAudioWriter:
     def close(self):
         if self._closed:return
         self._closed=True
-        try:
-            self.microphone.close();self.system.close()
-        except BaseException:
-            self._write_manifest(False)
-            raise
+        error=None
+        try:self.microphone.close()
+        except BaseException as exc:error=exc
+        try:self.system.close()
+        except BaseException as exc:
+            if error is None:error=exc
+        if error is not None:
+            try:self._write_manifest(False)
+            except Exception:pass
+            raise error
         self._write_manifest(True)
     def abort(self):
         if self._closed:return

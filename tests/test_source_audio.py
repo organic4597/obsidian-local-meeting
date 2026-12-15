@@ -76,6 +76,27 @@ class SourceAudioTest(unittest.TestCase):
             self.write_wav(root/'recording.wav',160)
             self.assertTrue(valid_source_pair(root))
 
+    def test_close_still_closes_system_when_microphone_close_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            writer=SourceAudioWriter(root)
+            writer.append(b'\x01\x00'*10,b'\x02\x00'*10)
+            closed=[]
+            original_system_close=writer.system.close
+            original_microphone_close=writer.microphone.close
+            def track_system_close():
+                closed.append(True)
+                original_system_close()
+            def fail_microphone_close():
+                original_microphone_close()
+                raise OSError('microphone close failed')
+            writer.microphone.close=fail_microphone_close
+            writer.system.close=track_system_close
+            with self.assertRaises(OSError):
+                writer.close()
+            self.assertEqual(closed,[True])
+            self.assertFalse(read_source_manifest(tmp)['complete'])
+
     def test_manifest_frames_must_be_int_matching_actual_frames(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
