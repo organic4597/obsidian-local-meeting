@@ -2,7 +2,7 @@ import {App,ItemView,Modal,Notice,Setting,TFile,WorkspaceLeaf,setIcon} from 'obs
 import {randomUUID} from 'node:crypto';
 import {Meeting,speakerName,timestamp} from '../model';
 import {needsReview} from '../quality-model';
-import {compactStatus,isUnconfirmedSpeaker,participantIds} from '../meeting-presentation';
+import {compactStatus,isUnconfirmedSpeaker,participantIds,speakerModelSummary,speakerDetectionSummary} from '../meeting-presentation';
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
 import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
@@ -271,12 +271,7 @@ export class MeetingView extends ItemView {
         original.addEventListener('click',()=>{const file=this.app.vault.getAbstractFileByPath(meeting.note);if(file instanceof TFile)void this.app.workspace.getLeaf(false).openFile(file);});
       }
       participants.createEl('p',{text:'입력한 인원은 화자 모델의 제한입니다. 미연결 음성 그룹을 이름에 합치거나 이름을 직접 지정하세요. 녹음 중에는 아래 발언별 화자 수정에서 표시된 발언을 지정할 수 있습니다.',cls:'lm-hint'});
-      if(meeting.speakerRefinement){
-        const countLabel=(count?:number,mode?:'maximum'|'exact')=>count?`${count}명 ${mode==='exact'?'고정':'상한'}`:'자동 추정';
-        const model=meeting.sourceSeparated?`마이크 쪽 ${countLabel(meeting.speakerCount,meeting.speakerCountMode)} · 온라인 ${countLabel(meeting.remoteSpeakerCount,meeting.remoteSpeakerCountMode)}`:countLabel(meeting.speakerCount,meeting.speakerCountMode);
-        const detected=meeting.sourceSeparated?`로컬 ${meeting.speakerRefinement.detected}개 음성 그룹 · 온라인 ${meeting.speakerRefinement.remoteDetected??0}개 음성 그룹`:`${meeting.speakerRefinement.detected}개 음성 그룹`;
-        participants.createEl('p',{text:`화자 모델: ${model} · ${detected}`,cls:'lm-hint'});
-      }
+      if(meeting.speakerRefinement)participants.createEl('p',{text:`화자 모델: ${speakerModelSummary(meeting)} · ${speakerDetectionSummary(meeting)}`,cls:'lm-hint'});
       if(!ids.length)participants.createEl('p',{text:'회의 종료 후 화자 구분이 끝나면 참여자가 표시됩니다.',cls:'lm-hint'});
       for(const [index,id] of ids.entries()){
         const row=participants.createDiv({cls:'lm-participant-row'});
@@ -338,7 +333,8 @@ export class MeetingView extends ItemView {
     refine.disabled=!!p.bridge||!meeting;
     refine.addEventListener('click',()=>{void p.guard(()=>p.reanalyseSpeakers());});
     if(meeting?.speakerRefinement){
-      const refined=meeting.sourceSeparated?`종료 후 로컬 ${meeting.speakerRefinement.detected}개 · 온라인 ${meeting.speakerRefinement.remoteDetected??0}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`:`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`;
+      const sourceSplit=meeting.sourceSeparated===true&&meeting.speakerRefinement.remoteDetected!==undefined;
+      const refined=sourceSplit?`종료 후 로컬 ${meeting.speakerRefinement.detected}개 · 온라인 ${meeting.speakerRefinement.remoteDetected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`:`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`;
       advanced.createEl('p',{text:meeting.speakerRefinement.warning||refined,cls:'lm-hint'});
     }
     advanced.createEl('p',{text:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요.',cls:'lm-shortcuts',attr:{style:'white-space:pre-line'}});

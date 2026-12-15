@@ -7,7 +7,7 @@
 - 시스템/앱 녹음에서 기존 16kHz 모노 믹스 `recording.wav`와 PCM 큐를 유지하면서 `sources/microphone.wav`, `sources/system.wav`, `sources.json`을 추가 저장합니다. 세 WAV의 샘플 수·시간축 정렬과 소스 쓰기 실패 시 녹음 실패 처리를 자동 테스트로 확인했습니다.
 - `SystemAudioBridge --list`가 앱 그룹·아이콘·창 메타데이터를 반환하며, 캡처용 PID는 내부 JSON에만 포함하고 UI에는 노출하지 않습니다. `--pids`/`--watch-app-pid`로 다중 PID 앱 캡처·상위 앱 종료 감지를 지원합니다. Swift 빌드와 `--list` JSON 스키마를 확인했습니다.
 - Community-1 소스별 분석(`local_*`/`remote_*`), 소스별 인원 옵션, 부분 실패 시 결과 미방출, 소스/원격 digest 단계 지문, 소스 분리 시 실시간 잠정 화자 비활성화, 소스별 기본 이름과 overlap 규칙, 노트 헤더·설정 필드를 자동 테스트로 확인했습니다.
-- 전체 자동 검사 결과: `npm run lint:community` 통과, TypeScript 테스트 246개 통과, Python 테스트 119개 통과, 플러그인 빌드·배포 패키지·네이티브 빌드 통과.
+- 전체 자동 검사 결과: `npm run lint:community` 통과, TypeScript 테스트 248개 통과, Python 테스트 119개 통과, 플러그인 빌드·배포 패키지·네이티브 빌드 통과.
 - **남은 수동 검증**: 실제 Obsidian GUI에서 시각적 앱 선택과 아이콘/썸네일 표시·권한 거부 폴백, Chrome/Edge(Meet·YouTube)·Discord·Zoom 앱 녹음, 앱 종료·재시작·오디오 장치 핫스왑, 마이크 1명+온라인 1명 및 2명+2명 화자 분리, 기존 모노 세션 재생·요약 구간 재생·화자 재분석·복구 회귀, 30~60분 녹음의 정렬·드롭·피크 RSS·디스크 사용량과 실제 모델 E2E는 아직 확인하지 않았습니다. 자동 테스트 통과를 실제 GUI·권한·장시간 E2E 완료로 표시하지 않습니다.
 
 ## 0.5.0 품질 개선과 검증
