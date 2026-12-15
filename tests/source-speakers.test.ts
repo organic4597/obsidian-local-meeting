@@ -1,0 +1,53 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {speakerName,Meeting,SpeakerRefinement,parseEvent} from '../src/model';
+import {refineSpeakers} from '../src/speaker-refinement';
+
+function meeting():Meeting{
+  return {id:'m',note:'n',directory:'d',started:'',speakers:{},segments:[{id:'s1',start:0,end:1000,text:'로컬',speaker:'unknown'},{id:'s2',start:1000,end:2000,text:'온라인',speaker:'unknown'}],rendered:{},paragraphPauseMs:2500,pipelineVersion:3,transcriptMode:'text-only',presentation:'ghost'} as unknown as Meeting;
+}
+
+test('source speaker names are distinct',()=>{
+  assert.equal(speakerName({speaker:'local_1'} as any,{}),'로컬 1');
+  assert.equal(speakerName({speaker:'remote_1'} as any,{}),'온라인 1');
+  assert.equal(speakerName({speaker:'auto_local_42'} as any,{}),'로컬 42');
+  assert.equal(speakerName({speaker:'auto_remote_42'} as any,{}),'온라인 42');
+});
+
+test('same cluster number from different sources never shares a speaker',()=>{
+  const m=meeting();
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact'} as SpeakerRefinement;
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'auto_local_SPEAKER_00');
+  assert.equal(m.segments[1]!.speaker,'auto_remote_SPEAKER_00');
+  assert.notEqual(m.segments[0]!.speaker,m.segments[1]!.speaker);
+  assert.equal(m.speakers[m.segments[0]!.speaker],'로컬 1');
+  assert.equal(m.speakers[m.segments[1]!.speaker],'온라인 1');
+  assert.equal(m.speakerRefinement?.detected,1);
+  assert.equal(m.speakerRefinement?.remoteDetected,1);
+});
+
+test('unprefixed cluster labels with source fields are isolated by source',()=>{
+  const m=meeting();
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0} as SpeakerRefinement;
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'auto_local_SPEAKER_00');
+  assert.equal(m.segments[1]!.speaker,'auto_remote_SPEAKER_00');
+  assert.notEqual(m.segments[0]!.speaker,m.segments[1]!.speaker);
+});
+
+test('overlapping local and remote turns follow the existing overlap rule',()=>{
+  const m=meeting();
+  m.segments=[{id:'both',start:0,end:2000,text:'겹침',speaker:'unknown'}];
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[{start:0,end:2000,speaker:'local_SPEAKER_00',source:'microphone'},{start:0,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0} as SpeakerRefinement;
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'overlap');
+  assert.match(m.segments[0]!.reviewReasons!.join(' '),/동시 발언/);
+});
+
+test('worker source refinement events pass strict event parsing',()=>{
+  const pass={type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact',remoteSpeakerCount:0,remoteSpeakerCountMode:'maximum'};
+  assert.equal(parseEvent(JSON.stringify(pass)).type,'speaker_refinement');
+  assert.throws(()=>parseEvent(JSON.stringify({...pass,turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'unknown'}]})));
+  assert.equal(parseEvent(JSON.stringify({...pass,sourceFallback:'mixed-auto'})).type,'speaker_refinement');
+});
