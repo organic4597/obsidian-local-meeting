@@ -10,6 +10,10 @@ from store import Store
 def committed_cursor(saved,cursor):
     return max(float(cursor),max((s['end']/1000 for s in saved if s.get('textState')=='stable'),default=0))
 
+def live_speakers_enabled(config,*,done,resume,input_wav,realtime):
+    if config.get('sourceSeparated') is True:return False
+    return bool(config.get('diarizationEnabled',True) is not False and config.get('liveSpeakers') and not done and not resume and (not input_wav or realtime))
+
 def parse_app_pids(value):
     if value is None:return None
     if not isinstance(value,str):raise ValueError('선택한 앱의 프로세스 정보가 올바르지 않습니다.')
@@ -52,7 +56,7 @@ def run(args,emit):
     try:native_alignments=json.loads(native_align_path.read_text()).get('segments',{}) if native_align_path.exists() else {}
     except (OSError,ValueError,AttributeError):native_alignments={}
     diarization_enabled=config.get('diarizationEnabled',True) is not False
-    if diarization_enabled and config.get('liveSpeakers') and not done and not args.resume and (not args.input_wav or realtime):
+    if live_speakers_enabled(config,done=done,resume=args.resume,input_wav=args.input_wav,realtime=realtime):
         from live_speakers import LiveSpeakers
         try:live=LiveSpeakers(args,root)
         except (OSError,ValueError):emit({'type':'status',**store.status(),'state':'화자 분석 준비 실패 · 텍스트 전사 계속'})
