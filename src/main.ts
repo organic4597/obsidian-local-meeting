@@ -444,7 +444,7 @@ export default class LocalMeeting extends Plugin {
     const audioHelper=this.supportFile('native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio');
     const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:AudioOption[]=[];
     if(!inputWav&&this.settings.pendingStartDirectory){await this.openPendingStart();return;}
-    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:5000,maxStdoutBytes:65536});if(code===0)audioOptions=normalizeAudioOptions(JSON.parse(stdout));}catch{/* Missing optional metadata is handled by the caller. */}
+    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list'],timeoutMs:15000,maxStdoutBytes:4*1024*1024});if(code===0)audioOptions=normalizeAudioOptions(JSON.parse(stdout));}catch{/* Missing optional metadata is handled by the caller. */}
     const participantLimit=inputWav?{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,remoteCount:0,remoteMode:'maximum' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable);
     if(!participantLimit)return;
     const diarizationEnabled=participantLimit.diarizationEnabled!==false;

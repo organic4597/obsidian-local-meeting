@@ -43,10 +43,6 @@ def _turns_from_output(output,prefix,source,duration):
         turns.append(turn)
     return turns
 
-def diarize_waveform(pipeline,pcm,options,prefix,source,duration):
-    output=_infer(pipeline,pcm,options)
-    return _turns_from_output(output,prefix,source,duration)
-
 def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_count=0,remote_mode='maximum'):
     root=Path(root);model=Path(model).resolve()
     config=json.loads((root/'pipeline.json').read_text()) if (root/'pipeline.json').exists() else {}
@@ -98,7 +94,7 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
     emit({'type':'status','pending':0,'lag':0,'state':'회의 종료 후 Community-1/MPS 화자 구분 중'})
     mic_output=None
     with contextlib.redirect_stdout(sys.stderr):
-        import numpy as np,torch
+        import torch
         from pyannote.audio import Pipeline
         if not torch.backends.mps.is_available():raise RuntimeError('Metal(MPS) 가속을 사용할 수 없습니다. CPU로 자동 전환하지 않습니다.')
         torch.set_num_threads(4)

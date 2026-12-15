@@ -274,7 +274,8 @@ export class MeetingView extends ItemView {
       if(meeting.speakerRefinement){
         const countLabel=(count?:number,mode?:'maximum'|'exact')=>count?`${count}명 ${mode==='exact'?'고정':'상한'}`:'자동 추정';
         const model=meeting.sourceSeparated?`마이크 쪽 ${countLabel(meeting.speakerCount,meeting.speakerCountMode)} · 온라인 ${countLabel(meeting.remoteSpeakerCount,meeting.remoteSpeakerCountMode)}`:countLabel(meeting.speakerCount,meeting.speakerCountMode);
-        participants.createEl('p',{text:`화자 모델: ${model} · ${meeting.speakerRefinement.detected}개 음성 그룹`,cls:'lm-hint'});
+        const detected=meeting.sourceSeparated?`로컬 ${meeting.speakerRefinement.detected}개 음성 그룹 · 온라인 ${meeting.speakerRefinement.remoteDetected??0}개 음성 그룹`:`${meeting.speakerRefinement.detected}개 음성 그룹`;
+        participants.createEl('p',{text:`화자 모델: ${model} · ${detected}`,cls:'lm-hint'});
       }
       if(!ids.length)participants.createEl('p',{text:'회의 종료 후 화자 구분이 끝나면 참여자가 표시됩니다.',cls:'lm-hint'});
       for(const [index,id] of ids.entries()){
@@ -336,7 +337,10 @@ export class MeetingView extends ItemView {
     const refine=advanced.createEl('button',{text:'종료 후 화자 재분석'});
     refine.disabled=!!p.bridge||!meeting;
     refine.addEventListener('click',()=>{void p.guard(()=>p.reanalyseSpeakers());});
-    if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`,cls:'lm-hint'});
+    if(meeting?.speakerRefinement){
+      const refined=meeting.sourceSeparated?`종료 후 로컬 ${meeting.speakerRefinement.detected}개 · 온라인 ${meeting.speakerRefinement.remoteDetected??0}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`:`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`;
+      advanced.createEl('p',{text:meeting.speakerRefinement.warning||refined,cls:'lm-hint'});
+    }
     advanced.createEl('p',{text:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요.',cls:'lm-shortcuts',attr:{style:'white-space:pre-line'}});
     const nav=container.createDiv({cls:'lm-panel-navigation'});
     const panels=[createNavigationPanel(container,'lm-panel-meeting','회의'),createNavigationPanel(container,'lm-panel-people','참여자'),createNavigationPanel(container,'lm-panel-review','검토'),createNavigationPanel(container,'lm-panel-tools','도구')];

@@ -16,7 +16,7 @@ class SourceAudioWriter:
     def __init__(self,root,rate=16000):
         self.root,self.manifest_path,self.microphone_path,self.system_path=_paths(root)
         if rate!=16000:raise ValueError('16kHz 출력이 필요합니다.')
-        self.rate=rate;self.frames_written=0;self._closed=False;self._complete=False
+        self.rate=rate;self.frames_written=0;self._closed=False
         self.created_at=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
         self.microphone_path.parent.mkdir(parents=True,exist_ok=True)
         self._write_manifest(False)
@@ -55,11 +55,10 @@ class SourceAudioWriter:
         except BaseException:
             self._write_manifest(False)
             raise
-        self._complete=True
         self._write_manifest(True)
     def abort(self):
         if self._closed:return
-        self._closed=True;self._complete=False
+        self._closed=True
         for audio in (self.microphone,self.system):
             try:audio.close()
             except Exception:pass
@@ -85,13 +84,15 @@ def _wav_format(path):
 def valid_source_pair(root):
     manifest=read_source_manifest(root)
     if not manifest or manifest.get('complete') is not True:return False
+    frames=manifest.get('frames')
+    if type(frames) is not int:return False
     root,_,mic,system=_paths(root)
-    mic_info=_wav_format(mic);system_info=_wav_format(system)
-    if not mic_info or not system_info:return False
-    if mic_info[:3]!=(1,2,16000) or system_info[:3]!=(1,2,16000):return False
-    if mic_info[3]!=system_info[3] or mic_info[3]<=0:return False
-    if isinstance(manifest.get('frames'),int) and manifest['frames']!=mic_info[3]:return False
-    return True
+    infos=[_wav_format(path) for path in (mic,system,root/'recording.wav')]
+    if any(info is None for info in infos):return False
+    if any(info[:3]!=(1,2,16000) for info in infos):return False
+    counts=[info[3] for info in infos]
+    if counts[0]<=0 or any(count!=counts[0] for count in counts):return False
+    return frames==counts[0]
 
 def source_digest(root):
     _,_,mic,system=_paths(root)

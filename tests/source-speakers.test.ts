@@ -45,6 +45,31 @@ test('overlapping local and remote turns follow the existing overlap rule',()=>{
   assert.match(m.segments[0]!.reviewReasons!.join(' '),/동시 발언/);
 });
 
+test('auto-prefixed source clusters keep source default names',()=>{
+  const m=meeting();
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'auto_local_SPEAKER_00'},{start:1000,end:2000,speaker:'auto_remote_SPEAKER_00'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact'} as SpeakerRefinement;
+  refineSpeakers(m,pass,1);
+  assert.equal(m.speakers[m.segments[0]!.speaker],'로컬 1');
+  assert.equal(m.speakers[m.segments[1]!.speaker],'온라인 1');
+});
+
+test('pass speakerCount takes priority and source fallback uses expected zero',()=>{
+  const sourcePass={type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact'} as SpeakerRefinement;
+  const first=meeting();
+  refineSpeakers(first,sourcePass,3);
+  assert.equal(first.speakerRefinement?.expected,1);
+  assert.equal(first.speakerRefinement?.warning,'');
+  const warned=meeting();
+  refineSpeakers(warned,{...sourcePass,passId:'b'.repeat(64),speakerCount:2},5);
+  assert.equal(warned.speakerRefinement?.expected,2);
+  assert.match(warned.speakerRefinement?.warning??'',/예상 2명 중 1개/);
+  const fallback=meeting();
+  const fallbackPass={type:'speaker_refinement',session:'m',passId:'c'.repeat(64),preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'community_00'},{start:1000,end:2000,speaker:'community_01'}],detectedSpeakers:2,processingSeconds:0,speakerCount:0,speakerCountMode:'maximum',sourceFallback:'mixed-auto'} as SpeakerRefinement;
+  refineSpeakers(fallback,fallbackPass,4);
+  assert.equal(fallback.speakerRefinement?.expected,0);
+  assert.equal(fallback.speakerRefinement?.warning,'');
+});
+
 test('worker source refinement events pass strict event parsing',()=>{
   const pass={type:'speaker_refinement',session:'m',passId:'a'.repeat(64),preset:'community-1-mps',turns:[{start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},{start:1000,end:2000,speaker:'remote_SPEAKER_00',source:'system'}],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0,speakerCount:1,speakerCountMode:'exact',remoteSpeakerCount:0,remoteSpeakerCountMode:'maximum'};
   assert.equal(parseEvent(JSON.stringify(pass)).type,'speaker_refinement');

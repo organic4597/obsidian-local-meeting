@@ -113,14 +113,21 @@ final class SyncResult<T> {
         return value
     }
 }
-func windowsForPids(_ pids: Set<pid_t>, key: String) -> [[String: Any]] {
-    guard !pids.isEmpty, CGPreflightScreenCaptureAccess() else { return [] }
+let maxListThumbnails = 12
+let maxListThumbnailSeconds = 2.0
+let maxThumbnailWaitSeconds = 0.35
+func shareableWindows() -> [SCWindow] {
+    guard CGPreflightScreenCaptureAccess() else { return [] }
     let contentBox = SyncResult<SCShareableContent>()
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, _ in
         contentBox.complete(content)
     }
-    guard let content = contentBox.wait(seconds: 1.5) else { return [] }
-    let matched = content.windows.filter { window in
+    guard let content = contentBox.wait(seconds: 1.0) else { return [] }
+    return content.windows
+}
+func windowsForPids(_ windows: [SCWindow], _ pids: Set<pid_t>, key: String, thumbnailBudget: inout Int, thumbnailDeadline: Date) -> [[String: Any]] {
+    guard !pids.isEmpty, !windows.isEmpty else { return [] }
+    let matched = windows.filter { window in
         guard let owner = window.owningApplication, pids.contains(owner.processID) else { return false }
         guard let title = window.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return window.frame.width > 0 && window.frame.height > 0
@@ -130,20 +137,25 @@ func windowsForPids(_ pids: Set<pid_t>, key: String) -> [[String: Any]] {
     for window in matched {
         if result.count >= 8 { break }
         var entry: [String: Any] = ["title": String((window.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))]
-        let filter = SCContentFilter(desktopIndependentWindow: window)
-        let config = SCStreamConfiguration()
-        let width = max(1.0, window.frame.width), height = max(1.0, window.frame.height)
-        let scale = min(320.0 / width, 200.0 / height)
-        config.width = max(1, min(320, Int((width * scale).rounded())))
-        config.height = max(1, min(200, Int((height * scale).rounded())))
-        config.showsCursor = false
-        let imageBox = SyncResult<CGImage>()
-        SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, _ in
-            imageBox.complete(image)
-        }
-        if let image = imageBox.wait(seconds: 1.0) {
-            let url = directory.appendingPathComponent("thumb-\(key)-\(window.windowID).png")
-            if writePng(image, to: url) { entry["thumbnailPath"] = url.path }
+        let remaining = thumbnailDeadline.timeIntervalSinceNow
+        if thumbnailBudget > 0 && remaining > 0.05 {
+            thumbnailBudget -= 1
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let config = SCStreamConfiguration()
+            let width = max(1.0, window.frame.width), height = max(1.0, window.frame.height)
+            let scale = min(320.0 / width, 200.0 / height)
+            config.width = max(1, min(320, Int((width * scale).rounded())))
+            config.height = max(1, min(200, Int((height * scale).rounded())))
+            config.showsCursor = false
+            let imageBox = SyncResult<CGImage>()
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, _ in
+                imageBox.complete(image)
+            }
+            let wait=min(maxThumbnailWaitSeconds,max(0.05,remaining))
+            if let image = imageBox.wait(seconds: wait) {
+                let url = directory.appendingPathComponent("thumb-\(key)-\(window.windowID).png")
+                if writePng(image, to: url) { entry["thumbnailPath"] = url.path }
+            }
         }
         result.append(entry)
     }
@@ -179,7 +191,11 @@ func audioApps() throws -> [[String: Any]] {
             groups[key] = Group(name: name, bundleId: bundleId, appPid: host?.processIdentifier, icon: host?.icon ?? app?.icon, pids: [pid])
         }
     }
+    if groups.isEmpty { return [] }
     let directory = cacheDirectory()
+    let shareable = shareableWindows()
+    var thumbnailBudget = maxListThumbnails
+    let thumbnailDeadline = Date().addingTimeInterval(maxListThumbnailSeconds)
     var result: [[String: Any]] = []
     for (_, group) in groups {
         let sortedPids = Array(Set(group.pids)).sorted()
@@ -195,7 +211,7 @@ func audioApps() throws -> [[String: Any]] {
         }
         var ownerPids = Set(sortedPids)
         if let appPid = group.appPid { ownerPids.insert(appPid) }
-        entry["windows"] = windowsForPids(ownerPids, key: key)
+        entry["windows"] = windowsForPids(shareable, ownerPids, key: key, thumbnailBudget: &thumbnailBudget, thumbnailDeadline: thumbnailDeadline)
         result.append(entry)
     }
     return result.sorted { String(describing: $0["name"] ?? "") < String(describing: $1["name"] ?? "") }

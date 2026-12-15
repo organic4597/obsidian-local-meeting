@@ -49,7 +49,7 @@ npm run check
 - `worker/community_diarize.py`는 `sources.json`과 두 WAV가 유효하면 모델을 한 번 로드해 마이크(`local_*`, `speakerCount`/`speakerCountMode`)와 시스템(`remote_*`, `remoteSpeakerCount`/`remoteSpeakerCountMode`)을 순차 분석해 하나의 `speaker_refinement`로 병합합니다. `pipeline.json`에는 `sourceSeparated`, `remoteSpeakerCount`, `remoteSpeakerCountMode`가 저장됩니다.
 - `worker/community_pipeline.py`의 `source_stage_inputs()`는 두 소스 digest와 원격 인원 옵션을 후처리 단계 지문에 포함하고, 소스가 없으면 믹스 자동 추정 폴백(`sourceFallback: mixed-auto`)을 기록합니다.
 - `worker/text_worker.py`는 `sourceSeparated` 세션에서 실시간 잠정 화자 라벨을 끄고 고스트 전사는 유지합니다.
-- `native/SystemAudioBridge.swift`는 `--list`로 앱 그룹(아이콘·창 메타데이터, PID 비노출)을 반환하고 `--pids`/`--watch-app-pid`로 다중 PID 앱 캡처와 상위 앱 종료 감시를 지원합니다. 기존 `--pid`는 호환 유지합니다.
+- `native/SystemAudioBridge.swift`는 `--list`로 앱 그룹(아이콘·창 메타데이터)을 반환합니다. 캡처용 PID는 내부 JSON에만 포함하고 UI에는 노출하지 않으며, `--pids`/`--watch-app-pid`로 다중 PID 앱 캡처와 상위 앱 종료 감시를 지원합니다. 기존 `--pid`는 호환 유지합니다.
 
 ## 배포 패키지 빌드 및 검증
 
