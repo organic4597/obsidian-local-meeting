@@ -77,8 +77,7 @@ function parseColumnsInput(raw:string):string[] {
   return raw
     .split(',')
     .map(part=>part.trim())
-    .filter(Boolean)
-    .slice(0,MAX_TABLE_COLUMNS);
+    .filter(Boolean);
 }
 
 function createNewPresetDraft():SummaryPreset {
@@ -167,11 +166,19 @@ export class AIPresetManagerModal extends Modal {
     const refreshBuiltInsBtn=toolbar.createEl('button',{text:'내장 템플릿 전체 초기화'});
     refreshBuiltInsBtn.disabled=locked;
     refreshBuiltInsBtn.addEventListener('click',()=>{
-      void this.runMutation(async()=>{
-        const next=resetAllBuiltInPresets(this.host.settings.aiPresets);
-        await this.host.saveAIPresets(next);
-        new Notice('내장 템플릿 10종을 최신 기본값으로 초기화했습니다. (사용자 템플릿은 유지)');
-      });
+      new ConfirmPresetActionModal(
+        this.app,
+        '내장 템플릿 전체 초기화',
+        '기본 제공 템플릿 10종을 최신 기본값으로 초기화합니다. 내장 템플릿에 직접 수정한 내용은 되돌려지며, 사용자가 새로 추가한 템플릿은 유지됩니다.',
+        '초기화',
+        ()=>{
+          void this.runMutation(async()=>{
+            const next=resetAllBuiltInPresets(this.host.settings.aiPresets);
+            await this.host.saveAIPresets(next);
+            new Notice('내장 템플릿 10종을 최신 기본값으로 초기화했습니다. (사용자 템플릿은 유지)');
+          });
+        },
+      ).open();
     });
     const addButton=toolbar.createEl('button',{text:'+ 새 템플릿 추가',cls:'mod-cta'});
     addButton.disabled=locked;
@@ -299,13 +306,21 @@ export class AIPresetManagerModal extends Modal {
       const deleteBtn=actions.createEl('button',{text:'삭제',cls:'mod-warning'});
       deleteBtn.disabled=locked;
       deleteBtn.addEventListener('click',()=>{
-        void this.runMutation(async()=>{
-          const next=this.host.settings.aiPresets
-            .filter(item=>item.id!==preset.id)
-            .map(clonePreset);
-          await this.host.saveAIPresets(next);
-          new Notice(`'${preset.title}' 템플릿을 삭제했습니다.`);
-        });
+        new ConfirmPresetActionModal(
+          this.app,
+          '템플릿 삭제',
+          `'${preset.title}' 사용자 템플릿을 삭제합니다. 이미 생성된 정리 노트는 유지됩니다.`,
+          '삭제',
+          ()=>{
+            void this.runMutation(async()=>{
+              const next=this.host.settings.aiPresets
+                .filter(item=>item.id!==preset.id)
+                .map(clonePreset);
+              await this.host.saveAIPresets(next);
+              new Notice(`'${preset.title}' 템플릿을 삭제했습니다.`);
+            });
+          },
+        ).open();
       });
     }
   }
@@ -329,6 +344,28 @@ export class AIPresetManagerModal extends Modal {
   }
 }
 
+class ConfirmPresetActionModal extends Modal {
+  constructor(
+    app:App,
+    private heading:string,
+    private message:string,
+    private confirmLabel:string,
+    private onConfirm:()=>void,
+  ){
+    super(app);
+  }
+  onOpen(){
+    this.setTitle(this.heading);
+    this.contentEl.createEl('p',{text:this.message});
+    const actions=this.contentEl.createDiv({cls:'lm-form-actions'});
+    actions.createEl('button',{text:this.confirmLabel,cls:'mod-warning'}).addEventListener('click',()=>{
+      this.close();
+      this.onConfirm();
+    });
+    actions.createEl('button',{text:'취소'}).addEventListener('click',()=>this.close());
+  }
+}
+
 export class AIPresetEditorModal extends Modal {
   private draft:SummaryPreset;
   private saving=false;
@@ -339,6 +376,7 @@ export class AIPresetEditorModal extends Modal {
   private previewEl?:HTMLElement;
   private saveBtn?:HTMLButtonElement;
   private errorEl?:HTMLElement;
+  private rawTableColumns=new Map<PresetSection,string>();
 
   constructor(
     app:App,
@@ -569,9 +607,11 @@ export class AIPresetEditorModal extends Modal {
       });
 
       if(activeFormat==='table'){
+        const initialCols=this.rawTableColumns.get(section)??(section.columns?.length?section.columns:['항목','내용','비고']).join(', ');
+        this.rawTableColumns.set(section,initialCols);
         const colsInput=formatRow.createEl('input',{
           type:'text',
-          value:(section.columns?.length?section.columns:['항목','내용','비고']).join(', '),
+          value:initialCols,
           attr:{
             placeholder:'표 열 이름 (쉼표 구분, 2~5개 · 예: 항목, 내용, 비고)',
             'aria-label':`섹션 ${index+1} 표 열 이름`,
@@ -579,8 +619,9 @@ export class AIPresetEditorModal extends Modal {
         });
         colsInput.disabled=this.saving;
         colsInput.addEventListener('input',()=>{
+          this.rawTableColumns.set(section,colsInput.value);
           const parsed=parseColumnsInput(colsInput.value);
-          section.columns=parsed.length>=2?parsed:['항목','내용'];
+          if(parsed.length>=2)section.columns=parsed.slice(0,MAX_TABLE_COLUMNS);
           this.updatePreview();
         });
       }else if(activeFormat==='callout'){
@@ -679,9 +720,13 @@ export class AIPresetEditorModal extends Modal {
         guidance:section.guidance.trim().slice(0,MAX_SECTION_GUIDANCE_LENGTH),
       };
       if(fmt==='table'){
-        cleanedSection.columns=section.columns&&section.columns.length>=2
-          ?section.columns.slice(0,MAX_TABLE_COLUMNS)
-          :['항목','내용','비고'];
+        const raw=this.rawTableColumns.get(section);
+        const cols=raw!==undefined?parseColumnsInput(raw):(section.columns??[]);
+        if(cols.length<2||cols.length>MAX_TABLE_COLUMNS){
+          this.showError(`'${sectionTitle}' 표 섹션의 열 이름을 쉼표로 구분해 2~${MAX_TABLE_COLUMNS}개 입력하세요.`);
+          return;
+        }
+        cleanedSection.columns=cols.slice(0,MAX_TABLE_COLUMNS);
       }else if(fmt==='callout'){
         cleanedSection.calloutType=section.calloutType??'info';
       }

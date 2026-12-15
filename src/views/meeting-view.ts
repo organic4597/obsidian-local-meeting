@@ -2,10 +2,11 @@ import {App,ItemView,Modal,Notice,Setting,TFile,WorkspaceLeaf,setIcon} from 'obs
 import {randomUUID} from 'node:crypto';
 import {Meeting,speakerName,timestamp} from '../model';
 import {needsReview} from '../quality-model';
-import {compactStatus,isUnconfirmedSpeaker,participantIds} from '../meeting-presentation';
+import {compactStatus,isUnconfirmedSpeaker,participantIds,speakerModelSummary,speakerDetectionSummary,speakerProcessingSummary} from '../meeting-presentation';
 import {mountNavigation,createNavigationPanel} from '../ui-navigation';
 import {TaskModal} from '../calendar';
 import {AIControlsModal,AIHost,SummaryTargetInfo} from '../ai-ui';
+import {LocalRuntime,RUNTIME_LABELS} from '../local-runtime';
 import {DictionaryModal,QualityHost,ReviewModal} from '../quality-ui';
 import {VoiceProfilesModal} from '../voice-profile-ui';
 import {VoiceFeatures,VoiceProfiles} from '../voice-profiles';
@@ -25,6 +26,8 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   diagnostics:Record<string,unknown>;
   isStopping:boolean;
   isAIProcessing:boolean;
+  localSupportMissing:boolean;
+  localRuntimeMissing:string[];
   postprocessQueueLabel?:string;
   settings:AIHost['settings'] & QualityHost['settings'] & {
     showTime:boolean;
@@ -32,6 +35,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
     lastSession:string;
   };
   refresh(force?:boolean):void;
+  clearError():void;
   guard(action:()=>Promise<void>):Promise<void>;
   toggleControls():Promise<void>;
   toggleRecording():void;
@@ -170,7 +174,7 @@ export class MeetingView extends ItemView {
     const liveInfo=diag.diarizationRealtime?`\n잠정 화자 분석 · 지연 ${diag.liveSpeakerLagSeconds??'—'}초${diag.liveSpeakerError?' · '+String(diag.liveSpeakerError):''}`:'';
     const diagnosticText=typeof diag.device==='string'?`${diag.device} · ${diag.sampleRate??16000}Hz · ${diag.channels??1}채널\n입력 ${diag.rmsDbfs??'—'}dBFS · 클리핑 ${diag.clippedSamples??0}샘플 · 입력 오류 ${diag.inputErrors??0}${liveInfo}`:'녹음을 시작하면 입력 장치와 레벨을 확인할 수 있습니다.';
     this.diagnosticsEl?.setText(diagnosticText);
-    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
+    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.localSupportMissing,p.localRuntimeMissing.join(','),p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
     if(!force&&this.fingerprint===fingerprint)return;
     if(!force&&this.contentEl.contains(this.contentEl.ownerDocument.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(this.contentEl.ownerDocument.activeElement?.tagName??''))return;
     this.fingerprint=fingerprint;
@@ -200,6 +204,12 @@ export class MeetingView extends ItemView {
     this.silenceEl=container.createDiv({cls:'lm-error',attr:{role:'alert'}});
     this.silenceEl.hidden=!p.silenceWarning;
     this.silenceEl.setText(p.silenceWarning??'');
+    if(!p.bridge&&(p.localSupportMissing||p.localRuntimeMissing.length)){
+      const missingText=p.localSupportMissing
+        ?'로컬 지원 패키지가 없습니다. 설정 → Local Meeting에서 설치 안내를 확인하세요.'
+        :`로컬 음성 엔진 준비 필요: ${p.localRuntimeMissing.map(k=>RUNTIME_LABELS[k as keyof LocalRuntime]??k).join(' · ')} (설정에서 다시 연결)`;
+      container.createDiv({cls:'lm-error',text:missingText,attr:{role:'status'}});
+    }
     const record=container.createEl('button',{cls:'lm-primary-control'+(!p.bridge?' mod-cta':''),attr:{title:'녹음 시작 / 종료'}});
     this.recordEl=record;
     record.dataset.state=p.isStopping?'stopping':p.bridge?'recording':'idle';
@@ -223,6 +233,10 @@ export class MeetingView extends ItemView {
         note.addEventListener('click',()=>{void p.openNotePath(workTarget.path).catch(e=>new Notice(String(e)));});
       }else{
         target.createEl('strong',{text:`${workTarget.title} (파일 없음)`});
+        if(workTarget.sessionId&&p.restoreDeletedMeetingNote&&!workTarget.recordingActive){
+          const restore=target.createEl('button',{text:'삭제된 회의록 복원'});
+          restore.addEventListener('click',()=>{void p.guard(()=>p.restoreDeletedMeetingNote!());});
+        }
       }
       target.createDiv({text:workTarget.path,cls:`lm-target-path${workTarget.exists?'':' is-missing'}`});
     }else target.setText(p.settings.meetingFolder?`새 회의록은 ${p.settings.meetingFolder}/년-월-일/에 생성합니다.`:'시작 창에서 회의록을 저장할 기본 폴더를 지정하세요.');
@@ -236,7 +250,12 @@ export class MeetingView extends ItemView {
     const lag=metrics.createDiv({cls:'lm-metric'});
     this.lagEl=lag.createEl('strong',{text:`${p.lag.toFixed(0)}초`});
     lag.createSpan({text:'미처리 오디오 범위'});
-    if(p.error){const error=container.createDiv({cls:'lm-error',attr:{role:'alert'}});error.setText(p.error);}
+    if(p.error){
+      const error=container.createDiv({cls:'lm-error lm-error-banner',attr:{role:'alert'}});
+      error.createSpan({text:p.error});
+      const dismiss=error.createEl('button',{text:'닫기',cls:'lm-button-quiet'});
+      dismiss.addEventListener('click',()=>p.clearError());
+    }
     new Setting(container).setName('발언 시간 표시').addToggle(t=>t.setValue(p.settings.showTime).onChange(()=>{void p.guard(()=>p.toggleTime());}));
     const quick=container.createDiv({cls:'lm-quick-actions'});
     quick.createEl('button',{text:'캘린더 열기',attr:{title:'연결된 캘린더 열기'}}).addEventListener('click',()=>p.openCalendar());
@@ -271,7 +290,7 @@ export class MeetingView extends ItemView {
         original.addEventListener('click',()=>{const file=this.app.vault.getAbstractFileByPath(meeting.note);if(file instanceof TFile)void this.app.workspace.getLeaf(false).openFile(file);});
       }
       participants.createEl('p',{text:'입력한 인원은 화자 모델의 제한입니다. 미연결 음성 그룹을 이름에 합치거나 이름을 직접 지정하세요. 녹음 중에는 아래 발언별 화자 수정에서 표시된 발언을 지정할 수 있습니다.',cls:'lm-hint'});
-      if(meeting.speakerRefinement)participants.createEl('p',{text:`화자 모델: ${meeting.speakerCount?`${meeting.speakerCount}명 ${meeting.speakerCountMode==='exact'?'고정':'상한'}`:'자동 추정'} · ${meeting.speakerRefinement.detected}개 음성 그룹`,cls:'lm-hint'});
+      if(meeting.speakerRefinement)participants.createEl('p',{text:`화자 모델: ${speakerModelSummary(meeting)} · ${speakerDetectionSummary(meeting)}`,cls:'lm-hint'});
       if(!ids.length)participants.createEl('p',{text:'회의 종료 후 화자 구분이 끝나면 참여자가 표시됩니다.',cls:'lm-hint'});
       for(const [index,id] of ids.entries()){
         const row=participants.createDiv({cls:'lm-participant-row'});
@@ -317,7 +336,6 @@ export class MeetingView extends ItemView {
           else p.assignSpeaker(segment.id,select.value);
         });
       }
-      if(meeting.note!==active?.path||!p.bridge)container.createEl('p',{text:`최근 세션: ${meeting.note}`,cls:'lm-recording-target'});
       const audio=container.createEl('button',{text:'녹음 파일 보기',cls:'lm-button-quiet',attr:{title:'회의 전체 recording.wav 파일 보기'}});
       audio.addEventListener('click',()=>{void p.guard(()=>p.openRecordingFolder());});
     }
@@ -332,7 +350,7 @@ export class MeetingView extends ItemView {
     const refine=advanced.createEl('button',{text:'종료 후 화자 재분석'});
     refine.disabled=!!p.bridge||!meeting;
     refine.addEventListener('click',()=>{void p.guard(()=>p.reanalyseSpeakers());});
-    if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||`종료 후 ${meeting.speakerRefinement.detected}개 화자 구분 · ${meeting.speakerRefinement.processingSeconds.toFixed(1)}초`,cls:'lm-hint'});
+    if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||speakerProcessingSummary(meeting),cls:'lm-hint'});
     advanced.createEl('p',{text:'설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요.',cls:'lm-shortcuts',attr:{style:'white-space:pre-line'}});
     const nav=container.createDiv({cls:'lm-panel-navigation'});
     const panels=[createNavigationPanel(container,'lm-panel-meeting','회의'),createNavigationPanel(container,'lm-panel-people','참여자'),createNavigationPanel(container,'lm-panel-review','검토'),createNavigationPanel(container,'lm-panel-tools','도구')];

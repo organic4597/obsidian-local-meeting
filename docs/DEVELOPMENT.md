@@ -31,6 +31,26 @@ npm run check
 
 자세한 경로 탐색 규칙은 [docs/LOCAL-RUNTIME.ko.md](LOCAL-RUNTIME.ko.md)를 참고하세요.
 
+## 소스 분리 캡처·화자 분석 계약
+
+시스템/앱 녹음은 기존 16kHz 모노 `recording.wav`와 `queue/audio-*.pcm` 믹스를 계속 만들어 ASR·재생·복구를 유지하면서, 세션 폴더에 소스 사이드카를 추가합니다.
+
+```text
+{session}/
+├── recording.wav              # 기존 모노 믹스 (ASR·재생·복구)
+├── queue/audio-*.pcm          # 기존 모노 믹스 큐
+├── sources.json               # schemaVersion:1, sampleRate:16000, channels, complete, frames, createdAt
+└── sources/
+    ├── microphone.wav         # 16kHz mono PCM16
+    └── system.wav             # 16kHz mono PCM16
+```
+
+- `worker/system_capture.py`는 48kHz `[mic, system]` 입력을 채널별 독립 필터 상태로 다운샘플해 믹스·마이크·시스템 WAV의 샘플 수를 맞추고 `worker/source_audio.py`로 사이드카를 기록합니다. 소스 쓰기 실패는 녹음 실패로 전파합니다.
+- `worker/community_diarize.py`는 `sources.json`과 두 WAV가 유효하면 모델을 한 번 로드해 마이크(`local_*`, `speakerCount`/`speakerCountMode`)와 시스템(`remote_*`, `remoteSpeakerCount`/`remoteSpeakerCountMode`)을 순차 분석해 하나의 `speaker_refinement`로 병합합니다. `pipeline.json`에는 `sourceSeparated`, `remoteSpeakerCount`, `remoteSpeakerCountMode`가 저장됩니다.
+- `worker/community_pipeline.py`의 `source_stage_inputs()`는 두 소스 digest와 원격 인원 옵션을 후처리 단계 지문에 포함하고, 소스가 없으면 믹스 자동 추정 폴백(`sourceFallback: mixed-auto`)을 기록합니다.
+- `worker/text_worker.py`는 `sourceSeparated` 세션에서 실시간 잠정 화자 라벨을 끄고 고스트 전사는 유지합니다.
+- `native/SystemAudioBridge.swift`는 `--list`로 앱 그룹(아이콘·창 메타데이터)을 반환합니다. 캡처용 PID는 내부 JSON에만 포함하고 UI에는 노출하지 않으며, `--pids`/`--watch-app-pid`로 다중 PID 앱 캡처와 상위 앱 종료 감시를 지원합니다. 기존 `--pid`는 호환 유지합니다.
+
 ## 배포 패키지 빌드 및 검증
 
 ```sh
@@ -76,7 +96,8 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 - `main`: 정식 배포 기준 브랜치 (PR 및 CI 통과 필수)
 - `develop`: 개발 통합 브랜치
 - `release/<버전>`: 릴리즈 준비 브랜치
-- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.16.0`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
-  - 선택적으로 저장소 Secrets에 Apple Developer 서명/공증 자격정보(`APPLE_SIGNING_IDENTITY` 등)를 등록하면 서명 단계가 자동 활성화됩니다.
+- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.19.0`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
+  - 선택적으로 저장소 Secrets에 Apple Developer 서명 자격정보(`APPLE_SIGNING_IDENTITY` 등)를 등록하면 Developer ID 서명 단계가 활성화됩니다. Secrets가 없으면 ad-hoc 서명을 사용합니다.
+  - 현재 워크플로에는 `notarytool`·스테이플링·`spctl --assess`가 없습니다. 따라서 Apple 공증과 Gatekeeper 경고 제거는 아직 완료되지 않았으며, 설치 문서의 우클릭→열기 안내가 계속 필요합니다.
 
 자세한 브랜치 규칙은 [docs/BRANCHING.ko.md](BRANCHING.ko.md)를, 아키텍처·검증 기록은 [docs/STATUS.ko.md](STATUS.ko.md)와 [docs/plans/](plans/)를 참고하세요.

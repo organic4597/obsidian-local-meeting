@@ -1,6 +1,10 @@
 # 구현 상태와 설치 검증
 
-기준일: 2026-11-13. 현재 정식 버전 0.15.0. 최신 검증은 [0.15.0 릴리즈 검증 보고서](audits/RELEASE-VALIDATION-0.15.0.ko.md)를 따른다. 아래는 과거 버전별 검증 기록이다. 실시간 로컬 텍스트 전사 → 종료 후 Community-1/MPS 화자 구분·단어 정렬 → OpenAI 정리 경로를 적용했다. 0.12.0의 기능·검증 범위는 해당 절을 따른다. 아래 과거 버전의 기록은 당시 검증 범위다.
+기준일: 2026-12-16. 현재 정식 버전은 **0.19.0**이며, 현재 로드맵과 잔여 과제는 [road_map.md](../road_map.md)를 따른다. 병합 후 `develop`의 최신 자동 검증은 TypeScript **251건**, Python **119건**, `npm run lint:community` 오류·경고 **0건**이다. 최신 릴리즈는 [0.19.0 GitHub Release](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.19.0)에서 확인한다.
+
+P1-4 구현 브랜치 `feature/source-separated-capture`를 `develop`에 병합하고 0.19.0 릴리스에 포함했다. 실제 GUI·권한·앱별 녹음·30~60분 E2E는 남아 있다. 현재 승인된 신규 작업은 [소스 분리 캡처·시각적 앱 선택 설계](superpowers/specs/2026-12-15-source-separated-capture-design.md)와 [로드맵 검증 설계](superpowers/plans/2026-12-15-roadmap-verification.md)를 따른다.
+
+이 문서는 0.15.0까지의 설치·실모델 검증 기록을 보존한다. 아래의 "현재"·"최신" 표현과 모델명은 각 기록의 기준일을 뜻하며, 현재 구현 상태를 뜻하지 않는다. 2026-11-13 당시의 최신 검증은 [0.15.0 릴리즈 검증 보고서](audits/RELEASE-VALIDATION-0.15.0.ko.md)를 따른다.
 
 ## 0.5.0 품질 개선과 검증
 

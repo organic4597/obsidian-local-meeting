@@ -3,6 +3,7 @@ import {AI_SKILLS,AISkillId,AISkillSettings,normalizeAISkills} from '../ai-skill
 import {AIPresetManagerModal} from '../ai-presets-ui';
 import {addFolderInput,VaultFolderSuggest} from '../folder-suggest';
 import {AIControlsModal,AIHost} from '../ai-ui';
+import {LocalRuntime,RUNTIME_LABELS} from '../local-runtime';
 
 export type PostprocessConcurrencyMode='auto'|'concurrent'|'defer';
 export type TranscriptStyle='clean'|'verbatim';
@@ -44,7 +45,7 @@ export class MeetingSettings extends PluginSettingTab {
       return ()=>{suggest.close();this.folderSuggestions=this.folderSuggestions.filter(item=>item!==suggest);};
     };
     return [
-      {type:'group',heading:'설치 및 연결',items:[{name:'음성 처리 엔진',aliases:['Python','모델','설치'],desc:p.localSupportMissing?'GitHub 릴리즈의 별도 설치 도구를 먼저 실행하세요.':p.localRuntimeMissing.length?'Python 또는 모델 준비가 필요합니다. 별도 설치 도구를 실행한 뒤 다시 연결하세요.':'설치된 로컬 엔진을 자동으로 연결했습니다.',render:setting=>{setting.addButton(button=>button.setButtonText('자동으로 다시 연결').setDisabled(!!p.bridge||p.isAIProcessing).onClick(async()=>{button.setDisabled(true);try{await p.connectLocalRuntime();this.update();new Notice(p.localSupportMissing||p.localRuntimeMissing.length?'별도 설치 도구에서 준비를 완료한 뒤 다시 연결하세요.':'로컬 엔진을 자동으로 연결했습니다.');}catch(error){new Notice(String(error));button.setDisabled(false);}}));}}]},
+      {type:'group',heading:'설치 및 연결',items:[{name:'음성 처리 엔진',aliases:['Python','모델','설치'],desc:p.localSupportMissing?'GitHub 릴리즈의 별도 설치 도구를 먼저 실행하세요.':p.localRuntimeMissing.length?`준비 필요: ${p.localRuntimeMissing.map(k=>RUNTIME_LABELS[k as keyof LocalRuntime]??k).join(' · ')}. 별도 설치 도구를 실행한 뒤 다시 연결하세요.`:'설치된 로컬 엔진을 자동으로 연결했습니다.',render:setting=>{setting.addButton(button=>button.setButtonText('자동으로 다시 연결').setDisabled(!!p.bridge||p.isAIProcessing).onClick(async()=>{button.setDisabled(true);try{await p.connectLocalRuntime();this.update();new Notice(p.localSupportMissing||p.localRuntimeMissing.length?'별도 설치 도구에서 준비를 완료한 뒤 다시 연결하세요.':'로컬 엔진을 자동으로 연결했습니다.');}catch(error){new Notice(String(error));button.setDisabled(false);}}));}}]},
       {type:'group',heading:'저장 위치',items:[
         {name:'회의록 기본 폴더',desc:'폴더를 단계별로 선택하거나 Tab으로 완성하세요. 새 회의 원문과 AI 정리는 YYYY-MM-DD 폴더에 저장합니다.',render:folder('meetingFolder')},
         {name:'회의 오디오 저장 폴더',desc:'새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.',render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}}

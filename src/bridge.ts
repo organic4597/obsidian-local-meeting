@@ -6,7 +6,7 @@ export class WorkerBridge {
   private child?:ChildProcessWithoutNullStreams;
   private aborted=false;
   constructor(private event:(event:WorkerEvent)=>void,private exit:(code?:number|null)=>void) {}
-  start(python:string,script:string,model:string,directory:string,resume:boolean,device:string,inputWav?:string,legacyResume=false,refineOnly=false,community?:{python:string;model:string;aligner:string;count?:number;mode?:string},systemAudio?:{helper:string;pid?:number},retryStage?:string,captureOnly=false) {
+  start(python:string,script:string,model:string,directory:string,resume:boolean,device:string,inputWav?:string,legacyResume=false,refineOnly=false,community?:{python:string;model:string;aligner:string;count?:number;mode?:string},systemAudio?:{helper:string;pids?:number[];pid?:number;watchAppPid?:number},retryStage?:string,captureOnly=false) {
     if(this.child) throw new Error('이미 실행 중입니다.');
     this.aborted=false;
     const args=['-u',script,'--model',model,'--session',directory];
@@ -16,7 +16,12 @@ export class WorkerBridge {
     if(refineOnly)args.push('--refine-only');if(retryStage)args.push('--retry-stage',retryStage);
     if(community){args.push('--community-python',community.python,'--community-model',community.model);if(community.aligner)args.push('--aligner-model',community.aligner);if(community.count!==undefined)args.push('--speaker-count',String(community.count),'--speaker-count-mode',community.mode??'maximum');}
     if(inputWav) args.push('--input-wav',inputWav);
-    if(systemAudio){args.push('--system-audio-helper',systemAudio.helper);if(systemAudio.pid)args.push('--system-audio-pid',String(systemAudio.pid));}
+    if(systemAudio){
+      args.push('--system-audio-helper',systemAudio.helper);
+      if(systemAudio.pids?.length)args.push('--system-audio-pids',systemAudio.pids.join(','));
+      else if(systemAudio.pid)args.push('--system-audio-pid',String(systemAudio.pid));
+      if(systemAudio.watchAppPid)args.push('--system-audio-watch-app-pid',String(systemAudio.watchAppPid));
+    }
     if(device.trim()) {
       if(!/^\d+$/.test(device)) throw new Error('입력 장치 번호는 숫자여야 합니다.');
       args.push('--device',device.trim());

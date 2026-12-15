@@ -8,6 +8,7 @@ import {audioRange} from './audio-review';
 export interface QualityHost {
  meeting?:Meeting;bridge?:unknown;diagnostics:Record<string,unknown>;
  settings:{dictionaryEnabled:boolean;dictionaryProject:string};
+ syncMeetingToActiveFile?():Promise<boolean>;
  openCorrectionCandidates():Promise<void>;
  openRetranscriptionCandidates():Promise<void>;
  markSuspect(id:string):Promise<void>;
@@ -76,7 +77,7 @@ export class DictionaryModal extends Modal {
    const value:unknown=JSON.parse(await selected.text());
    const preview=await this.host.dictionary().request<{accepted:number;skipped:string[];preview:Term[]}>({type:'import_preview',data:value});
    new ImportModal(this.app,preview,async()=>{await this.host.dictionary().request({type:'import_commit',data:value});await this.host.dictionaryChanged();await this.load();}).open();
-  })().catch(e=>new Notice(String(e)));});
+  })().catch(e=>new Notice(String(e))).finally(()=>{file.value='';});});
  }
 }
 class ImportModal extends Modal {
@@ -113,11 +114,16 @@ class DeleteTermModal extends Modal {
  onOpen(){this.setTitle('사전 용어 삭제');this.contentEl.createEl('p',{text:`“${this.name}” 항목을 삭제합니다. 기존 회의의 사전 스냅샷과 원문은 남습니다.`});button(this.contentEl,'삭제',async()=>{await this.apply();this.close();});button(this.contentEl,'취소',()=>this.close());}
 }
 export class ReviewModal extends Modal {
- private limit=30;private filter='grouped';
+ private limit=30;private filter='grouped';private closed=false;
  constructor(app:App,private host:QualityHost){super(app);}
- onOpen(){this.setTitle('발언 검토');this.modalEl.addClass('lm-quality-modal');this.render();}
+ onOpen(){
+  this.setTitle('발언 검토');this.modalEl.addClass('lm-quality-modal');
+  void Promise.resolve(this.host.syncMeetingToActiveFile?.()).catch(()=>false).finally(()=>{if(!this.closed)this.render();});
+ }
+ onClose(){this.closed=true;}
  private render(){
   const root=this.contentEl;root.empty();const m=this.host.meeting;if(!m){root.createEl('p',{text:'불러온 회의가 없습니다.'});return;}
+  root.createEl('p',{text:`대상 회의록: ${m.note}`,cls:'lm-target-path'});
   const tools=root.createDiv({cls:'lm-quality-toolbar'});const filter=field(tools,'표시 범위').createEl('select');
   for(const [value,text] of Object.entries({grouped:'종류별 모아보기',pending:'미확인 발언 펼쳐보기',speaker:'화자 미확정과 동시 발언',terms:'용어 교정 후보',retranscription:'재전사 후보 발언',all:'모든 발언'}))filter.createEl('option',{value,text});filter.value=this.filter;
   filter.addEventListener('change',()=>{this.filter=filter.value;this.limit=30;this.render();});button(tools,'새로고침',()=>this.render());button(tools,'재전사 후보',()=>this.host.openRetranscriptionCandidates());button(tools,'반복 오인식 후보',()=>this.host.openCorrectionCandidates());
@@ -141,7 +147,7 @@ export class ReviewModal extends Modal {
  }
 }
 class ReviewDetail extends Modal {
- private audio?:HTMLAudioElement;private url?:string;
+ private audio?:HTMLAudioElement;private url?:string;private closed=false;
  constructor(app:App,private host:QualityHost,private segment:Segment,private changed:()=>void){super(app);}
  onOpen(){
   const s=this.segment,m=this.host.meeting!;this.setTitle(`${timestamp(s.start)} 발언 검토`);this.modalEl.addClass('lm-editor-modal');const root=this.contentEl;
@@ -150,8 +156,10 @@ class ReviewDetail extends Modal {
   const headphones=field(player,'녹음 중에는 헤드폰으로 재생합니다').createEl('input',{type:'checkbox'});
   button(player,'이 구간 원음 재생',async()=>{
    if(this.host.bridge&&!headphones.checked)throw new Error('스피커 소리가 다시 녹음될 수 있습니다. 녹음을 마치거나 헤드폰을 확인해 주세요.');
-   this.audio?.pause();if(this.url)URL.revokeObjectURL(this.url);
-   const pcm=await audioRange(await this.host.recordingFile(),s.start,s.end);this.url=URL.createObjectURL(new Blob([pcm as BlobPart],{type:'audio/wav'}));
+   this.audio?.pause();if(this.url){URL.revokeObjectURL(this.url);this.url=undefined;}
+   const pcm=await audioRange(await this.host.recordingFile(),s.start,s.end);
+   if(this.closed)return;
+   this.url=URL.createObjectURL(new Blob([pcm as BlobPart],{type:'audio/wav'}));
    this.audio??=player.createEl('audio',{attr:{controls:'true','aria-label':'발언 원음'}});this.audio.src=this.url;await this.audio.play();
   });
   if(s.rawText)root.createEl('p',{text:'인식 원문: '+s.rawText,cls:'lm-raw-transcript'});
@@ -166,12 +174,21 @@ class ReviewDetail extends Modal {
    else if(c.state==='applied')root.createEl('p',{text:`표기 통일: ${c.before} → ${c.after} · 원문은 위에 보존됩니다.`,cls:'lm-hint'});
   }
   if(this.host.bridge)button(root,s.suspect?'의심 구간 표시됨':'종료 후 재전사할 의심 구간으로 표시',()=>this.host.markSuspect(s.id));
-  else button(root,'이 구간 다시 전사',async()=>{await this.host.retranscribeSegment(s.id);const latest=this.host.meeting?.segments.find(x=>x.id===s.id);if(latest){this.close();new ReviewDetail(this.app,this.host,structuredClone(latest),this.changed).open();}});
+  else{
+   const retryBtn=button(root,'이 구간 다시 전사',async()=>{
+    retryBtn.setText('재전사 중…');
+    try{
+     await this.host.retranscribeSegment(s.id);
+     const latest=this.host.meeting?.segments.find(x=>x.id===s.id);
+     if(latest&&!this.closed){this.close();new ReviewDetail(this.app,this.host,structuredClone(latest),this.changed).open();}
+    }finally{if(!this.closed)retryBtn.setText('이 구간 다시 전사');}
+   });
+  }
   if(s.retranscription){const c=s.retranscription;root.createEl('p',{text:'동일 구간 재전사 후보: '+c.text});if(c.contextText)root.createEl('p',{text:'전후 발언을 포함한 참고 후보: '+c.contextText,cls:'lm-hint'});if(s.textState!=='provisional'&&c.start===s.start&&c.end===s.end)button(root,'재전사 후보를 편집기에 넣기',()=>{text.value=c.text;});root.createEl('p',{text:'후보는 자동 적용되지 않습니다. 대사와 화자를 확인한 뒤 교정 적용을 누르세요.',cls:'lm-hint'});}
   const error=root.createDiv({cls:'lm-form-error',attr:{role:'alert'}}),actions=root.createDiv({cls:'lm-form-actions'});
   button(actions,'교정 적용',async()=>{try{await this.host.reviewApply(s.id,s.revision??0,s.text,text.value,speaker.value);this.changed();this.close();}catch(e){error.setText(String(e));}},'mod-cta');
   button(actions,'현재 내용 유지하고 확인 완료',async()=>{try{await this.host.reviewKeep(s.id,s.revision??0);this.changed();this.close();}catch(e){error.setText(String(e));}});
   if(s.history?.length)button(actions,'직전 교정 되돌리기',async()=>{try{await this.host.reviewUndo(s.id);this.changed();this.close();}catch(e){error.setText(String(e));}});
  }
- onClose(){this.audio?.pause();if(this.url)URL.revokeObjectURL(this.url);}
+ onClose(){this.closed=true;this.audio?.pause();if(this.url){URL.revokeObjectURL(this.url);this.url=undefined;}}
 }

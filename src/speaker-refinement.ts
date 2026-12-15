@@ -24,8 +24,22 @@ function align(weights:number[][]){
 export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0){
  if((meeting.refinementApplicationId??meeting.speakerPassId)===(pass.applicationId??pass.passId))return [];
  delete meeting.voiceAutoAssignments;
- const clusters=[...new Set(pass.turns.map(t=>t.speaker))].sort(),old=[...new Set(meeting.segments.map(s=>s.speaker).filter(id=>known(id)&&!isUnconfirmedSpeaker(meeting,id)))].sort((a,b)=>meeting.segments.filter(s=>s.speaker===b).reduce((n,s)=>n+(s.end-s.start)*(s.speakerLocked?10:1),0)-meeting.segments.filter(s=>s.speaker===a).reduce((n,s)=>n+(s.end-s.start)*(s.speakerLocked?10:1),0)).slice(0,32);
- const spans=new Map(meeting.segments.map(s=>[s.id,evidence(pass.turns,s.start,s.end)]));
+ const turns=pass.turns.map(turn=>{
+  if(turn.source==='microphone'&&!/^(local_|auto_local_)/.test(turn.speaker))return {...turn,speaker:'local_'+turn.speaker};
+  if(turn.source==='system'&&!/^(remote_|auto_remote_)/.test(turn.speaker))return {...turn,speaker:'remote_'+turn.speaker};
+  return turn;
+ });
+ const clusters=[...new Set(turns.map(t=>t.speaker))].sort(),old=[...new Set(meeting.segments.map(s=>s.speaker).filter(id=>known(id)&&!isUnconfirmedSpeaker(meeting,id)))].sort((a,b)=>meeting.segments.filter(s=>s.speaker===b).reduce((n,s)=>n+(s.end-s.start)*(s.speakerLocked?10:1),0)-meeting.segments.filter(s=>s.speaker===a).reduce((n,s)=>n+(s.end-s.start)*(s.speakerLocked?10:1),0)).slice(0,32);
+ const spans=new Map(meeting.segments.map(s=>[s.id,evidence(turns,s.start,s.end)]));
+ const sourceOf=(speaker:string)=>{
+  const normalized=speaker.replace(/^auto_/,'');
+  return normalized.startsWith('local_')?'microphone':normalized.startsWith('remote_')?'system':turns.find(t=>t.speaker===speaker)?.source;
+ };
+ const nextSourceName=(source:'microphone'|'system')=>{
+  const prefix=source==='microphone'?'로컬':'온라인',used=new Set(Object.values(meeting.speakers));let number=1;
+  while(used.has(`${prefix} ${number}`))number++;
+  return `${prefix} ${number}`;
+ };
  // A user-assigned speaker is a strong anchor, but an edited paragraph is kept intact below.
  const weights=clusters.map(c=>old.map(id=>meeting.segments.filter(s=>s.speaker===id).reduce((sum,s)=>sum+(spans.get(s.id)!.single.get(c)??0)*(s.speakerLocked?10:1),0)));
  const conflicts=new Set(clusters.filter(c=>new Set(meeting.segments.filter(s=>s.speakerLocked&&known(s.speaker)&&(spans.get(s.id)!.single.get(c)??0)>=200).map(s=>s.speaker)).size>1));
@@ -40,8 +54,14 @@ export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0
  for(const c of clusters)if(!mapping.has(c)){
   // A split cluster must get its own slot instead of inheriting the same old name twice.
   const id=hasPeople?`candidate_${pass.passId.slice(0,16)}_${c}`:`auto_${c}`;mapping.set(c,id);
-  if(hasPeople){meeting.speakerCandidates??={};const used=new Set(Object.values(meeting.speakers));let number=1;while(used.has(`화자 ${number}`))number++;const label=`화자 ${number}`;meeting.speakerCandidates[id]={label,passId:pass.passId};meeting.speakers[id]=label;}
-  else meeting.speakers[id]??=`화자 ${clusters.indexOf(c)+1}`;
+  const source=sourceOf(c);
+  if(hasPeople){
+   meeting.speakerCandidates??={};
+   let label:string;
+   if(source)label=nextSourceName(source);
+   else{const used=new Set(Object.values(meeting.speakers));let number=1;while(used.has(`화자 ${number}`))number++;label=`화자 ${number}`;}
+   meeting.speakerCandidates[id]={label,passId:pass.passId};meeting.speakers[id]=label;
+  }else meeting.speakers[id]??=source?nextSourceName(source):`화자 ${clusters.indexOf(c)+1}`;
  }
  meeting.speakerClusters=Object.fromEntries(mapping);meeting.speakerClusterConflicts=[...conflicts];
  const changed:string[]=[];
@@ -63,7 +83,9 @@ export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0
   changed.push(s.id);
  }
  for(const id of Object.keys(meeting.speakers))if(id.startsWith('live_')&&isUnconfirmedSpeaker(meeting,id)&&!meeting.segments.some(s=>s.speaker===id))delete meeting.speakers[id];
- const warning=expected>pass.detectedSpeakers?`예상 ${expected}명 중 ${pass.detectedSpeakers}개 화자만 검출했습니다. 서로 다른 사람이 합쳐졌을 수 있습니다. 원음을 확인해 새 참여자로 직접 지정하세요.`:'';
- meeting.transcriptMode='dialogue';meeting.refinementApplicationId=pass.applicationId??pass.passId;meeting.speakerPassId=pass.passId;meeting.speakerRefinement={detected:pass.detectedSpeakers,expected,warning,processingSeconds:pass.processingSeconds};
+ const localDetected=pass.detectedLocalSpeakers??pass.detectedSpeakers;
+ const effectiveExpected=pass.speakerCount??expected;
+ const warning=effectiveExpected>localDetected?`예상 ${effectiveExpected}명 중 ${localDetected}개 화자만 검출했습니다. 서로 다른 사람이 합쳐졌을 수 있습니다. 원음을 확인해 새 참여자로 직접 지정하세요.`:'';
+ meeting.transcriptMode='dialogue';meeting.refinementApplicationId=pass.applicationId??pass.passId;meeting.speakerPassId=pass.passId;meeting.speakerRefinement={detected:localDetected,expected:effectiveExpected,warning,processingSeconds:pass.processingSeconds,...(pass.detectedRemoteSpeakers!==undefined?{remoteDetected:pass.detectedRemoteSpeakers}:{})};
  return changed;
 }

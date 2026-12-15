@@ -2,6 +2,21 @@
 
 Git 커밋 및 검증 기록을 기준으로 소급 작성했습니다. [GitHub Releases](https://github.com/organic4597/obsidian-local-meeting/releases)에서도 같은 내용을 확인할 수 있습니다. 과거 개발판을 프리릴리스로 표시합니다. 0.11.0은 개발 브랜치의 변경사항입니다.
 
+## 0.16.0 이후
+
+0.16.0부터는 GitHub Release를 원본으로 링크합니다.
+
+- [0.19.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.19.0) — 시각적 앱 선택, 소스 분리 캡처·로컬/온라인 화자 귀속 (실제 앱 E2E 별도)
+- [0.18.2](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.2) — 플러그인 업데이트 시 기존 동반 지원 번들 재사용
+- [0.18.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.1) — 사이드바 유휴 상태 로딩 바 표시 수정
+- [0.18.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.0) — 로컬 LLM, AI 정리 프리셋, 활성 문서 정리, 구조화 오류 로그
+- [0.17.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.17.1) — Cohere Transcribe 2 동반 설치기 및 `--asr-only` 설치
+- [0.17.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.17.0) — Cohere Transcribe 2 기본 ASR 및 화자 구분 On/Off
+- [0.16.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.16.1) — 커뮤니티 자동 검사·빌드 증명 및 릴리즈 스크립트 수정
+- [0.16.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.16.0) — 커뮤니티 배포, P0~P1-1 안정화, GitHub 배포 체계 개편
+
+## 0.15.0 이전
+
 - [v0.15.0](v0.15.0.md) — UI 개편·날짜별 저장·사전 오인식 방지 정식 통합
 - [v0.15.0-beta.1](v0.15.0-beta.1.md) — 회의 화면과 설정 재구성
 - [v0.14.0-beta.7](v0.14.0-beta.7.md) — AI 용어 사전 등록·기존 항목 연결과 저장 표시 수정

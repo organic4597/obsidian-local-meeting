@@ -78,12 +78,14 @@ export const localLlmRequest:OpenAITransport=(url,method,headers,body)=>new Prom
   }
   const transport=target.protocol==='https:'?httpsRequest:httpRequest;
   const timeoutMs=target.pathname.endsWith('/models')?15000:300000;
+  let abortError:Error|undefined;
+  const fail=(message:string)=>{const err=new Error(message);abortError??=err;req.destroy(err);};
   const req=transport(target,{method,headers:safeHeaders,timeout:timeoutMs},res=>{
     let text='',bytes=0;
     res.setEncoding('utf8');
     res.on('data',(chunk:string)=>{
       bytes+=Buffer.byteLength(chunk);
-      if(bytes>8_000_000){req.destroy(new Error('로컬 LLM 응답이 너무 큽니다.'));return;}
+      if(bytes>8_000_000){fail('로컬 LLM 응답이 너무 큽니다.');return;}
       text+=chunk;
     });
     res.on('end',()=>resolve({
@@ -91,13 +93,13 @@ export const localLlmRequest:OpenAITransport=(url,method,headers,body)=>new Prom
       headers:Object.fromEntries(Object.entries(res.headers).map(([k,v])=>[k,Array.isArray(v)?v.join(','):v])),
       text
     }));
-    res.on('aborted',()=>reject(new Error('로컬 LLM 응답 연결이 중단됐습니다.')));
-    res.on('error',()=>reject(new Error('로컬 LLM 응답 연결이 중단됐습니다.')));
+    res.on('aborted',()=>reject(abortError??new Error('로컬 LLM 응답 연결이 중단됐습니다.')));
+    res.on('error',()=>reject(abortError??new Error('로컬 LLM 응답 연결이 중단됐습니다.')));
   });
-  const deadline=setTimeout(()=>req.destroy(new Error('로컬 LLM 응답 시간이 초과됐습니다.')),timeoutMs);
+  const deadline=setTimeout(()=>fail('로컬 LLM 응답 시간이 초과됐습니다.'),timeoutMs);
   req.once('close',()=>clearTimeout(deadline));
-  req.on('timeout',()=>req.destroy(new Error('로컬 LLM 응답 시간이 초과됐습니다.')));
-  req.on('error',()=>reject(new Error('로컬 LLM 서버에 연결하지 못했습니다. Ollama 또는 MLX-LM 서버가 실행 중인지 확인하세요.')));
+  req.on('timeout',()=>fail('로컬 LLM 응답 시간이 초과됐습니다.'));
+  req.on('error',()=>reject(abortError??new Error('로컬 LLM 서버에 연결하지 못했습니다. Ollama 또는 MLX-LM 서버가 실행 중인지 확인하세요.')));
   if(body)req.write(body);
   req.end();
 });

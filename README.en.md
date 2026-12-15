@@ -31,6 +31,8 @@ Download the ZIP file starting with `local-meeting-support-` from the [latest re
 
 Open **Settings → Local Meeting** and select **자동으로 다시 연결** (reconnect). Choose a folder for your notes. Ask participants for consent, then start a meeting. Allow microphone access and, for online meetings, system audio access.
 
+When recording an online meeting, choose the app playing the other participants from **마이크 + 앱 선택…**. The picker shows app icons, names and window details instead of process numbers. If window thumbnails are unavailable, the app icon and name remain selectable and recording still works. Selecting a window records the app’s audio as a whole. Browser tab-only capture and browser extensions are not supported.
+
 ## During and after a meeting
 
 ![Record and take notes, review speaker labels, then optionally summarize and schedule follow-ups.](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/workflow-en.png)
@@ -39,13 +41,13 @@ Open **Settings → Local Meeting** and select **자동으로 다시 연결** (r
 
 - Type in the note while the transcript appears below it. Your notes and manual corrections are preserved.
 - Select a timestamp to replay the original audio. You can rename speakers or run speaker detection later if you keep the recording and install Community-1.
-- Review optional AI summaries, tasks and proposed dates. Confirm events before saving them to macOS Calendar.
+- Review optional AI summaries, tasks and proposed dates. Use your ChatGPT account or a localhost Ollama/MLX-LM server. Confirm events before saving them to macOS Calendar.
 
 ## Storage and privacy
 
 Notes and summaries live in the vault. The plugin stores each meeting as one `recording.wav` outside the vault, alongside separate recovery data. Deleting a note does not delete the recording or optional local voice profiles.
 
-OpenAI sign-in uses `auth.openai.com`. Manual or automatic summaries can send notes, speaker names, transcript text and timestamps to `api.openai.com`. Audio and voice features stay local. Credentials use Obsidian SecretStorage. The plugin has no usage tracking. Calendar access uses EventKit and follows your Mac’s sync settings.
+OpenAI sign-in uses `auth.openai.com`. Manual or automatic summaries can send notes, speaker names, transcript text and timestamps to `api.openai.com`. Audio and voice features stay local. Credentials use Obsidian SecretStorage. Alternatively, localhost-only Ollama/MLX-LM summarization sends summary text only to your Mac's local server; remote endpoints and OpenAI credentials are not accepted. The plugin has no usage tracking. Calendar access uses EventKit and follows your Mac’s sync settings.
 
 [Report an issue](https://github.com/organic4597/obsidian-local-meeting/issues) without including meeting content, recordings or credentials.
 
