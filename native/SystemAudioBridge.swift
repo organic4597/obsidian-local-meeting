@@ -363,7 +363,7 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
                 state.fail("선택한 앱이 종료되어 녹음을 중지했습니다.")
                 break
             }
-        } else if let pids, pids.contains(where: { kill($0, 0) != 0 && errno == ESRCH }) {
+        } else if let pids, pids.allSatisfy({ kill($0, 0) != 0 && errno == ESRCH }) {
             state.fail("선택한 앱이 종료되어 시스템 오디오 녹음을 중지했습니다")
             break
         }
