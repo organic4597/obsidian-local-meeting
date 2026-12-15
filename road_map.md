@@ -110,7 +110,7 @@
 - **소스 사이드카**: 시스템/앱 녹음은 기존 16kHz 모노 `recording.wav`와 `queue/audio-*.pcm` 믹스를 그대로 만들면서 `sources/microphone.wav`, `sources/system.wav`, `sources.json`을 추가 저장합니다. 세 WAV는 같은 샘플 수·시간축을 유지하고, 소스 쓰기 실패는 녹음 실패로 처리합니다. 저장 공간은 시간당 약 345MB(믹스 115MB + 소스 2개)입니다.
 - **소스별 화자 분석**: 후처리 단계 지문에 두 소스 digest와 원격 인원 옵션을 포함하고, Community-1을 한 프로세스에서 한 번 로드해 마이크(`local_*`, `speakerCount`/`speakerCountMode`)와 시스템(`remote_*`, `remoteSpeakerCount`/`remoteSpeakerCountMode`, 기본 자동)을 순차 분석한 뒤 기존 `speaker_refinement` overlap 규칙으로 병합합니다. 한쪽이라도 실패하면 최종 화자 결과를 방출하지 않으며, 소스가 없거나 잘못되면 믹스 자동 추정(`sourceFallback: mixed-auto`)으로 폴백합니다.
 - **표시·UX**: 시스템/앱 선택 시 인원수 라벨이 `마이크 쪽 인원`으로 바뀌고 고급 영역에 `온라인 쪽 인원`이 추가됩니다. 기본 화자명은 `로컬 N`/`온라인 N`이며 노트 헤더·화자 모델 안내에 마이크 쪽·온라인 쪽 설정을 구분 기록합니다. 소스 분리 모드에서는 실시간 잠정 화자 라벨을 끄고(고스트 전사는 유지), 음성 프로필 특징은 마이크 소스에서만 추출합니다.
-- **현재 상태 (2026-12-16)**: **[부분 완료]** 자동 테스트(TypeScript 244건·Python 119건, Swift 빌드·`--list` JSON 스키마)는 통과했습니다. 실제 Obsidian GUI·권한·Chrome/Meet/YouTube·Discord·Zoom 앱 선택, 30~60분 E2E는 아직 수동 검증이 필요합니다.
+- **현재 상태 (2026-12-16)**: **[부분 완료]** 자동 테스트(TypeScript 245건·Python 119건, Swift 빌드·`--list` JSON 스키마)는 통과했습니다. 실제 Obsidian GUI·권한·Chrome/Meet/YouTube·Discord·Zoom 앱 선택, 30~60분 E2E는 아직 수동 검증이 필요합니다.
 
 ---
 
