@@ -18,20 +18,23 @@ class SystemCapture(Capture):
             if value not in pids:pids.append(value)
         if len(pids)>64:raise ValueError('선택한 앱의 프로세스가 너무 많습니다.')
         if watch_app_pid is not None and (isinstance(watch_app_pid,bool) or not isinstance(watch_app_pid,int) or watch_app_pid<=0):raise ValueError('선택한 앱의 프로세스를 확인해 주세요.')
-        self.helper=str(Path(helper).resolve());self.app_pids=pids or None;self.app_pid=pids[0] if len(pids)==1 else None;self.watch_app_pid=watch_app_pid;self.proc=None;self.reader=None;self.stderr_thread=None
+        self.helper=str(Path(helper).resolve());self.app_pids=pids or None;self.app_pid=pids[0] if len(pids)==1 else None;self.watch_app_pid=watch_app_pid;self.proc=None;self.reader=None;self.stderr_thread=None;self.source_writer=None
         self.ready=threading.Event();self.stderr=[];self.ending=False
-        self.diagnostics={**self.diagnostics,'deviceSwitches':0,'lastDeviceSwitch':''}
+        self.diagnostics={**self.diagnostics,'deviceSwitches':0,'lastDeviceSwitch':'','sourceSeparated':False}
     def start(self):
         # Load filtering libraries before the real-time callback begins; importing
         # them concurrently with the ASR model can otherwise exhaust the audio buffer.
         import numpy as np
         from scipy.signal import butter,sosfilt
         self.np=np;self.sosfilt=sosfilt;self.sos=butter(8,7200,fs=48000,output='sos')
-        if (self.root/'recording.wav').exists() or list(self.root.glob('audio-*.wav')) or list(self.root.glob('queue/audio-*.pcm')):
+        if (self.root/'recording.wav').exists() or (self.root/'sources.json').exists() or list(self.root.glob('audio-*.wav')) or list(self.root.glob('queue/audio-*.pcm')):
             raise RuntimeError('기존 세션에는 추가 녹음할 수 없습니다. 새 회의를 시작하세요.')
         from recording import ContinuousWav
+        from source_audio import SourceAudioWriter
         self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
         try:
+            self.source_writer=SourceAudioWriter(self.root,self.rate)
+            self.diagnostics['sourceSeparated']=True
             if self.app_pids:
                 args=[self.helper,'--pids',','.join(str(pid) for pid in self.app_pids)]
                 if self.watch_app_pid is not None:args+=['--watch-app-pid',str(self.watch_app_pid)]
@@ -47,6 +50,10 @@ class SystemCapture(Capture):
                 raise RuntimeError(self.error or '시스템 오디오 캡처를 시작하지 못했습니다.')
             self.diagnostics['device']='기본 마이크 + '+('선택한 앱 오디오' if self.app_pids else '전체 시스템 오디오')
         except BaseException:
+            if self.source_writer:
+                try:self.source_writer.abort()
+                except Exception:pass
+                self.source_writer=None
             self._finish_process();self.stop_event.set()
             if self.thread:self.thread.join(timeout=15)
             elif self.recording:self.recording.close();self.recording=None
@@ -61,7 +68,7 @@ class SystemCapture(Capture):
         self.ready.set()
     def _read(self):
         try:
-            np=self.np;sos=self.sos;sosfilt=self.sosfilt;zi=np.zeros((sos.shape[0],2));received=0;pending=b''
+            np=self.np;sos=self.sos;sosfilt=self.sosfilt;zi_mic=np.zeros((sos.shape[0],2));zi_sys=np.zeros((sos.shape[0],2));received=0;pending=b''
             while True:
                 data=self.proc.stdout.read(38400)
                 if not data:break
@@ -70,13 +77,24 @@ class SystemCapture(Capture):
                 if not count:continue
                 frames=np.frombuffer(pending[:count],dtype='<f4').reshape(-1,2);pending=pending[count:]
                 if not np.isfinite(frames).all():raise RuntimeError('시스템 오디오에 잘못된 샘플이 있습니다.')
-                mix=np.clip((frames[:,0]+frames[:,1])*0.5,-1,1)
-                filtered,zi=sosfilt(sos,mix,zi=zi)
-                pcm=(np.clip(filtered[(-received)%3::3],-1,1)*32767).astype('<i2').tobytes();received+=len(frames)
-                if pcm:self.callback(pcm,len(pcm)//2,None,None)
+                mic_filtered,zi_mic=sosfilt(sos,frames[:,0],zi=zi_mic)
+                sys_filtered,zi_sys=sosfilt(sos,frames[:,1],zi=zi_sys)
+                phase=(-received)%3
+                mic_pcm=(np.clip(mic_filtered[phase::3],-1,1)*32767).astype('<i2').tobytes()
+                sys_pcm=(np.clip(sys_filtered[phase::3],-1,1)*32767).astype('<i2').tobytes()
+                mix_pcm=(np.clip(((mic_filtered+sys_filtered)*0.5)[phase::3],-1,1)*32767).astype('<i2').tobytes()
+                received+=len(frames)
+                if mix_pcm:
+                    if self.source_writer is None:raise RuntimeError('소스 오디오 저장이 준비되지 않았습니다.')
+                    self.source_writer.append(mic_pcm,sys_pcm)
+                    self.callback(mix_pcm,len(mix_pcm)//2,None,None)
             if pending:raise RuntimeError('시스템 오디오 데이터가 중간에 끊겼습니다.')
             if not self.ending:raise RuntimeError('시스템 오디오 입력이 예기치 않게 중단됐습니다.')
+            if self.source_writer:self.source_writer.close()
         except BaseException as exc:
+            if self.source_writer:
+                try:self.source_writer.abort()
+                except Exception:pass
             self.error=self.error or str(exc) or '시스템 오디오 입력을 처리하지 못했습니다.';self.stop_event.set()
     def _finish_process(self):
         proc=self.proc
