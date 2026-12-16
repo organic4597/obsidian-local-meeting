@@ -1,6 +1,6 @@
 import {tf as i18nTf} from './i18n';
 import {t as i18nT} from './i18n';
-import {getLocale} from './i18n';
+import {getLocale,intlLocale} from './i18n';
 import {jsonObject} from './json-value';
 import {App,Modal,Notice,TFile,setIcon} from 'obsidian';
 import {randomUUID} from 'node:crypto';
@@ -25,7 +25,7 @@ export async function calendarCall<T=unknown>(helper:string,request:Record<strin
  return result as T;
 }
 interface CalendarOptions {helper:string;calendarId:string;saveCalendar:(id:string)=>Promise<void>;}
-const dateLocale=()=>getLocale()==='ko'?'ko-KR':'en-US';
+const dateLocale=()=>intlLocale(getLocale());
 const dayLabel=(date:Date)=>date.toLocaleDateString(dateLocale(),{month:'long',day:'numeric',weekday:'long'});
 function iconButton(parent:HTMLElement,icon:string,label:string,action:()=>void){const b=parent.createEl('button',{cls:'lm-icon-button',attr:{'aria-label':label,title:label}});setIcon(b,icon);b.addEventListener('click',action);return b;}
 function field(parent:HTMLElement,label:string,type:string,value:string,onChange:(v:string)=>void){const wrap=parent.createEl('label',{cls:'lm-form-field'});wrap.createSpan({text:label});const input=wrap.createEl('input',{type,value});input.addEventListener('input',()=>onChange(input.value));return input;}
