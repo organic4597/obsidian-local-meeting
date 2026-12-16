@@ -3,12 +3,13 @@ import {readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 const SEMVER=/^(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9.-]+)?$/;
 const COMPATIBILITY_MARKERS=['worker/i18n.py','worker/locales/en.json','locales/en.json'] as const;
-function compareSemverDesc(a:string,b:string){
+function compareSemver(a:string,b:string){
  const ma=SEMVER.exec(a),mb=SEMVER.exec(b);
- if(!ma||!mb)return b.localeCompare(a);
- for(let i=1;i<=3;i++){const diff=Number(mb[i])-Number(ma[i]);if(diff!==0)return diff;}
- return b.localeCompare(a);
+ if(!ma||!mb)return a.localeCompare(b);
+ for(let i=1;i<=3;i++){const diff=Number(ma[i])-Number(mb[i]);if(diff!==0)return diff;}
+ return 0;
 }
+function compareSemverDesc(a:string,b:string){return compareSemver(b,a);}
 function supportRoots(pluginDirectory:string,home:string,version:string){
  const supportRoot=join(home,'Library','Application Support','obsidian-local-meeting','runtime','support');
  const roots=[join(supportRoot,version)];
@@ -35,4 +36,19 @@ export function supportFile(pluginDirectory:string,home:string,version:string,re
 export function supportSetComplete(pluginDirectory:string,home:string,version:string,required:readonly string[]){
  if(!SEMVER.test(version))return false;
  return supportRoots(pluginDirectory,home,version).some(root=>required.every(relative=>validRelative(relative)&&hasFile(root,relative)));
+}
+
+export type SupportState='ok'|'missing'|'outdated'|'incompatible';
+export interface SupportStatus {state:SupportState;required:string;installed?:string;}
+
+/** Distinguish a missing support package from an installed-but-incompatible one. */
+export function supportStatus(pluginDirectory:string,home:string,version:string,required:readonly string[]):SupportStatus{
+ if(!SEMVER.test(version))return {state:'missing',required:version};
+ if(supportRoots(pluginDirectory,home,version).some(root=>compatibleSupportTree(root)&&required.every(relative=>validRelative(relative)&&hasFile(root,relative))))return {state:'ok',required:version};
+ const supportRoot=join(home,'Library','Application Support','obsidian-local-meeting','runtime','support');
+ let installed:string[]=[];
+ try{installed=readdirSync(supportRoot).filter(name=>SEMVER.test(name)).sort(compareSemverDesc);}catch{/* Support root may not exist yet. */}
+ const latest=installed[0];
+ if(!latest)return {state:'missing',required:version};
+ return {state:compareSemver(latest,version)<0?'outdated':'incompatible',required:version,installed:latest};
 }

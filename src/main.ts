@@ -4,7 +4,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {desktopShell} from './desktop-shell';
 import {jsonObject} from './json-value';
 import {AudioOption,normalizeAudioOptions} from './audio-apps';
-import {supportFile,supportSetComplete} from './support-files';
+import {supportFile,supportStatus} from './support-files';
 import {discoverRuntime,rememberRuntime,missingRuntime,runtimeLabels,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
 import {AIPresetMode,DEFAULT_AI_PRESETS,PresetSelectionMeta,SummaryPreset,localizeBuiltInPresets,normalizeAIPresets,presetContentHash,presetProfile,resetBuiltInPreset as resetBuiltInPresetList,resolveEffectivePreset} from './ai-presets';
@@ -57,6 +57,7 @@ import {ErrorLogStore} from './error-log';
 import {DEFAULT_LOCALE,Locale,configureLocales,getLocale,intlLocale,isGeneratedSpeakerName,isLocale,setLocale as applyLocale,tLocale} from './i18n';
 
 interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
+const SUPPORT_REQUIRED=['worker/main.py','worker/dictionary.py','worker/recording.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json'] as const;
 const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
 export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS)};
@@ -411,7 +412,10 @@ export default class LocalMeeting extends Plugin {
   }
   private localeDirectory(){const dirs=this.localeDirectories();return dirs.find(dir=>existsSync(join(dir,`${this.settings.locale}.json`)))??dirs[0];}
   private supportFile(relative:string){const adapter=this.app.vault.adapter as FileSystemAdapter;return supportFile(join(adapter.getBasePath(),this.manifest.dir!),homedir(),this.manifest.version,relative,true);}
-  get localSupportMissing(){const adapter=this.app.vault.adapter as FileSystemAdapter;return !supportSetComplete(join(adapter.getBasePath(),this.manifest.dir!),homedir(),this.manifest.version,['worker/main.py','worker/dictionary.py','worker/recording.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json']);}
+  get localSupportStatus(){const adapter=this.app.vault.adapter as FileSystemAdapter;return supportStatus(join(adapter.getBasePath(),this.manifest.dir!),homedir(),this.manifest.version,SUPPORT_REQUIRED);}
+  get localSupportMissing(){return this.localSupportStatus.state!=='ok';}
+  get localSupportMessage(){const status=this.localSupportStatus;if(status.state==='ok')return '';if(status.state==='outdated')return i18nT('로컬 지원 패키지 업데이트가 필요합니다 (현재 {installed}). 플러그인 {required}에 맞는 지원 패키지를 GitHub 릴리즈의 별도 설치 도구로 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.',{required:status.required,installed:status.installed??''});if(status.state==='incompatible')return i18nT('설치된 로컬 지원 패키지({installed})가 현재 플러그인({required})과 호환되지 않습니다. GitHub 릴리즈의 별도 설치 도구로 지원 패키지를 다시 설치한 뒤 시도하세요.',{required:status.required,installed:status.installed??''});return i18nT('로컬 지원 패키지가 없습니다. GitHub 설치 안내에 따라 별도 지원 패키지를 설치한 뒤 다시 시도하세요. 플러그인이 자동으로 설치하지는 않습니다.');}
+  openSupportInstall(){void desktopShell().openExternal('https://github.com/organic4597/obsidian-local-meeting/releases/latest');}
   get localRuntimeMissing(){return missingRuntime(this.settings,{diarizationEnabled:this.settings.diarizationEnabled});}
   async connectLocalRuntime(){
     if(this.bridge||this.summaryBusy||this.transitioning)throw new Error(i18nT('진행 중인 회의 처리가 끝난 뒤 다시 연결하세요.'));
@@ -443,7 +447,7 @@ export default class LocalMeeting extends Plugin {
   }
   private validate(){
     if(this.bridge) throw new Error(i18nT('진행 중인 녹음이 끝날 때까지 기다리세요.'));
-    if(this.localSupportMissing)throw new Error(i18nT('로컬 지원 패키지가 없습니다. GitHub 설치 안내에 따라 별도 지원 패키지를 설치한 뒤 다시 시도하세요. 플러그인이 자동으로 설치하지는 않습니다.'));
+    if(this.localSupportMissing)throw new Error(this.localSupportMessage);
     const missing=this.localRuntimeMissing;if(missing.length)throw new Error(i18nT('음성 처리 엔진을 준비해 주세요. 설정의 자동 연결에서 다시 찾을 수 있습니다. 필요한 항목: ')+missing.map(key=>runtimeLabels(this.settings.locale)[key]).join(' · '));
     this.root();
 
