@@ -8,9 +8,9 @@ from dictionary import snapshot,validate_term,postprocess
 from store import Store
 
 try:
-    from .i18n import is_supported,set_language,t
+    from .i18n import configure,is_supported,language_code,locale_directories,set_language,t
 except ImportError:
-    from i18n import is_supported,set_language,t
+    from i18n import configure,is_supported,language_code,locale_directories,set_language,t
 
 def committed_cursor(saved,cursor):
     return max(float(cursor),max((s['end']/1000 for s in saved if s.get('textState')=='stable'),default=0))
@@ -35,11 +35,14 @@ def parse_app_pids(value):
     return pids
 
 def run(args,emit):
+    locale_dirs=getattr(args,'locale_dir',None)
+    if locale_dirs:configure(locale_dirs)
     root=Path(args.session).resolve();store=Store(root);store.recover();revisions=RevisionStore(store)
     config_path=root/'pipeline.json';config=json.loads(config_path.read_text())
     language=config.get('language','ko')
     if not is_supported(language):language='ko'
     set_language(language)
+    asr_language=language_code(language)
     dictionary=config.get('dictionary',snapshot([]));dictionary=snapshot([validate_term(t) for t in dictionary.get('terms',[])],dictionary.get('project',''),root.name,dictionary.get('enabled',True))
     transcript_mode=config.get('transcriptMode','clean')
     if transcript_mode not in ('clean','verbatim'):transcript_mode='clean'
@@ -56,7 +59,7 @@ def run(args,emit):
     if getattr(args,'system_audio_helper',None) and not args.resume and not args.input_wav:
         from system_capture import SystemCapture
         app_pids=parse_app_pids(getattr(args,'system_audio_pids',None))
-        cap=SystemCapture(root,audio.put,helper=args.system_audio_helper,app_pids=app_pids,app_pid=getattr(args,'system_audio_pid',None),watch_app_pid=getattr(args,'system_audio_watch_app_pid',None),device=args.device,seconds=1 if streaming else args.chunk_seconds)
+        cap=SystemCapture(root,audio.put,helper=args.system_audio_helper,app_pids=app_pids,app_pid=getattr(args,'system_audio_pid',None),watch_app_pid=getattr(args,'system_audio_watch_app_pid',None),device=args.device,seconds=1 if streaming else args.chunk_seconds,locale_dir=locale_directories(),language=language)
     else:cap=Capture(root,audio.put,device=args.device,seconds=1 if streaming else args.chunk_seconds)
     hints=PauseHistory(root)
     realtime=getattr(args,'realtime_input',False);stopped=args.resume or bool(args.input_wav) and not realtime;session=None;failed=False;times=[];fed=set();cursor=committed_cursor(saved,revisions.get('cursor',0));pending_dictionary=None;live=None
@@ -177,7 +180,7 @@ def run(args,emit):
                             else:
                                 pcm=slice_recording(root,rows,a,b)
                                 with contextlib.redirect_stdout(sys.stderr):
-                                    result=session.transcribe((pcm,16000),language=language,context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
+                                    result=session.transcribe((pcm,16000),language=asr_language,context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
                                 raw=result.text.strip()
                                 native_words=list(getattr(result,'words',[]) or [])
                             from asr_guard import audible,hint_echo

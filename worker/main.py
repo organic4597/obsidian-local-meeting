@@ -6,9 +6,9 @@ import argparse,json,sys,threading
 from pathlib import Path
 
 try:
-    from .i18n import set_language,t
+    from .i18n import configure,set_language,t
 except ImportError:
-    from i18n import set_language,t
+    from i18n import configure,set_language,t
 
 OUTPUT=sys.stdout
 LOCK=threading.Lock()
@@ -17,6 +17,8 @@ def emit(event):
         OUTPUT.write(json.dumps(event,ensure_ascii=False)+'\n');OUTPUT.flush()
 
 def main(args):
+    locale_dirs=getattr(args,'locale_dir',None)
+    if locale_dirs:configure(locale_dirs)
     if getattr(args,'retry_stage',None)=='rescan':
         emit({'type':'hello','session':Path(args.session).name,'protocol':2,'features':['postprocess']})
         from postprocess_rescan import run
@@ -85,8 +87,9 @@ if __name__=='__main__':
     p.add_argument('--speaker-count',type=int);p.add_argument('--speaker-count-mode',choices=['maximum','exact'])
     p.add_argument('--retry-stage',choices=['rescan']);p.add_argument('--realtime-input',action='store_true',help='Test WAV replay at capture speed')
     p.add_argument('--language',default='ko')
+    p.add_argument('--locale-dir',action='append',default=[])
     try:
-        args=p.parse_args();set_language(args.language);Path(args.session).mkdir(parents=True,exist_ok=True)
+        args=p.parse_args();configure(args.locale_dir);set_language(args.language);Path(args.session).mkdir(parents=True,exist_ok=True)
         from stage_artifacts import session_lock
         with session_lock(args.session,'.worker.lock'):code=main(args)
         sys.exit(code)

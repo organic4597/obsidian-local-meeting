@@ -9,8 +9,13 @@ except ImportError:
     from i18n import t
 
 class SystemCapture(Capture):
-    def __init__(self, root, emit, helper, app_pids=None, app_pid=None, watch_app_pid=None, device=None, rate=16000, seconds=8):
+    def __init__(self, root, emit, helper, app_pids=None, app_pid=None, watch_app_pid=None, device=None, rate=16000, seconds=8, locale_dir=None, language=None):
         super().__init__(root,emit,device=device,rate=rate,seconds=seconds)
+        if locale_dir is None:locale_dirs=[]
+        elif isinstance(locale_dir,(str,os.PathLike)):locale_dirs=[locale_dir]
+        else:locale_dirs=list(locale_dir)
+        self.locale_dirs=[str(path) for path in locale_dirs if path]
+        self.language=str(language) if language else ''
         if device is not None: raise RuntimeError(t('시스템 오디오 사용 시 기본 마이크를 선택해 주세요.'))
         if rate != 16000: raise ValueError(t('16kHz 출력이 필요합니다.'))
         if app_pids is not None and not isinstance(app_pids,(list,tuple)):raise ValueError(t('선택한 앱의 프로세스를 확인해 주세요.'))
@@ -45,6 +50,8 @@ class SystemCapture(Capture):
                 if self.watch_app_pid is not None:args+=['--watch-app-pid',str(self.watch_app_pid)]
             else:
                 args=[self.helper,'--global']
+            if self.language:args+=['--language',self.language]
+            for directory in self.locale_dirs:args+=['--locale-dir',directory]
             self.proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
             self.stderr_thread=threading.Thread(target=self._stderr,daemon=True);self.stderr_thread.start()
             self.thread=threading.Thread(target=self.write_loop,daemon=True);self.thread.start()
