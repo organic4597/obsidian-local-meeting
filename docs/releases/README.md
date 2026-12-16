@@ -6,6 +6,7 @@ Git 커밋 및 검증 기록을 기준으로 소급 작성했습니다. [GitHub 
 
 0.16.0부터는 GitHub Release를 원본으로 링크합니다.
 
+- [0.20.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.20.1) — 이전 지원 워커와 로케일 파일 혼용 수정, 설치기 한국어 dry-run 문구 복구
 - [0.20.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.20.0) — 한국어/영어 전환, 영어 ASR·AI 정리·노트·워커·native·설치기 (실제 GUI/권한/장시간 E2E 별도)
 - [0.19.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.19.0) — 시각적 앱 선택, 소스 분리 캡처·로컬/온라인 화자 귀속 (실제 앱 E2E 별도)
 - [0.18.2](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.18.2) — 플러그인 업데이트 시 기존 동반 지원 번들 재사용
