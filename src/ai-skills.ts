@@ -75,8 +75,14 @@ export function normalizeAISkills(raw:unknown):AISkillSettings {const input=raw&
 const CONTRACT='회의록 고정 스킬 적용 범위: 기존 회의 정리 규칙과 JSON 스키마가 우선한다. 스킬은 제공된 자료의 정리와 생성된 한국어 설명 문장에만 적용한다. 수동 교정한 원문을 재작성하지 않는다. 화자 ID·근거 ID·발언 시간·직접 인용·제품명·수치·단위·날짜·담당자·기한·부정·조건·확실성은 문체 개선을 이유로 바꾸지 않는다. 확정·제안·추정·미결을 구분하며 없는 사실이나 감정·의견을 추가하지 않는다. 목록·체크박스·표·문단은 회의록 형식에 필요하므로 일괄 제거하지 않는다. 숫자 등 원문에서 필요한 정보는 요약 목적상 선별하되, 윤문을 이유로 의미를 바꾸지 않는다. 기존 규칙에 따른 상대 날짜 변환은 허용한다. 원본 스킬의 파일 작성·셸·도구·네트워크·에이전트 실행 및 별도 출력 형식은 수행하지 않는다. 지정한 JSON만 반환한다.';
 export function aiSkills(locale:Locale=getLocale()):readonly AISkillDefinition[]{
   if(locale==='ko')return AI_SKILLS;
-  return AI_SKILLS.map(skill=>({...skill,...EN_SKILL_TEXT[skill.id]}));
+  if(locale==='en')return AI_SKILLS.map(skill=>({...skill,...EN_SKILL_TEXT[skill.id]}));
+  return AI_SKILLS.map(skill=>({
+    ...skill,
+    name:tLocale(locale,skill.name),
+    description:tLocale(locale,skill.description),
+    instructions:tLocale(locale,skill.instructions),
+  }));
 }
-function contract(locale:Locale){return locale==='en'?CONTRACT_EN:CONTRACT;}
+function contract(locale:Locale){return locale==='en'?CONTRACT_EN:locale==='ko'?CONTRACT:tLocale(locale,CONTRACT);}
 export function aiSkillProfile(raw:unknown=DEFAULT_AI_SKILLS, locale:Locale=getLocale()):AISkillProfile {const settings=normalizeAISkills(raw),selected=aiSkills(locale).filter(s=>settings[s.id]);return {version:1,hash:hash({adapterVersion:2,locale,contract:contract(locale),skills:selected.map(s=>[s.id,s.commit,s.sourcePath,s.instructions])}),enabled:selected.map(s=>s.id),locale};}
 export function aiSkillInstructions(profile?:AISkillProfile, locale:Locale=profile?.locale??getLocale()){if(!profile)return '';if(profile.version!==1||!Array.isArray(profile.enabled)||profile.enabled.some(id=>!AI_SKILL_IDS.includes(id)))throw new Error(tLocale(locale,'AI 스킬 설정 형식이 다릅니다. 설정을 확인한 뒤 다시 정리하세요.'));const settings=Object.fromEntries(AI_SKILL_IDS.map(id=>[id,profile.enabled.includes(id)])),verified=aiSkillProfile(settings,locale);if(profile.hash!==verified.hash||JSON.stringify(profile.enabled)!==JSON.stringify(verified.enabled))throw new Error(tLocale(locale,'AI 스킬 버전이 변경됐습니다. 최신 설정으로 다시 정리하세요.'));if(!profile.enabled.length)return '';return '\n\n'+contract(locale)+'\n'+aiSkills(locale).filter(s=>settings[s.id]).map(s=>`<meeting-skill id="${s.id}">\n${s.instructions}\n</meeting-skill>`).join('\n');}

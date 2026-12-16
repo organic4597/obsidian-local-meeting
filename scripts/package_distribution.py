@@ -12,6 +12,8 @@ def package(output):
     if stage.exists():shutil.rmtree(stage)
     support=stage/'support';support.mkdir(parents=True)
     for name in ['worker','native','skills','third-party']:shutil.copytree(ROOT/'dist'/name,support/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc','.DS_Store'))
+    if (ROOT/'dist'/'support'/'locales').is_dir():shutil.copytree(ROOT/'dist'/'support'/'locales',support/'locales')
+    if (ROOT/'dist'/'locales').is_dir():shutil.copytree(ROOT/'dist'/'locales',stage/'locales')
     shutil.copy2(ROOT/'LICENSE',support/'LICENSE')
     (support/'tools').mkdir();shutil.copy2(ROOT/'scripts/prepare_model.py',support/'tools/prepare_model.py')
     (support/'support-version.json').write_text(json.dumps({'version':version})+'\n')

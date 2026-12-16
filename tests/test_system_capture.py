@@ -113,6 +113,23 @@ sys.stdin.readline()
             c.stop()
             args=json.loads(marker.read_text())
             self.assertEqual(args[:2],['--pids','101,102'])
+    def test_locale_language_and_directories_are_forwarded_to_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker=Path(tmp)/'args.json'
+            h=self.helper(tmp,f"""import json,sys
+open({str(marker)!r},'w').write(json.dumps(sys.argv[1:]))
+sys.stderr.write('READY 48000 2\\n');sys.stderr.flush()
+sys.stdin.readline()
+""")
+            c=SystemCapture(tmp,lambda _:None,h,app_pids=[101,102],seconds=2,language='xx',locale_dir=[tmp,'/second/locale'])
+            c.start()
+            deadline=time.monotonic()+5
+            while not marker.exists() and time.monotonic()<deadline:time.sleep(.02)
+            c.stop()
+            self.assertEqual(json.loads(marker.read_text()),[
+                '--pids','101,102','--language','xx',
+                '--locale-dir',tmp,'--locale-dir','/second/locale',
+            ])
     def test_watch_app_pid_is_forwarded_and_invalid_pid_lists_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker=Path(tmp)/'args.json'

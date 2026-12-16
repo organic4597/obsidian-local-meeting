@@ -5,11 +5,11 @@ export interface Term {schemaVersion:1;id:string;canonical:string;pronunciations
 export interface DictionarySnapshot {schemaVersion:1;enabled:boolean;project:string;revision:string;terms:Term[];conflicts:{alias:string;terms:string[]}[];}
 export interface DictionaryData {terms:Term[];projects:{id:string;name:string}[];snapshot:DictionarySnapshot;}
 export class LocalDictionary {
- constructor(private python:string,private script:string,private root:string,readonly vaultId:string,private language='ko'){}
+ constructor(private python:string,private script:string,private root:string,readonly vaultId:string,private language='ko',private localeDirs:string[]=[]){}
  async request<T=DictionaryData>(request:Record<string,unknown>):Promise<T>{
   const res=await processSupervisor.run({
    command:this.python,
-   args:[this.script,'--root',this.root,'--vault',this.vaultId,'--language',this.language],
+   args:[this.script,'--root',this.root,'--vault',this.vaultId,'--language',this.language,...this.localeDirs.flatMap(dir=>['--locale-dir',dir])],
    stdin:JSON.stringify(request),
    timeoutMs:15000,
    maxStdoutBytes:8_000_000,

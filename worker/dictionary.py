@@ -13,9 +13,9 @@ import uuid
 from pathlib import Path
 
 try:
-    from .i18n import set_language,t
+    from .i18n import configure,set_language,t
 except ImportError:
-    from i18n import set_language,t
+    from i18n import configure,set_language,t
 
 POLICIES={'hint','normalize','suggest'}
 CATEGORIES={'technical','organization','product','person','abbreviation','other'}
@@ -168,7 +168,8 @@ class Dictionary:
     def close(self):self.db.close()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--vault',required=True);p.add_argument('--language',default='ko');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--vault',required=True);p.add_argument('--language',default='ko');p.add_argument('--locale-dir',action='append',default=[]);args=p.parse_args()
+    if args.locale_dir:configure(args.locale_dir)
     set_language(args.language)
     try:
         payload=sys.stdin.read(2_000_001)

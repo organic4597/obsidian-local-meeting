@@ -4,9 +4,9 @@ from pathlib import Path
 from source_audio import valid_source_pair,source_digest
 
 try:
-    from .i18n import is_supported,language_name,set_language,t
+    from .i18n import configure,is_supported,language_name,locale_directories,set_language,t
 except ImportError:
-    from i18n import is_supported,language_name,set_language,t
+    from i18n import configure,is_supported,language_name,locale_directories,set_language,t
 
 def _remote_bounds(config):
     count=config.get('remoteSpeakerCount',0)
@@ -25,6 +25,9 @@ def source_stage_inputs(root,config):
 
 def finalize(root,args,emit):
     if not getattr(args,'community_python',None) or not getattr(args,'community_model',None):raise ValueError(t('Community-1 Python과 로컬 모델 경로를 연결해 주세요.'))
+    locale_dirs=getattr(args,'locale_dir',None)
+    if locale_dirs:configure(locale_dirs)
+    locale_dirs=locale_directories()
     root=Path(root).resolve();config=json.loads((root/'pipeline.json').read_text()) if (root/'pipeline.json').exists() else {}
     language=config.get('language','ko')
     if not is_supported(language):language='ko'
@@ -40,6 +43,7 @@ def finalize(root,args,emit):
     run_remote_count=0 if source_fallback else remote_count
     run_remote_mode='maximum' if source_fallback else remote_mode
     command=[args.community_python,'-u',str(Path(__file__).with_name('community_diarize.py')),'--session',str(root),'--model',args.community_model,'--count',str(run_count),'--mode',run_mode,'--remote-count',str(run_remote_count),'--remote-mode',run_remote_mode,'--language',language]
+    for directory in locale_dirs:command+=['--locale-dir',directory]
     from stage_artifacts import StageArtifacts,session_lock,digest_file,model_digest
     import hashlib
     with session_lock(root):
