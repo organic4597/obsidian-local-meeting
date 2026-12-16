@@ -29,6 +29,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   isStopping:boolean;
   isAIProcessing:boolean;
   localSupportMissing:boolean;
+  localSupportMessage:string;
   localRuntimeMissing:string[];
   postprocessQueueLabel?:string;
   settings:AIHost['settings'] & QualityHost['settings'] & {
@@ -176,7 +177,7 @@ export class MeetingView extends ItemView {
     const liveInfo=diag.diarizationRealtime?i18nTf`\n잠정 화자 분석 · 지연 ${diag.liveSpeakerLagSeconds??'—'}초${diag.liveSpeakerError?' · '+String(diag.liveSpeakerError):''}`:'';
     const diagnosticText=typeof diag.device==='string'?i18nTf`${diag.device} · ${diag.sampleRate??16000}Hz · ${diag.channels??1}채널\n입력 ${diag.rmsDbfs??'—'}dBFS · 클리핑 ${diag.clippedSamples??0}샘플 · 입력 오류 ${diag.inputErrors??0}${liveInfo}`:i18nT('녹음을 시작하면 입력 장치와 레벨을 확인할 수 있습니다.');
     this.diagnosticsEl?.setText(diagnosticText);
-    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.localSupportMissing,p.localRuntimeMissing.join(','),p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
+    const fingerprint=JSON.stringify([!!p.bridge,p.isStopping,p.isAIProcessing,p.localSupportMessage,p.localRuntimeMissing.join(','),p.error,p.silenceWarning??'',p.postprocessQueueLabel??'',p.settings.showTime,p.settings.dictionaryEnabled,p.settings.meetingFolder,meeting?.segments.filter(needsReview).length,active?.path,meeting?.note,meeting?.segments.slice(-20),meeting?.speakers]);
     if(!force&&this.fingerprint===fingerprint)return;
     if(!force&&this.contentEl.contains(this.contentEl.ownerDocument.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(this.contentEl.ownerDocument.activeElement?.tagName??''))return;
     this.fingerprint=fingerprint;
@@ -208,7 +209,7 @@ export class MeetingView extends ItemView {
     this.silenceEl.setText(p.silenceWarning??'');
     if(!p.bridge&&(p.localSupportMissing||p.localRuntimeMissing.length)){
       const missingText=p.localSupportMissing
-        ?i18nT('로컬 지원 패키지가 없습니다. 설정 → Local Meeting에서 설치 안내를 확인하세요.')
+        ?p.localSupportMessage
         :i18nTf`로컬 음성 엔진 준비 필요: ${p.localRuntimeMissing.map(k=>runtimeLabels(p.settings.locale)[k as keyof LocalRuntime]??k).join(' · ')} (설정에서 다시 연결)`;
       container.createDiv({cls:'lm-error',text:missingText,attr:{role:'status'}});
     }
