@@ -1693,5 +1693,31 @@
     "Metal/MPS 가속을 사용할 수 없습니다.": "Metal/MPS acceleration is unavailable.",
     "{kind}: offline check passed": "{kind}: offline check passed"
   },
-  "native": {}
+  "native": {
+    "알 수 없는 앱": "Unknown app",
+    "선택한 앱의 오디오를 찾을 수 없습니다": "Could not find audio for the selected app.",
+    "오디오 기록이 입력을 따라가지 못했습니다": "Audio recording could not keep up with the input.",
+    "마이크를 찾지 못했습니다": "No microphone was found.",
+    "기본 마이크": "Default microphone",
+    "지원하지 않는 마이크 오디오 형식입니다": "Unsupported microphone audio format.",
+    "마이크와 시스템 오디오 스트림을 확인하지 못했습니다": "Could not verify the microphone and system audio streams.",
+    "오디오 전달이 중단됐습니다": "Audio delivery was interrupted.",
+    "선택한 앱이 종료되어 녹음을 중지했습니다.": "The selected app quit, so recording was stopped.",
+    "선택한 앱이 종료되어 시스템 오디오 녹음을 중지했습니다": "The selected app quit, so system audio recording was stopped.",
+    "선택한 앱이 없습니다": "No app is selected.",
+    "오디오 대상 형식이 올바르지 않습니다": "Invalid audio target format.",
+    "오디오 대상은 최대 64개까지 선택할 수 있습니다": "You can select up to 64 audio targets.",
+    "앱 감시 대상이 올바르지 않습니다": "Invalid app watch target.",
+    "오디오 캡처 대상을 선택하세요": "Select an audio capture target.",
+    "일시가 필요합니다.": "A date/time is required.",
+    "ISO 8601 일시가 필요합니다.": "An ISO 8601 date/time is required.",
+    "macOS 캘린더 접근을 허용해 주세요.": "Please allow access to macOS Calendar.",
+    "캘린더를 선택해 주세요.": "Please select a calendar.",
+    "선택한 캘린더를 찾을 수 없습니다.": "The selected calendar could not be found.",
+    "종료는 시작 이후, 조회 범위는 1년 이내여야 합니다.": "The end must be after the start, and the range must be within one year.",
+    "일정 제목과 유효한 고유 ID가 필요합니다.": "An event title and a valid unique ID are required.",
+    "이 플러그인에서 만든 일정만 갱신할 수 있습니다.": "Only events created by this plugin can be updated.",
+    "잘못된 요청": "Invalid request.",
+    "수정 가능한 캘린더가 아닙니다.": "This calendar cannot be modified."
+  }
 }

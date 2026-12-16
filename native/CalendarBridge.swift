@@ -2,9 +2,53 @@ import Foundation
 import EventKit
 import CoreGraphics
 
-// Korean is the source language. The request may carry `language`, and the
-// command line also accepts `--language en` for parity with the audio helper.
+// Korean is the source language. Runtime locale files override the bundled
+// English catalog, which in turn falls back to the Korean source strings.
 var helperLanguage = "ko"
+var localeStrings: [String: String] = [:]
+func argumentValue(_ name: String) -> String? {
+    let args = CommandLine.arguments
+    guard let index = args.firstIndex(of: name), index + 1 < args.count else { return nil }
+    return args[index + 1]
+}
+func argumentValues(_ name: String) -> [String] {
+    let args = CommandLine.arguments
+    var values: [String] = []
+    for (index, arg) in args.enumerated() where arg == name && index + 1 < args.count {
+        values.append(args[index + 1])
+    }
+    return values
+}
+func validLocaleCode(_ value: String) -> Bool {
+    guard (2...35).contains(value.count) else { return false }
+    return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+}
+func stringMap(_ value: Any?) -> [String: String] {
+    guard let raw = value as? [String: Any] else { return [:] }
+    var result: [String: String] = [:]
+    for (key, value) in raw {
+        guard let text = value as? String, !text.isEmpty else { continue }
+        result[key] = text
+    }
+    return result
+}
+func loadLocaleStrings(directories: [String], locale: String) -> [String: String] {
+    for directory in directories {
+        let strings = loadLocaleStrings(directory: directory, locale: locale)
+        if !strings.isEmpty { return strings }
+    }
+    return [:]
+}
+func loadLocaleStrings(directory: String?, locale: String) -> [String: String] {
+    guard let directory, !directory.isEmpty, validLocaleCode(locale) else { return [:] }
+    let url = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(locale).json")
+    guard let data = try? Data(contentsOf: url),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
+    if let declared = object["locale"] as? String, declared != locale { return [:] }
+    var strings = stringMap(object["messages"])
+    for (key, value) in stringMap(object["native"]) { strings[key] = value }
+    return strings
+}
 let englishStrings: [String: String] = [
     "일시가 필요합니다.": "A date/time is required.",
     "ISO 8601 일시가 필요합니다.": "An ISO 8601 date/time is required.",
@@ -18,12 +62,13 @@ let englishStrings: [String: String] = [
     "잘못된 요청": "Invalid request.",
 ]
 func tr(_ source: String) -> String {
-    guard helperLanguage == "en" else { return source }
+    if let translated = localeStrings[source], !translated.isEmpty { return translated }
+    if helperLanguage.lowercased().hasPrefix("ko") { return source }
     return englishStrings[source] ?? source
 }
 func normalizeLanguage(_ value: Any?) -> String {
-    let text = (value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return text.hasPrefix("en") ? "en" : "ko"
+    let text = (value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return validLocaleCode(text) ? text : "ko"
 }
 func output(_ value:Any){if let data=try? JSONSerialization.data(withJSONObject:value,options:[.sortedKeys]),let text=String(data:data,encoding:.utf8){print(text)}}
 func date(_ value:Any?) throws -> Date {guard let text=value as? String else{throw Failure.message(tr("일시가 필요합니다."))};let formatter=ISO8601DateFormatter();if let d=formatter.date(from:text){return d};formatter.formatOptions=[.withInternetDateTime,.withFractionalSeconds];guard let d=formatter.date(from:text) else{throw Failure.message(tr("ISO 8601 일시가 필요합니다."))};return d}
@@ -68,9 +113,18 @@ func run(_ request:[String:Any]) async throws -> [String:Any]{
 Task {
  do {
   var cliLanguage: String? = nil
-  if let i=CommandLine.arguments.firstIndex(of:"--language"),i+1<CommandLine.arguments.count {cliLanguage=normalizeLanguage(CommandLine.arguments[i+1])}
+   if let value=argumentValue("--language") {cliLanguage=normalizeLanguage(value)}
+   let cliLocaleDirectories=argumentValues("--locale-dir")
+   if cliLanguage != nil || !cliLocaleDirectories.isEmpty {
+    helperLanguage=cliLanguage ?? "ko"
+    localeStrings=loadLocaleStrings(directories:cliLocaleDirectories,locale:helperLanguage)
+   }
   guard let line=readLine(),let data=line.data(using:.utf8),let request=try JSONSerialization.jsonObject(with:data) as? [String:Any] else{throw Failure.message(tr("잘못된 요청"))}
-  helperLanguage=cliLanguage ?? normalizeLanguage(request["language"])
+  let requestLocaleDirectory=(request["localeDir"] as? String)?.trimmingCharacters(in:.whitespacesAndNewlines)
+   helperLanguage=cliLanguage ?? normalizeLanguage(request["language"])
+   var localeDirectories=cliLocaleDirectories
+   if let requestLocaleDirectory, !requestLocaleDirectory.isEmpty { localeDirectories.insert(requestLocaleDirectory,at:0) }
+   localeStrings=loadLocaleStrings(directories:localeDirectories,locale:helperLanguage)
   output(try await run(request));exit(0)
  }
  catch Failure.message(let message){output(["error":message]);exit(1)}
