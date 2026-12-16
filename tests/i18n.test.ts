@@ -104,3 +104,13 @@ test('English catalog covers every source-string UI and template key without Kor
   const placeholders=(value:string)=>[...value.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(match=>match[1]).sort();
   assert.deepEqual(Object.entries(EN).filter(([key,value])=>JSON.stringify(placeholders(key))!==JSON.stringify(placeholders(value))).map(([key])=>key),[]);
 });
+test('calendar helper requests carry the runtime locale directory',()=>{
+  const calendar=readFileSync(join(process.cwd(),'src/calendar.ts'),'utf8');
+  assert.match(calendar,/localeDir\?:string/);
+  assert.match(calendar,/\.\.\.\(localeDir\?\{localeDir\}:\{\}\)/);
+  assert.match(calendar,/this\.options\.localeDir/);
+  assert.match(calendar,/openCalendarCandidate[\s\S]*?localeDir\?:string/);
+  const main=readFileSync(join(process.cwd(),'src/main.ts'),'utf8');
+  assert.match(main,/localeDirectory\(\)/);
+  assert.match(main,/openCalendarCandidate\([\s\S]*?this\.localeDirectory\(\)/);
+});

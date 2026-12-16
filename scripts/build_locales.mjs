@@ -1,4 +1,4 @@
-import {copyFileSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {loadLocaleFile,mergeLocaleFiles,placeholderErrors} from './locales.mjs';
@@ -15,14 +15,9 @@ if(locales.ko?.locale!=='ko')errors.push('locales/ko.json is required');
 if(locales.en?.locale!=='en')errors.push('locales/en.json is required');
 if(errors.length)throw new Error(errors.join('\n'));
 
-const enSource=join(root,'src/i18n/en.ts');
-const text=readFileSync(enSource,'utf8');
-const start=text.indexOf('{'),end=text.lastIndexOf('}');
-if(start<0||end<start)throw new Error('Cannot parse src/i18n/en.ts');
-const bundled=JSON.parse(text.slice(start,end+1));
-if(JSON.stringify(bundled)!==JSON.stringify(locales.en.messages)){
-  throw new Error('src/i18n/en.ts is out of sync with locales/en.json messages');
-}
+// Keep legacy worker/installer catalogs as generated compatibility copies.
+writeFileSync(join(root,'worker/locales/en.json'),JSON.stringify(locales.en.worker,null,2)+'\n');
+writeFileSync(join(root,'installer/locales/en.json'),JSON.stringify(locales.en.installer,null,2)+'\n');
 
 for(const target of [join(root,'dist/locales'),join(root,'dist/support/locales')]){
   rmSync(target,{recursive:true,force:true});

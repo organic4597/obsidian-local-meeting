@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EN} from '../src/i18n/en';
@@ -25,6 +25,13 @@ test('locale source files are valid and include bundled English and worker/insta
   const ko=loadLocaleFile(join(process.cwd(),'locales/ko.json'));
   assert.equal(ko.locale,'ko');
   assert.equal(ko.label,'한국어');
+});
+
+test('all locale files pass metadata and placeholder validation',()=>{
+  for(const name of readdirSync(join(process.cwd(),'locales')).filter(name=>name.endsWith('.json'))){
+    const file=loadLocaleFile(join(process.cwd(),'locales',name));
+    assert.equal(placeholderErrors(file).length,0,name);
+  }
 });
 
 test('locale file validation rejects mismatches and bad maps',()=>{
