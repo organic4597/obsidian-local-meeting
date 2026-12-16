@@ -13,24 +13,60 @@ for argument in "$@"; do
   previous="$argument"
 done
 
-# Korean by default; English when LOCAL_MEETING_LANG or the system locale is English.
+# Korean by default. The shell only has Korean/English bootstrap strings;
+# arbitrary locale codes pass through to the Python installer, and the shell
+# uses English for them. Locale files decide whether a code is available.
+locale_code() {
+  printf '%s' "$1" | /usr/bin/tr '[:upper:]' '[:lower:]' | /usr/bin/sed -E 's/[.@].*$//; s/_/-/g; s/[^a-z0-9-]//g'
+}
+locale_available() {
+  case "$1" in
+    ko|en) return 0 ;;
+  esac
+  local dir file name
+  for dir in "$bundle/locales" "$bundle/support/locales" "$bundle/installer/locales"; do
+    [ -d "$dir" ] || continue
+    for file in "$dir"/*.json; do
+      [ -f "$file" ] || continue
+      name="${file##*/}"
+      name="$(printf '%s' "${name%.json}" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+      if [ "$name" = "$1" ]; then return 0; fi
+    done
+  done
+  return 1
+}
+resolve_locale() {
+  local candidate="$1" base
+  [ -n "$candidate" ] || return 1
+  if locale_available "$candidate"; then printf '%s' "$candidate"; return 0; fi
+  case "$candidate" in
+    *-*)
+      base="${candidate%%-*}"
+      if locale_available "$base"; then printf '%s' "$base"; return 0; fi
+      ;;
+  esac
+  return 1
+}
+
 ui_lang=ko
 if [ -n "${LOCAL_MEETING_LANG:-}" ]; then
-  case "$(printf '%s' "$LOCAL_MEETING_LANG" | /usr/bin/tr '[:upper:]' '[:lower:]')" in
-    en*) ui_lang=en ;;
-    ko*) ui_lang=ko ;;
-  esac
+  candidate="$(locale_code "$LOCAL_MEETING_LANG")"
+  if resolved="$(resolve_locale "$candidate")"; then ui_lang="$resolved"; fi
 else
-  for candidate in "${LC_ALL:-}" "${LANG:-}"; do
-    case "$(printf '%s' "$candidate" | /usr/bin/tr '[:upper:]' '[:lower:]')" in
-      en*) ui_lang=en; break ;;
-    esac
+  for value in "${LC_ALL:-}" "${LANG:-}"; do
+    [ -n "$value" ] || continue
+    candidate="$(locale_code "$value")"
+    if resolved="$(resolve_locale "$candidate")"; then ui_lang="$resolved"; break; fi
   done
 fi
 export LOCAL_MEETING_LANG="$ui_lang"
+export LOCAL_MEETING_LOCALE_DIR="$bundle/locales:$bundle/support/locales:$bundle/installer/locales"
 
 text() {
-  if [ "$ui_lang" = "en" ]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+  case "$ui_lang" in
+    ko*) printf '%s' "$2" ;;
+    *) printf '%s' "$1" ;;
+  esac
 }
 line() {
   text "$1" "$2"
@@ -52,11 +88,10 @@ if ! /usr/bin/shasum -a 256 -c BUNDLE-SHA256SUMS.txt >/dev/null 2>&1; then
   exit 1
 fi
 if [ "$dry_run" -eq 1 ]; then
-  if [ "$ui_lang" = "en" ]; then
-    printf 'Verified support files and installer. Destination: %s\n' "$target_root"
-  else
-    printf '지원 파일과 설치기를 확인했습니다. 설치 위치: %s\n' "$target_root"
-  fi
+  case "$ui_lang" in
+    ko*) printf '지원 파일과 설치기를 확인했습니다. 설치 위치: %s\n' "$target_root" ;;
+    *) printf 'Verified support files and installer. Destination: %s\n' "$target_root" ;;
+  esac
   exit 0
 fi
 if [ "$non_interactive" -eq 0 ]; then

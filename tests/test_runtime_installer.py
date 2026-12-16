@@ -18,10 +18,17 @@ spec.loader.exec_module(installer)
 
 class RuntimeInstallerTests(unittest.TestCase):
     def setUp(self):
+        installer.configure([])
         installer.set_language('ko')
 
     def tearDown(self):
+        installer.configure([])
         installer.set_language('ko')
+
+    def write_locale(self, directory, code, label, **sections):
+        path = Path(directory) / (code + '.json')
+        path.write_text(json.dumps({'locale': code, 'label': label, **sections}), encoding='utf-8')
+        return path
     def test_failed_health_preserves_active_config_and_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -130,8 +137,106 @@ class RuntimeInstallerTests(unittest.TestCase):
     def test_language_detection_defaults_to_korean(self):
         with patch.dict(os.environ, {'LOCAL_MEETING_LANG': 'en'}):
             self.assertEqual(installer.detect_language(), 'en')
-        with patch.dict(os.environ, {'LOCAL_MEETING_LANG': ''}):
+        with patch.dict(os.environ, {'LOCAL_MEETING_LANG': '', 'LC_ALL': '', 'LANG': ''}):
             self.assertEqual(installer.detect_language(), 'ko')
+
+    def test_locale_file_with_installer_section_is_discovered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_locale(
+                tmp, 'xx', 'Test',
+                asr={'code': 'xx', 'name': 'Xx'},
+                installer={
+                    '설치 경로': 'Install path',
+                    '모델 준비: {repo}': 'Preparing model: {repo}',
+                },
+            )
+            installer.configure([tmp])
+            self.assertIn('xx', installer.available_languages())
+            self.assertEqual(installer.locale_label('xx'), 'Test')
+            installer.set_language('xx')
+            self.assertEqual(installer.get_language(), 'xx')
+            self.assertEqual(installer.t('설치 경로'), 'Install path')
+            self.assertEqual(installer.t('모델 준비: {repo}', repo='org/model'), 'Preparing model: org/model')
+
+    def test_locale_file_uses_messages_and_installer_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_locale(
+                tmp, 'xx', 'Test',
+                messages={
+                    '설치 경로': 'Message path',
+                    '모델 준비: {repo}': 'Message model: {repo}',
+                },
+                installer={'설치 경로': 'Installer path'},
+            )
+            installer.configure([tmp])
+            installer.set_language('xx')
+            self.assertEqual(installer.t('설치 경로'), 'Installer path')
+            self.assertEqual(installer.t('모델 준비: {repo}', repo='org/model'), 'Message model: org/model')
+
+    def test_missing_locale_entry_falls_back_to_english_then_korean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_locale(
+                tmp, 'xx', 'Test',
+                installer={
+                    '설치 경로': '   ',
+                    '모델 준비: {repo}': '',
+                },
+            )
+            installer.configure([tmp])
+            installer.set_language('xx')
+            self.assertEqual(
+                installer.t('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.'),
+                'Another installation is already in progress. Wait for it to finish and try again.',
+            )
+            self.assertEqual(installer.t('모델 준비: {repo}', repo='org/model'), 'Preparing model: org/model')
+            self.assertEqual(installer.t('설치 경로'), '설치 경로')
+            self.assertEqual(installer.t('카탈로그에 없는 문장'), '카탈로그에 없는 문장')
+
+    def test_detect_language_uses_env_and_system_locale_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_locale(tmp, 'xx', 'Test', installer={'설치 경로': 'Install path'})
+            self.write_locale(tmp, 'ja', '日本語', installer={'설치 경로': 'インストール路径'})
+            installer.configure([tmp])
+            for value, expected in [
+                ('xx', 'xx'),
+                ('xx_XX', 'xx'),
+                ('ja_JP', 'ja'),
+                ('en_US', 'en'),
+                ('fr_FR', 'ko'),
+            ]:
+                with patch.dict(os.environ, {'LOCAL_MEETING_LANG': value}):
+                    self.assertEqual(installer.detect_language(), expected)
+            with patch.dict(os.environ, {'LOCAL_MEETING_LANG': '', 'LC_ALL': '', 'LANG': 'ja_JP.UTF-8'}):
+                self.assertEqual(installer.detect_language(), 'ja')
+            with patch.dict(os.environ, {'LOCAL_MEETING_LANG': '', 'LC_ALL': '', 'LANG': 'fr_FR.UTF-8'}):
+                self.assertEqual(installer.detect_language(), 'ko')
+
+    def test_invalid_or_installer_empty_locale_files_are_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'xx.json').write_text(json.dumps({
+                'locale': 'yy', 'label': 'Mismatch', 'installer': {'a': 'b'},
+            }))
+            (Path(tmp) / 'zz.json').write_text(json.dumps({
+                'locale': 'zz', 'label': '', 'installer': {'a': 'b'},
+            }))
+            (Path(tmp) / 'bad_code.json').write_text(json.dumps({
+                'locale': 'bad_code', 'label': 'Bad', 'installer': {'a': 'b'},
+            }))
+            (Path(tmp) / 'ww.json').write_text(json.dumps({
+                'locale': 'ww', 'label': 'Worker only', 'worker': {'a': 'b'},
+            }))
+            (Path(tmp) / 'broken.json').write_text('{')
+            installer.configure([tmp])
+            self.assertEqual(installer.available_languages(), ['ko', 'en'])
+
+    def test_duplicate_locale_prefers_configured_directory(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            self.write_locale(first, 'xx', 'First', installer={'설치 경로': 'First path'})
+            self.write_locale(second, 'xx', 'Second', installer={'설치 경로': 'Second path'})
+            installer.configure([first, second])
+            installer.set_language('xx')
+            self.assertEqual(installer.locale_label('xx'), 'First')
+            self.assertEqual(installer.t('설치 경로'), 'First path')
 
     def test_english_translation_and_interpolation(self):
         installer.set_language('en')
@@ -181,6 +286,33 @@ class RuntimeInstallerTests(unittest.TestCase):
         source = command.read_text()
         self.assertIn('지원 파일과 설치기를 확인했습니다.', source)
         self.assertIn('Verified support files and installer.', source)
+
+    def test_command_passes_arbitrary_locale_and_uses_english_shell_fallback(self):
+        source_command = ROOT / 'installer/Install Local Meeting Support.command'
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            command = bundle / source_command.name
+            command.write_text(source_command.read_text())
+            (bundle / 'locales').mkdir()
+            (bundle / 'locales' / 'xx.json').write_text('{}')
+            (bundle / 'locales' / 'ja.json').write_text('{}')
+            base = {'PATH': os.environ.get('PATH', ''), 'HOME': os.environ.get('HOME', '')}
+
+            def run(extra):
+                env = {**base, **extra}
+                return subprocess.run(
+                    ['/bin/bash', str(command), '--root', 'relative'],
+                    capture_output=True, text=True, env=env,
+                )
+
+            arbitrary = run({'LOCAL_MEETING_LANG': 'xx', 'LC_ALL': '', 'LANG': ''})
+            self.assertIn('The install path must be absolute.', arbitrary.stderr)
+            system = run({'LOCAL_MEETING_LANG': '', 'LC_ALL': '', 'LANG': 'ja_JP.UTF-8'})
+            self.assertIn('The install path must be absolute.', system.stderr)
+            missing = run({'LOCAL_MEETING_LANG': 'yy', 'LC_ALL': '', 'LANG': ''})
+            self.assertIn('절대 경로', missing.stderr)
+            korean = run({'LOCAL_MEETING_LANG': 'ko', 'LC_ALL': '', 'LANG': ''})
+            self.assertIn('절대 경로', korean.stderr)
 
 if __name__ == '__main__':
     unittest.main()
