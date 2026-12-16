@@ -7,9 +7,9 @@ from quality import write_atomic
 from source_audio import valid_source_pair,source_digest
 
 try:
-    from .i18n import is_supported,set_language,t
+    from .i18n import configure,is_supported,set_language,t
 except ImportError:
-    from i18n import is_supported,set_language,t
+    from i18n import configure,is_supported,set_language,t
 
 def bounds(count,mode):
     if not isinstance(count,int) or not 0<=count<=32 or mode not in ('maximum','exact'):raise ValueError(t('화자 수는 0~32명, 방식은 상한 또는 고정이어야 합니다.'))
@@ -48,7 +48,8 @@ def _turns_from_output(output,prefix,source,duration):
         turns.append(turn)
     return turns
 
-def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_count=0,remote_mode='maximum'):
+def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_count=0,remote_mode='maximum',locale_dirs=None):
+    if locale_dirs:configure(locale_dirs)
     root=Path(root);model=Path(model).resolve()
     config=json.loads((root/'pipeline.json').read_text()) if (root/'pipeline.json').exists() else {}
     language=config.get('language','ko')
@@ -171,9 +172,10 @@ def start_parent_watch(initial_ppid=None,interval=0.5,on_orphan=None):
     threading.Thread(target=watch_ppid,daemon=True).start()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--remote-count',type=int,default=0);p.add_argument('--remote-mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');p.add_argument('--language',default='ko');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--count',type=int,default=0);p.add_argument('--output-root');p.add_argument('--mode',choices=['maximum','exact'],default='maximum');p.add_argument('--remote-count',type=int,default=0);p.add_argument('--remote-mode',choices=['maximum','exact'],default='maximum');p.add_argument('--watch-parent',action='store_true');p.add_argument('--language',default='ko');p.add_argument('--locale-dir',action='append',default=[]);args=p.parse_args()
+    if args.locale_dir:configure(args.locale_dir)
     set_language(args.language)
     if args.watch_parent:start_parent_watch()
     def emit(event):print(json.dumps(event,ensure_ascii=False),flush=True)
-    try:run(args.session,args.model,args.count,args.mode,emit,args.output_root,args.remote_count,args.remote_mode)
+    try:run(args.session,args.model,args.count,args.mode,emit,args.output_root,args.remote_count,args.remote_mode,locale_dirs=args.locale_dir)
     except Exception as e:emit({'type':'error','message':t('Community-1 화자 처리 실패: {error}',error=e)});sys.exit(1)

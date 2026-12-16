@@ -2,7 +2,7 @@ import {t as i18nT} from './i18n';
 import {readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 const SEMVER=/^(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9.-]+)?$/;
-const COMPATIBILITY_MARKERS=['worker/i18n.py','worker/locales/en.json'] as const;
+const COMPATIBILITY_MARKERS=['worker/i18n.py','worker/locales/en.json','locales/en.json'] as const;
 function compareSemverDesc(a:string,b:string){
  const ma=SEMVER.exec(a),mb=SEMVER.exec(b);
  if(!ma||!mb)return b.localeCompare(a);
@@ -21,7 +21,7 @@ function supportRoots(pluginDirectory:string,home:string,version:string){
 }
 function hasFile(root:string,relative:string){try{return statSync(join(root,relative)).isFile();}catch{return false;}}
 function compatibleSupportTree(root:string){return COMPATIBILITY_MARKERS.every(relative=>hasFile(root,relative));}
-function validRelative(relative:string){return /^(worker|native)\//.test(relative)&&!relative.split('/').some(p=>!p||p==='.'||p==='..')&&!relative.includes('\\');}
+function validRelative(relative:string){return /^(worker|native|locales)\//.test(relative)&&!relative.split('/').some(p=>!p||p==='.'||p==='..')&&!relative.includes('\\');}
 /** Resolve user-installed support files. Prefers exact version, then latest compatible companion, then plugin folder. Never installs or downloads code. */
 export function supportFile(pluginDirectory:string,home:string,version:string,relative:string,requireCompatible=false){
  if(!SEMVER.test(version))throw new Error(i18nT('지원 파일 버전이 올바르지 않습니다.'));

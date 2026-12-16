@@ -31,9 +31,17 @@ def _load_i18n():
 
 
 _i18n = _load_i18n()
+# The .command passes the bundle locale directories explicitly so arbitrary
+# locale codes resolve the same way in the shell and Python installers.
+_locale_dirs = [Path(value) for value in os.environ.get('LOCAL_MEETING_LOCALE_DIR', '').split(os.pathsep) if value]
+if _locale_dirs:
+    _i18n.configure(_locale_dirs)
 detect_language = _i18n.detect_language
 get_language = _i18n.get_language
 set_language = _i18n.set_language
+configure = _i18n.configure
+available_languages = _i18n.available_languages
+locale_label = _i18n.locale_label
 t = _i18n.t
 set_language(detect_language())
 

@@ -1,4 +1,4 @@
-import {Locale,getLocale,tLocale} from './i18n';
+import {Locale,getLocale,intlLocale,tLocale} from './i18n';
 
 /** Calendar arithmetic is independent of the host clock and timezone. */
 export const MEETING_ZONE='Asia/Seoul';
@@ -33,6 +33,6 @@ export function normalizeEventDates<T extends DatedEvent>(event:T,started:string
  if(dates.length>1&&/부터|까지|[~～]/.test(event.whenText))return [apply(dates[0]!,dates.at(-1)!)];
  return dates.map(day=>apply(day,null));
 }
-export function eventDateLabel(e:DatedEvent,locale:Locale=getLocale()){const date=e.date??(e.start?meetingDay(e.start):null);if(!date)return e.whenText?`${e.whenText} · ${tLocale(locale,'날짜 확인 필요')}`:tLocale(locale,'날짜·시간 미정');const range=e.endDate&&e.endDate!==date?`${date}–${e.endDate}`:date;const time=e.allDay?tLocale(locale,'종일'):e.start?new Intl.DateTimeFormat(locale==='ko'?'ko-KR':'en-US',{timeZone:MEETING_ZONE,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.start)):tLocale(locale,'시간 미정');return `${range} · ${time}`;}
+export function eventDateLabel(e:DatedEvent,locale:Locale=getLocale()){const date=e.date??(e.start?meetingDay(e.start):null);if(!date)return e.whenText?`${e.whenText} · ${tLocale(locale,'날짜 확인 필요')}`:tLocale(locale,'날짜·시간 미정');const range=e.endDate&&e.endDate!==date?`${date}–${e.endDate}`:date;const time=e.allDay?tLocale(locale,'종일'):e.start?new Intl.DateTimeFormat(intlLocale(locale),{timeZone:MEETING_ZONE,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.start)):tLocale(locale,'시간 미정');return `${range} · ${time}`;}
 
 export function normalizeEvents<T extends DatedEvent>(events:T[],started:string){const seen=new Set<string>();return events.flatMap(e=>normalizeEventDates(e,started)).filter(e=>{const key=JSON.stringify([e.title,e.whenText,e.date,e.endDate,e.start,e.end]);if(seen.has(key))return false;seen.add(key);return true;});}

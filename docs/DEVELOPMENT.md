@@ -54,13 +54,14 @@ npm run check
 
 ## 다국어 로케일과 영어 처리 경로
 
-- `src/i18n.ts`: `Locale='ko'|'en'`, 활성 로케일, `t()`/`tf()`/`tLocale()`, 영어 카탈로그 `src/i18n/en.ts`. 설정 `locale`은 UI·명령·알림·노트·AI 입력에 공통 적용됩니다.
-- `src/support-files.ts`: 로케일 워커·native 파일은 하나의 호환 지원 트리에서만 해석합니다. `worker/i18n.py`와 `worker/locales/en.json`이 없는 이전 지원 패키지만 있으면 설치 안내를 표시해 이전 워커와 새 로케일 파일이 섞이지 않게 합니다.
+- `locales/<code>.json`: 런타임 언어 자동 발견의 단일 원본입니다. `locale`, `label`, `asr`, `messages`, `worker`, `installer`, `native`를 담고, 플러그인은 플러그인 폴더 `locales/` → 지원 패키지 `locales/` 순으로 읽습니다. 새 언어는 파일을 추가하고 재로드하면 선택할 수 있습니다. 자세한 형식은 [docs/locales.md](locales.md)를 참고하세요.
+- `src/i18n.ts`: `Locale` 문자열, `configureLocales()`/`availableLocales()`/`hasLocale()`/`t()`/`tf()`/`tLocale()`. 기본 `ko`와 번들 `en`은 항상 사용 가능하고, 설정 `locale`은 UI·명령·알림·노트·AI 입력에 공통 적용됩니다.
+- `src/support-files.ts`: 로케일 워커·native 파일은 하나의 호환 지원 트리에서만 해석합니다. `worker/i18n.py`, `worker/locales/en.json`, `locales/en.json`이 없는 이전 지원 패키지만 있으면 설치 안내를 표시해 이전 워커와 새 로케일 파일이 섞이지 않게 합니다.
 - `src/ai-presets.ts`·`src/ai-skills.ts`: 로케일별 내장 프리셋/스킬 팩토리. 사용자가 수정한 프리셋과 사용자 정의 프리셋은 보존하고, 수정하지 않은 내장 프리셋만 전환합니다.
-- `worker/i18n.py`·`worker/locales/en.json`: 워커 사용자 메시지 카탈로그. 새 세션은 `pipeline.json.language`에 로케일을 기록하고 `WorkerBridge`가 `--language`로 전달합니다. 언어가 없는 기존 세션은 `ko`로 처리합니다.
+- `worker/i18n.py`·`worker/locales/en.json`: 워커 사용자 메시지 카탈로그. 새 세션은 `pipeline.json.language`에 로케일을 기록하고 `WorkerBridge`가 `--language`와 `--locale-dir`로 전달합니다. 언어가 없는 기존 세션은 `ko`로 처리합니다. 지원 패키지의 `support/locales`도 검색합니다.
 - `native/SystemAudioBridge.swift`·`native/CalendarBridge.swift`: `--language` 또는 요청 JSON `language`로 오류를 선택합니다. `calendar-bridge-en`과 `en.lproj`/`ko.lproj` 권한 리소스를 빌드합니다.
-- `installer/i18n.py`·`installer/locales/en.json`: `LOCAL_MEETING_LANG` 또는 시스템 로케일로 설치기 언어를 선택합니다.
-- 새 언어는 `Locale` 유니언, `SUPPORTED_LOCALES`, `src/i18n/<locale>.ts`, `worker/locales/<locale>.json`, 설치기 카탈로그와 ASR 언어 매핑을 추가하는 방식으로 확장합니다. 카탈로그 키 누락과 플레이스홀더 불일치는 테스트에서 실패합니다.
+- `installer/i18n.py`·`installer/locales/en.json`: `LOCAL_MEETING_LANG` 또는 시스템 로케일로 설치기 언어를 선택합니다. 번들 루트 `locales/`와 `support/locales`의 locale 파일도 읽습니다.
+- 새 언어는 `locales/<code>.json` 하나를 추가하는 방식으로 확장합니다. 플러그인 폴더에 넣으면 재빌드 없이 선택할 수 있고, 저장소에 커밋하면 `npm run build:locales`가 검증 후 지원 패키지에 포함합니다. 카탈로그 키 누락과 플레이스홀더 불일치는 테스트에서 실패합니다.
 
 ## 배포 패키지 빌드 및 검증
 
@@ -107,7 +108,7 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 - `main`: 정식 배포 기준 브랜치 (PR 및 CI 통과 필수)
 - `develop`: 개발 통합 브랜치
 - `release/<버전>`: 릴리즈 준비 브랜치
-- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.20.1`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
+- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.21.0`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
   - 선택적으로 저장소 Secrets에 Apple Developer 서명 자격정보(`APPLE_SIGNING_IDENTITY` 등)를 등록하면 Developer ID 서명 단계가 활성화됩니다. Secrets가 없으면 ad-hoc 서명을 사용합니다.
   - 현재 워크플로에는 `notarytool`·스테이플링·`spctl --assess`가 없습니다. 따라서 Apple 공증과 Gatekeeper 경고 제거는 아직 완료되지 않았으며, 설치 문서의 우클릭→열기 안내가 계속 필요합니다.
 

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {isObject} from './json-value';
-import {Locale,getLocale,tLocale} from './i18n';
+import {Locale,availableLocales,getLocale,tLocale} from './i18n';
 import type {EvidencePoint, MeetingSummary, SummaryInput} from './ai-summary';
 
 export type SectionFormat = 'bullets' | 'qa' | 'table' | 'callout' | 'numbered';
@@ -802,7 +802,7 @@ export function defaultAIPresets(locale:Locale=getLocale()):SummaryPreset[]{
 export function localizeBuiltInPresets(presets:SummaryPreset[], locale:Locale=getLocale()):SummaryPreset[]{
   const defaults=defaultAIPresets(locale),byId=new Map(defaults.map(preset=>[preset.id,preset]));
   const known=new Map<string,Set<string>>();
-  for(const candidate of ['ko','en'] as Locale[])for(const preset of defaultAIPresets(candidate)){
+  for(const candidate of availableLocales().map(locale=>locale.id))for(const preset of defaultAIPresets(candidate)){
     const hashes=known.get(preset.id)??new Set<string>();hashes.add(presetContentHash(preset));known.set(preset.id,hashes);
   }
   return presets.map(preset=>{

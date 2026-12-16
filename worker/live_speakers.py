@@ -3,9 +3,9 @@ import json,math,threading,time,subprocess,sys
 from pathlib import Path
 
 try:
-    from .i18n import get_language,is_supported,set_language,t
+    from .i18n import configure,get_language,is_supported,locale_directories,set_language,t
 except ImportError:
-    from i18n import get_language,is_supported,set_language,t
+    from i18n import configure,get_language,is_supported,locale_directories,set_language,t
 
 class OnlineLabels:
     def __init__(self,maximum=0):self.maximum=maximum or 32;self.vectors={};self.previous=[];self.next_id=1
@@ -37,9 +37,14 @@ class OnlineLabels:
 class LiveSpeakers:
     def __init__(self,args,root,language=None):
         self.root=Path(root);self.lock=threading.Lock();self.processed=0.;self.turns=[];self.error='';self.available=0.;self.requested=0.;self.busy=False;self.started=time.monotonic()
+        locale_dirs=getattr(args,'locale_dir',None)
+        if locale_dirs:configure(locale_dirs)
+        locale_dirs=locale_directories()
         if language is None:language=get_language()
         if not is_supported(language):language='ko'
-        self.child=subprocess.Popen([args.community_python,'-u',str(Path(__file__).with_name('live_speakers.py')),'--session',str(root),'--model',args.community_model,'--language',language],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr,text=True,bufsize=1)
+        command=[args.community_python,'-u',str(Path(__file__).with_name('live_speakers.py')),'--session',str(root),'--model',args.community_model,'--language',language]
+        for directory in locale_dirs:command+=['--locale-dir',directory]
+        self.child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr,text=True,bufsize=1)
         def read():
             try:
                 for line in self.child.stdout:
@@ -89,7 +94,8 @@ def change_boundary(turns,start,end):
         if t['speaker']!=first and at-start>=600 and t['end']-at>=450:return at
     return None
 
-def run(root,model):
+def run(root,model,locale_dirs=None):
+    if locale_dirs:configure(locale_dirs)
     import os
     os.environ.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',PYANNOTE_METRICS_ENABLED='0',DO_NOT_TRACK='1')
     import contextlib,wave,numpy as np,torch
@@ -112,6 +118,8 @@ def run(root,model):
 
 if __name__=='__main__':
     import argparse
-    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--language',default='ko');a=p.parse_args()
-    try:set_language(a.language);run(a.session,a.model)
+    p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--model',required=True);p.add_argument('--language',default='ko');p.add_argument('--locale-dir',action='append',default=[]);a=p.parse_args()
+    try:
+        if a.locale_dir:configure(a.locale_dir)
+        set_language(a.language);run(a.session,a.model,locale_dirs=a.locale_dir)
     except Exception as e:print(json.dumps({'error':str(e)}),flush=True);sys.exit(1)

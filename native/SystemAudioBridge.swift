@@ -4,13 +4,58 @@ import AppKit
 import Darwin
 import ScreenCaptureKit
 
-// Korean is the source language. `--language en` selects the English catalog.
-let helperLanguage: String = {
+// Korean is the source language. Runtime locale files override the bundled
+// English catalog, which in turn falls back to the Korean source strings.
+func argumentValue(_ name: String) -> String? {
     let args = CommandLine.arguments
-    guard let index = args.firstIndex(of: "--language"), index + 1 < args.count else { return "ko" }
-    let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return value.hasPrefix("en") ? "en" : "ko"
-}()
+    guard let index = args.firstIndex(of: name), index + 1 < args.count else { return nil }
+    return args[index + 1]
+}
+func argumentValues(_ name: String) -> [String] {
+    let args = CommandLine.arguments
+    var values: [String] = []
+    for (index, arg) in args.enumerated() where arg == name && index + 1 < args.count {
+        values.append(args[index + 1])
+    }
+    return values
+}
+func validLocaleCode(_ value: String) -> Bool {
+    guard (2...35).contains(value.count) else { return false }
+    return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+}
+func normalizedLocale(_ value: String?) -> String {
+    let text = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return validLocaleCode(text) ? text : "ko"
+}
+func stringMap(_ value: Any?) -> [String: String] {
+    guard let raw = value as? [String: Any] else { return [:] }
+    var result: [String: String] = [:]
+    for (key, value) in raw {
+        guard let text = value as? String, !text.isEmpty else { continue }
+        result[key] = text
+    }
+    return result
+}
+func loadLocaleStrings(directory: String?, locale: String) -> [String: String] {
+    guard let directory, !directory.isEmpty, validLocaleCode(locale) else { return [:] }
+    let url = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(locale).json")
+    guard let data = try? Data(contentsOf: url),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
+    if let declared = object["locale"] as? String, declared != locale { return [:] }
+    var strings = stringMap(object["messages"])
+    for (key, value) in stringMap(object["native"]) { strings[key] = value }
+    return strings
+}
+func loadLocaleStrings(directories: [String], locale: String) -> [String: String] {
+    for directory in directories {
+        let strings = loadLocaleStrings(directory: directory, locale: locale)
+        if !strings.isEmpty { return strings }
+    }
+    return [:]
+}
+let helperLanguage = normalizedLocale(argumentValue("--language"))
+let helperLocaleDirectories = argumentValues("--locale-dir")
+let localeStrings = loadLocaleStrings(directories: helperLocaleDirectories, locale: helperLanguage)
 let englishStrings: [String: String] = [
     "알 수 없는 앱": "Unknown app",
     "선택한 앱의 오디오를 찾을 수 없습니다": "Could not find audio for the selected app.",
@@ -29,7 +74,8 @@ let englishStrings: [String: String] = [
     "오디오 캡처 대상을 선택하세요": "Select an audio capture target.",
 ]
 func tr(_ source: String) -> String {
-    guard helperLanguage == "en" else { return source }
+    if let translated = localeStrings[source], !translated.isEmpty { return translated }
+    if helperLanguage.lowercased().hasPrefix("ko") { return source }
     return englishStrings[source] ?? source
 }
 

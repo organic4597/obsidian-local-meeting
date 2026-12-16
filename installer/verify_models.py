@@ -1,6 +1,7 @@
 """Offline load checks, separate processes to avoid keeping multiple models in memory."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -8,6 +9,9 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('local_meeting_installer_i18n', HERE / 'i18n.py')
 i18n = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(i18n)
+locale_dirs = [Path(value) for value in os.environ.get('LOCAL_MEETING_LOCALE_DIR', '').split(os.pathsep) if value]
+if locale_dirs:
+    i18n.configure(locale_dirs)
 i18n.set_language(i18n.detect_language())
 t = i18n.t
 

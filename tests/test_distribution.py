@@ -25,4 +25,8 @@ class DistributionTests(unittest.TestCase):
      'support/native/Local Meeting Audio.app/Contents/Resources/ko.lproj/InfoPlist.strings',
      'installer/i18n.py',
      'installer/locales/en.json',
+     'support/locales/en.json',
+     'support/locales/ko.json',
+     'locales/en.json',
+     'locales/ko.json',
     ]:self.assertIn(expected,names)

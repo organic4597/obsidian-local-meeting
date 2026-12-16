@@ -1,0 +1,12 @@
+{
+  "locale": "ko",
+  "label": "한국어",
+  "asr": {
+    "code": "ko",
+    "name": "Korean"
+  },
+  "messages": {},
+  "worker": {},
+  "installer": {},
+  "native": {}
+}

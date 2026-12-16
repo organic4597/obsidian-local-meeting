@@ -2,9 +2,9 @@
 import numpy as np
 
 try:
-    from .i18n import language_name
+    from .i18n import language_code,language_name
 except ImportError:
-    from i18n import language_name
+    from i18n import language_code,language_name
 
 
 class StreamingPhrase:
@@ -56,7 +56,7 @@ class GrowingPhrase:
         self.start = start
         self.until = start
         self.transcript_mode = transcript_mode
-        self.language = language
+        self.language = language_code(language)
         self.rewrites = 0
         self.last_text = ''
         self.last_words = []
