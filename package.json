@@ -4,12 +4,13 @@
   "author": "organic4597",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "build": "npm run build:locales && tsc --noEmit && node esbuild.config.mjs",
     "test": "tsx --test tests/*.test.ts",
     "check": "npm run build && npm test && npm run test:worker",
     "test:worker": ".venv/bin/python -m unittest discover -s tests -p 'test_*.py'",
-    "package:distribution": "python3 scripts/package_distribution.py --output dist/distribution",
-    "lint:community": "eslint ."
+    "package:distribution": "npm run build:locales && python3 scripts/package_distribution.py --output dist/distribution",
+    "lint:community": "eslint .",
+    "build:locales": "node scripts/build_locales.mjs"
   },
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.15",
