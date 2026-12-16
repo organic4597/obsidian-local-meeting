@@ -178,6 +178,9 @@ class RuntimeInstallerTests(unittest.TestCase):
         self.assertIn('절대 경로', korean.stderr)
         forced = run({'LANG': 'ko_KR.UTF-8', 'LC_ALL': '', 'LOCAL_MEETING_LANG': 'en'})
         self.assertIn('The install path must be absolute.', forced.stderr)
+        source = command.read_text()
+        self.assertIn('지원 파일과 설치기를 확인했습니다.', source)
+        self.assertIn('Verified support files and installer.', source)
 
 if __name__ == '__main__':
     unittest.main()

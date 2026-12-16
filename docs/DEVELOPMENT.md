@@ -55,6 +55,7 @@ npm run check
 ## 다국어 로케일과 영어 처리 경로
 
 - `src/i18n.ts`: `Locale='ko'|'en'`, 활성 로케일, `t()`/`tf()`/`tLocale()`, 영어 카탈로그 `src/i18n/en.ts`. 설정 `locale`은 UI·명령·알림·노트·AI 입력에 공통 적용됩니다.
+- `src/support-files.ts`: 로케일 워커·native 파일은 하나의 호환 지원 트리에서만 해석합니다. `worker/i18n.py`와 `worker/locales/en.json`이 없는 이전 지원 패키지만 있으면 설치 안내를 표시해 이전 워커와 새 로케일 파일이 섞이지 않게 합니다.
 - `src/ai-presets.ts`·`src/ai-skills.ts`: 로케일별 내장 프리셋/스킬 팩토리. 사용자가 수정한 프리셋과 사용자 정의 프리셋은 보존하고, 수정하지 않은 내장 프리셋만 전환합니다.
 - `worker/i18n.py`·`worker/locales/en.json`: 워커 사용자 메시지 카탈로그. 새 세션은 `pipeline.json.language`에 로케일을 기록하고 `WorkerBridge`가 `--language`로 전달합니다. 언어가 없는 기존 세션은 `ko`로 처리합니다.
 - `native/SystemAudioBridge.swift`·`native/CalendarBridge.swift`: `--language` 또는 요청 JSON `language`로 오류를 선택합니다. `calendar-bridge-en`과 `en.lproj`/`ko.lproj` 권한 리소스를 빌드합니다.
@@ -106,7 +107,7 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 - `main`: 정식 배포 기준 브랜치 (PR 및 CI 통과 필수)
 - `develop`: 개발 통합 브랜치
 - `release/<버전>`: 릴리즈 준비 브랜치
-- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.20.0`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
+- `<X.Y.Z>` 태그(Obsidian 커뮤니티 스토어 규격에 따라 `v` 접두사 없이 `manifest.json` 버전과 동일, 예: `0.20.1`) 푸시 시 `.github/workflows/release.yml`이 버전 일치(`manifest.json`, `package.json`, `versions.json`)를 자동 검증한 뒤 GitHub Release를 발행합니다.
   - 선택적으로 저장소 Secrets에 Apple Developer 서명 자격정보(`APPLE_SIGNING_IDENTITY` 등)를 등록하면 Developer ID 서명 단계가 활성화됩니다. Secrets가 없으면 ad-hoc 서명을 사용합니다.
   - 현재 워크플로에는 `notarytool`·스테이플링·`spctl --assess`가 없습니다. 따라서 Apple 공증과 Gatekeeper 경고 제거는 아직 완료되지 않았으며, 설치 문서의 우클릭→열기 안내가 계속 필요합니다.
 

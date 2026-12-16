@@ -52,7 +52,11 @@ if ! /usr/bin/shasum -a 256 -c BUNDLE-SHA256SUMS.txt >/dev/null 2>&1; then
   exit 1
 fi
 if [ "$dry_run" -eq 1 ]; then
-  printf 'Verified support files and installer. Destination: %s\n' "$target_root"
+  if [ "$ui_lang" = "en" ]; then
+    printf 'Verified support files and installer. Destination: %s\n' "$target_root"
+  else
+    printf '지원 파일과 설치기를 확인했습니다. 설치 위치: %s\n' "$target_root"
+  fi
   exit 0
 fi
 if [ "$non_interactive" -eq 0 ]; then
