@@ -1545,7 +1545,10 @@
     "새 화자 ": "New Speaker ",
     "필요한 항목: {0}": "Required: {0}",
     "{n}개": "{n}",
-    "구체적 실행 과제": "Concrete action item"
+    "구체적 실행 과제": "Concrete action item",
+    "설치된 로컬 지원 패키지({installed})가 현재 플러그인({required})과 호환되지 않습니다. GitHub 릴리즈의 별도 설치 도구로 지원 패키지를 다시 설치한 뒤 시도하세요.": "The installed local support package ({installed}) is incompatible with this plugin ({required}). Reinstall the support package with the separate installer from GitHub Releases, then try again.",
+    "설치 안내": "Installation guide",
+    "로컬 지원 패키지 업데이트가 필요합니다 (현재 {installed}). 플러그인 {required}에 맞는 지원 패키지를 GitHub 릴리즈의 별도 설치 도구로 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.": "A local support package update is required (currently {installed}). Install the support package for plugin {required} with the separate installer from GitHub Releases, then reconnect. The plugin does not install it automatically."
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",

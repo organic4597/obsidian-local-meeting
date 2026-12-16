@@ -1,7 +1,7 @@
 {
   "id": "local-meeting",
   "name": "Local Meeting",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "minAppVersion": "1.13.0",
   "description": "Local Korean and English meeting transcription with durable audio queues and editable speaker names.",
   "author": "organic4597",
