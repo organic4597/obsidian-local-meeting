@@ -96,9 +96,9 @@
 - Consumes: all exports from `src/asr-bundle.ts`; `requestUrl` from `obsidian`.
 - Produces: `LocalMeeting.localBundleStatus`, `LocalMeeting.localBundleMessage`, `LocalMeeting.openBundleInstall()`, `LocalMeeting.checkBundleNotice()`.
 
-- [ ] Add `bundlePromptDismissed:string` to `Settings`/`DEFAULT` (empty default).
+- [ ] Store dismissal with `App.loadLocalStorage`/`saveLocalStorage` under `local-meeting.bundleNoticeDismissed` (never in synced `data.json`).
 - [ ] Implement `localBundleStatus` combining `supportStatus`, `localRuntimeMissing`, `readInstalledBundle(homedir())`, and a cached `latestBundleManifest` fetched once per load. `localBundleMessage` uses `bundleMessage`. `openBundleInstall()` opens `BUNDLE_RELEASES_URL` (or validated `latest.asset.url`).
-- [ ] Implement `checkBundleNotice()`: if state is `installed`/`unknown`, return. Key = `${state}:${requiredVersion}`; if `settings.bundlePromptDismissed === key`, return. Show a `Modal` with title, message, asset name/size when known, and buttons `설치 안내`/`업데이트 안내` (opens link) and `나중에` (stores key, saves data). No automatic download.
+- [ ] Implement `checkBundleNotice()`: if state is `installed`/`unknown`, return. Key = `${state}:${requiredVersion}`; if `settings.bundlePromptDismissed === key`, return. Show a `Modal` with title, message, asset name/size when known, and buttons `설치 안내`/`업데이트 안내` (opens link) and `나중에` (stores key in local storage). No automatic download.
 - [ ] Call `checkBundleNotice()` from `onLayoutReady` after existing writes, catch errors so startup never fails.
 - [ ] Update `MeetingSettingsHost` with `localBundleMessage`, `localBundleNeedsInstall`, `openBundleInstall()`. In the `음성 처리 엔진` row use the unified message and show the install/update button when needed; keep reconnect.
 - [ ] Add all new Korean source strings to `locales/en.json` with matching placeholders.
