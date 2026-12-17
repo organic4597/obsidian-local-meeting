@@ -1,6 +1,8 @@
 # 구현 상태와 설치 검증
 
-기준일: 2026-12-16. 현재 정식 버전은 **0.21.1**이며, 현재 로드맵과 잔여 과제는 [road_map.md](../road_map.md)를 따른다. 최신 자동 검증은 TypeScript **277건**, Python **165건**, `npm run lint:community` 오류·경고 **0건**이다. 시스템·앱 캡처의 16kHz 필기 시계 진단과 사용자 필기 시점 연결 회귀 검사, 한국어/영어 로케일·ASR·AI·노트·워커·native·설치기 검사를 포함한다. 최신 릴리스는 [0.21.1 GitHub Release](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.21.1)에서 확인한다.
+기준일: 2026-12-17. 현재 정식 버전은 **0.22.0**이며, 현재 로드맵과 잔여 과제는 [road_map.md](../road_map.md)를 따른다. 최신 자동 검증은 TypeScript **283건**, Python **167건**, `npm run lint:community` 오류·경고 **0건**이다. 시스템·앱 캡처의 16kHz 필기 시계 진단과 사용자 필기 시점 연결 회귀 검사, 한국어/영어 로케일·ASR·AI·노트·워커·native·설치기 검사를 포함한다. 최신 릴리스는 [0.22.0 GitHub Release](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.22.0)에서 확인한다.
+
+0.22.0은 ASR·화자 분석 번들의 설치 상태를 플러그인이 감지해 설치/업데이트 팝업과 GitHub Releases 링크를 제공한다. 릴리스의 `asr-diarization-bundle.json`이 번들 버전·아카이브 크기·SHA-256·설치 위치·모델 리비전을 제공하며, 설치 영수증과 지원 파일·런타임 상태를 함께 확인한다. 모델 가중치는 번들에 포함하지 않고 플러그인 자동 설치도 하지 않는다. 릴리스 확인이 실패하거나 오프라인이면 정상 로컬 설치를 미설치로 오인하지 않는다.
 
 P1-4 구현 브랜치 `feature/source-separated-capture`를 `develop`에 병합하고 0.19.0 릴리스에 포함했다. 0.20.0은 `feature/i18n-multilingual`에서 설정 언어 전환, 영어 ASR·AI·노트·워커·native·설치기를 추가했고, 0.20.1은 이전 지원 워커와 새 로케일 파일이 섞이는 업그레이드 경로를 수정했고, 0.21.0은 `locales/<code>.json` 자동 발견으로 새 언어를 파일 추가만으로 확장할 수 있게 했고, 0.21.1은 플러그인만 업데이트한 사용자에게 구버전 지원 패키지의 업데이트 필요 여부와 설치 안내를 명확히 표시한다. 실제 Obsidian에서 영어 UI·명령·테스트 WAV 전사, 시스템/앱 캡처, 영어 ASR, 2인 화자 분리, 캘린더 helper, 설치기 dry-run을 확인했다. 실제 GUI·권한·앱별 녹음·영어 음성/AI·30~60분 E2E는 남아 있다. 현재 승인된 신규 작업은 [소스 분리 캡처·시각적 앱 선택 설계](superpowers/specs/2026-12-15-source-separated-capture-design.md)와 [로드맵 검증 설계](superpowers/plans/2026-12-15-roadmap-verification.md)를 따른다.
 
