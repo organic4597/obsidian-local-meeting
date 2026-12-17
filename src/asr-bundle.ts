@@ -18,11 +18,12 @@ export interface BundleManifest {
   id:'asr-diarization';
   version:string;
   pluginVersion:string;
+  recipeId:string;
   asset:BundleAsset;
   installLocation:string;
   models:{asr:BundleModel;diarization:BundleModel};
 }
-export interface InstalledBundle {version:string;pluginVersion?:string;}
+export interface InstalledBundle {version:string;pluginVersion?:string;recipeId?:string;}
 export type BundleState='missing'|'outdated'|'incompatible'|'installed'|'unknown';
 export interface BundleStatus {state:BundleState;required:string;installed?:string;manifest?:BundleManifest;}
 export type BundleTransport=(url:string)=>Promise<{status:number;text:string}>;
@@ -51,8 +52,8 @@ function model(value:unknown):BundleModel|null{
 /** Validate the release metadata before it can influence UI or links. */
 export function parseBundleManifest(value:unknown):BundleManifest|null{
   if(!isObject(value)||value.schemaVersion!==1||value.id!=='asr-diarization')return null;
-  const version=text(value.version),pluginVersion=text(value.pluginVersion);
-  if(!SEMVER.test(version)||!SEMVER.test(pluginVersion))return null;
+  const version=text(value.version),pluginVersion=text(value.pluginVersion),recipeId=text(value.recipeId);
+  if(!SEMVER.test(version)||!SEMVER.test(pluginVersion)||!recipeId)return null;
   const asset=isObject(value.asset)?value.asset:{};
   const name=text(asset.name),sha256=text(asset.sha256),url=asset.url;
   if(!name||name.includes('/')||name.includes('\\')||!name.endsWith('.zip'))return null;
@@ -63,7 +64,7 @@ export function parseBundleManifest(value:unknown):BundleManifest|null{
   const models=isObject(value.models)?value.models:{};
   const asr=model(models.asr),diarization=model(models.diarization);
   if(!asr||!diarization)return null;
-  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
+  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
 }
 
 /** Read the receipt written only after a complete, healthy installer run. */
@@ -73,9 +74,9 @@ export function readInstalledBundle(home:string):InstalledBundle|null{
     if(!isObject(raw))return null;
     const recipe=isObject(raw.recipe)?raw.recipe:{};
     const version=text(raw.bundleVersion)||text(recipe.bundleVersion);
-    const pluginVersion=text(raw.version);
-    if(!version&&!pluginVersion)return null;
-    return {version,...(pluginVersion?{pluginVersion}:{})};
+    const pluginVersion=text(raw.version),recipeId=text(recipe.id);
+    if(!version&&!pluginVersion&&!recipeId)return null;
+    return {version,...(pluginVersion?{pluginVersion}:{}),...(recipeId?{recipeId}:{})};
   }catch{return null;}
 }
 
@@ -95,11 +96,17 @@ export function resolveBundleStatus(input:BundleStatusInput):BundleStatus{
   if(input.support.state==='missing'||input.runtimeMissing.length)return {state:'missing',required,...(installed?{installed}:{}),...(manifest?{manifest}:{})};
   if(input.support.state==='outdated')return {state:'outdated',required,...(installed?{installed}:{}),...(manifest?{manifest}:{})};
   if(input.support.state==='incompatible')return {state:'incompatible',required,...(installed?{installed}:{}),...(manifest?{manifest}:{})};
-  if(input.latest&&input.installed?.version){
-    const comparison=compareSemver(input.installed.version,input.latest.version);
-    if(comparison<0)return {state:'outdated',required,installed:input.installed.version,manifest:input.latest};
-    if(comparison>0)return {state:'incompatible',required,installed:input.installed.version,manifest:input.latest};
-    return {state:'installed',required,installed:input.installed.version,manifest:input.latest};
+  if(input.latest&&input.installed){
+    const current=input.installed;
+    if(current.version){
+      const comparison=compareSemver(current.version,input.latest.version);
+      if(comparison!==0)return {state:comparison<0?'outdated':'incompatible',required,installed:current.version,manifest:input.latest};
+      if(current.recipeId&&current.recipeId!==input.latest.recipeId)return {state:'outdated',required,installed:current.version,manifest:input.latest};
+      return {state:'installed',required,installed:current.version,manifest:input.latest};
+    }
+    // Legacy receipts have no bundleVersion. Their recipe id still identifies
+    // whether the ASR/diarization contents are current.
+    if(current.recipeId&&current.recipeId!==input.latest.recipeId)return {state:'outdated',required,installed:current.recipeId,manifest:input.latest};
   }
   // A healthy install without release metadata must not be reported as missing.
   const state:BundleState=input.installed?.version&&!input.latest?'unknown':'installed';

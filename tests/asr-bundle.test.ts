@@ -11,6 +11,7 @@ const manifest:BundleManifest={
   id:'asr-diarization',
   version:'1.0.0',
   pluginVersion:'0.22.0',
+  recipeId:'macos-arm64-py311-transcribe2-community1-r1',
   asset:{
     name:'local-meeting-support-0.22.0-macos-arm64.zip',
     size:12345,
@@ -32,6 +33,7 @@ test('manifest validation accepts the published shape and rejects unsafe or malf
     (value:any)=>value.schemaVersion=2,
     (value:any)=>value.id='other',
     (value:any)=>value.version='1.0',
+    (value:any)=>delete value.recipeId,
     (value:any)=>value.asset.size=0,
     (value:any)=>value.asset.sha256='A'.repeat(64),
     (value:any)=>value.asset.name='../bundle.zip',
@@ -56,7 +58,7 @@ test('installed bundle receipt is read without trusting malformed or missing fil
     await writeFile(file,'not json');
     assert.equal(readInstalledBundle(root),null);
     await writeFile(file,JSON.stringify({schemaVersion:1,version:'0.21.1',recipe:{id:'legacy'}}));
-    assert.deepEqual(readInstalledBundle(root),{version:'',pluginVersion:'0.21.1'});
+    assert.deepEqual(readInstalledBundle(root),{version:'',pluginVersion:'0.21.1',recipeId:'legacy'});
     await writeFile(file,JSON.stringify({schemaVersion:1,version:'0.22.0',recipe:{bundleVersion:'1.0.0'}}));
     assert.deepEqual(readInstalledBundle(root),{version:'1.0.0',pluginVersion:'0.22.0'});
     await writeFile(file,JSON.stringify({schemaVersion:1,version:'0.22.0',bundleVersion:'1.1.0',recipe:{bundleVersion:'1.0.0'}}));
@@ -70,6 +72,8 @@ test('bundle state distinguishes missing, outdated, incompatible, installed, and
   assert.deepEqual(resolveBundleStatus({...base,support:{state:'outdated',required:'0.22.0',installed:'0.20.1'}}),{state:'outdated',required:'0.22.0',installed:'0.20.1'});
   assert.equal(resolveBundleStatus({...base,support:{state:'incompatible',required:'0.22.0',installed:'0.23.0'}}).state,'incompatible');
   assert.equal(resolveBundleStatus({...base,latest:manifest}).state,'installed','a healthy legacy install must not be forced to reinstall');
+  assert.equal(resolveBundleStatus({...base,installed:{version:'',pluginVersion:'0.21.1',recipeId:manifest.recipeId},latest:manifest}).state,'installed');
+  assert.equal(resolveBundleStatus({...base,installed:{version:'',pluginVersion:'0.21.1',recipeId:'old-recipe'},latest:manifest}).state,'outdated');
   assert.equal(resolveBundleStatus({...base,installed:{version:'1.0.0',pluginVersion:'0.22.0'},latest:{...manifest,version:'1.1.0'}}).state,'outdated');
   assert.equal(resolveBundleStatus({...base,installed:{version:'2.0.0',pluginVersion:'0.22.0'},latest:manifest}).state,'incompatible');
   assert.equal(resolveBundleStatus({...base,installed:{version:'1.0.0',pluginVersion:'0.22.0'},latest:manifest}).state,'installed');

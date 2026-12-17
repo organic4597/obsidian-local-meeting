@@ -14,6 +14,7 @@ def bundle_manifest(version,archive,recipe,repository=REPOSITORY):
         'id':'asr-diarization',
         'version':recipe['bundleVersion'],
         'pluginVersion':version,
+        'recipeId':recipe['id'],
         'asset':{
             'name':archive.name,
             'size':archive.stat().st_size,

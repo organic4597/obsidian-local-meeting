@@ -43,7 +43,7 @@ class BundleManifestTests(unittest.TestCase):
  def test_manifest_pins_release_asset_and_models(self):
   with tempfile.TemporaryDirectory(prefix='lm-bundle-manifest-') as tmp:
    root=Path(tmp); archive=root/'local-meeting-support-0.22.0-macos-arm64.zip'; archive.write_bytes(b'bundle')
-   recipe={'bundleVersion':'1.0.0','models':{
+   recipe={'bundleVersion':'1.0.0','id':'macos-arm64-py311-transcribe2-community1-r1','models':{
     'asr':{'repo':'mlx-community/cohere-transcribe-2.0-8bit','revision':'a'*40},
     'community':{'repo':'pyannote/speaker-diarization-community-1','revision':'b'*40},
    }}
@@ -52,6 +52,7 @@ class BundleManifestTests(unittest.TestCase):
    self.assertEqual(manifest['id'],'asr-diarization')
    self.assertEqual(manifest['version'],'1.0.0')
    self.assertEqual(manifest['pluginVersion'],'0.22.0')
+   self.assertEqual(manifest['recipeId'],'macos-arm64-py311-transcribe2-community1-r1')
    self.assertEqual(manifest['asset'],{
     'name':archive.name,
     'size':archive.stat().st_size,
