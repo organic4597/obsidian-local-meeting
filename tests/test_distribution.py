@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util,json,subprocess,sys,tempfile,unittest,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -16,6 +17,12 @@ class DistributionTests(unittest.TestCase):
    (root/'companion/support/worker/main.py').write_text('corrupt')
    probe=subprocess.run(['bash',str(command),'--dry-run'],capture_output=True,text=True)
    self.assertNotEqual(probe.returncode,0)
+   manifest=json.loads((root/result['bundleManifest']).read_text())
+   archive=root/result['supportArchive']
+   self.assertEqual(manifest['asset']['name'],archive.name)
+   self.assertEqual(manifest['asset']['size'],archive.stat().st_size)
+   self.assertEqual(manifest['asset']['sha256'],hashlib.sha256(archive.read_bytes()).hexdigest())
+   self.assertIn(result['bundleManifest'],(root/'SHA256SUMS.txt').read_text())
    with zipfile.ZipFile(root/result['supportArchive']) as z:
     self.assertIsNone(z.testzip())
     names=set(z.namelist())
@@ -30,3 +37,27 @@ class DistributionTests(unittest.TestCase):
      'locales/en.json',
      'locales/ko.json',
     ]:self.assertIn(expected,names)
+import hashlib
+
+class BundleManifestTests(unittest.TestCase):
+ def test_manifest_pins_release_asset_and_models(self):
+  with tempfile.TemporaryDirectory(prefix='lm-bundle-manifest-') as tmp:
+   root=Path(tmp); archive=root/'local-meeting-support-0.22.0-macos-arm64.zip'; archive.write_bytes(b'bundle')
+   recipe={'bundleVersion':'1.0.0','models':{
+    'asr':{'repo':'mlx-community/cohere-transcribe-2.0-8bit','revision':'a'*40},
+    'community':{'repo':'pyannote/speaker-diarization-community-1','revision':'b'*40},
+   }}
+   manifest=module.bundle_manifest('0.22.0',archive,recipe)
+   self.assertEqual(manifest['schemaVersion'],1)
+   self.assertEqual(manifest['id'],'asr-diarization')
+   self.assertEqual(manifest['version'],'1.0.0')
+   self.assertEqual(manifest['pluginVersion'],'0.22.0')
+   self.assertEqual(manifest['asset'],{
+    'name':archive.name,
+    'size':archive.stat().st_size,
+    'sha256':hashlib.sha256(b'bundle').hexdigest(),
+    'url':'https://github.com/organic4597/obsidian-local-meeting/releases/download/0.22.0/'+archive.name,
+   })
+   self.assertEqual(manifest['installLocation'],'~/Library/Application Support/obsidian-local-meeting/runtime')
+   self.assertEqual(manifest['models']['asr'],{'repo':'mlx-community/cohere-transcribe-2.0-8bit','revision':'a'*40})
+   self.assertEqual(manifest['models']['diarization'],{'repo':'pyannote/speaker-diarization-community-1','revision':'b'*40})

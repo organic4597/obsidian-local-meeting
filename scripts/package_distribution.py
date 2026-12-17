@@ -3,6 +3,29 @@
 import hashlib,json,shutil,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+REPOSITORY='organic4597/obsidian-local-meeting'
+BUNDLE_INSTALL_LOCATION='~/Library/Application Support/obsidian-local-meeting/runtime'
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def bundle_manifest(version,archive,recipe,repository=REPOSITORY):
+    archive=Path(archive)
+    return {
+        'schemaVersion':1,
+        'id':'asr-diarization',
+        'version':recipe['bundleVersion'],
+        'pluginVersion':version,
+        'asset':{
+            'name':archive.name,
+            'size':archive.stat().st_size,
+            'sha256':digest(archive),
+            'url':f'https://github.com/{repository}/releases/download/{version}/{archive.name}',
+        },
+        'installLocation':BUNDLE_INSTALL_LOCATION,
+        'models':{
+            'asr':{key:recipe['models']['asr'][key] for key in ('repo','revision')},
+            'diarization':{key:recipe['models']['community'][key] for key in ('repo','revision')},
+        },
+    }
 def package(output):
     version=json.loads((ROOT/'manifest.json').read_text())['version']
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
@@ -42,9 +65,13 @@ def package(output):
         assert z.testzip() is None
         assert (z.getinfo(script.name).external_attr>>16)&0o111
         assert not any(Path(n).suffix in ['.wav','.sqlite','.safetensors','.gguf','.map'] or Path(n).name in ['data.json','local-runtime.json','token'] for n in z.namelist())
-    files=[*sorted(store.iterdir()),archive]
+    recipe=json.loads((ROOT/'installer/recipe.json').read_text())
+    manifest=bundle_manifest(version,archive,recipe)
+    manifest_path=output/'asr-diarization-bundle.json'
+    manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
+    files=[*sorted(store.iterdir()),archive,manifest_path]
     (output/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(output).as_posix()+'\n' for p in files))
-    return {'version':version,'communityAssets':[p.name for p in sorted(store.iterdir())],'supportArchive':archive.name,'modelWeightsBundled':False}
+    return {'version':version,'communityAssets':[p.name for p in sorted(store.iterdir())],'supportArchive':archive.name,'bundleManifest':manifest_path.name,'modelWeightsBundled':False}
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);args=parser.parse_args();print(json.dumps(package(args.output),indent=2))

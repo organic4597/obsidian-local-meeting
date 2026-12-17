@@ -5,6 +5,7 @@ import {desktopShell} from './desktop-shell';
 import {jsonObject} from './json-value';
 import {AudioOption,normalizeAudioOptions} from './audio-apps';
 import {supportFile,supportStatus} from './support-files';
+import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus} from './asr-bundle';
 import {discoverRuntime,rememberRuntime,missingRuntime,runtimeLabels,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
 import {AIPresetMode,DEFAULT_AI_PRESETS,PresetSelectionMeta,SummaryPreset,localizeBuiltInPresets,normalizeAIPresets,presetContentHash,presetProfile,resetBuiltInPreset as resetBuiltInPresetList,resolveEffectivePreset} from './ai-presets';
@@ -16,7 +17,7 @@ import {createMeetingNote,meetingFolder,meetingNoteHeader,NotePreparation} from 
 import {CorrectionCandidates} from './correction-candidates';
 import {Transaction} from '@codemirror/state';
 import {noteClock,timeNoteDocument,timedNotes} from './note-timing';
-import {MarkdownView,FileSystemAdapter,Notice,Plugin,Setting,TFile,Modal,normalizePath,setIcon,editorInfoField,TFolder} from 'obsidian';
+import {MarkdownView,FileSystemAdapter,Notice,Plugin,Setting,TFile,Modal,normalizePath,setIcon,editorInfoField,TFolder,requestUrl} from 'obsidian';
 import {existsSync,readFileSync} from 'node:fs';
 import {processSupervisor} from './ipc/process-supervisor';
 import {join,isAbsolute,dirname,basename} from 'node:path';
@@ -56,9 +57,9 @@ import {scanIncompleteSessions} from './recovery-scan';
 import {ErrorLogStore} from './error-log';
 import {DEFAULT_LOCALE,Locale,configureLocales,getLocale,intlLocale,isGeneratedSpeakerName,isLocale,setLocale as applyLocale,tLocale} from './i18n';
 
-interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
+interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;bundlePromptDismissed:string;}
 const SUPPORT_REQUIRED=['worker/main.py','worker/dictionary.py','worker/recording.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json'] as const;
-const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
+const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:'',bundlePromptDismissed:''};
 export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS)};
   meeting?:Meeting;
@@ -71,7 +72,7 @@ export default class LocalMeeting extends Plugin {
   private activeWorkerStages=new Map<string,Set<string>>();private postprocessModalRefresh?:()=>void;private ribbonIcon?:HTMLElement;
   private standalonePresetModes=new Map<string,AIPresetMode>();private activeSyncChain:Promise<unknown>=Promise.resolve();private aiProgressListeners=new Set<()=>void>();
   private aiSkillWrites:Promise<unknown>=Promise.resolve();
-  private auth!:ChatGPTAuth;private summaryBusy=false;private errorNotices=new Map<string,number>();
+  private auth!:ChatGPTAuth;private summaryBusy=false;private errorNotices=new Map<string,number>();private bundleManifest:BundleManifest|null=null;
   private editors!:MeetingEditors;
   private writes:Promise<unknown>=Promise.resolve();
   private status!:HTMLElement;
@@ -148,7 +149,7 @@ export default class LocalMeeting extends Plugin {
     this.addSettingTab(new MeetingSettings(this.app,this));
     this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.refresh();this.activeSyncChain=this.activeSyncChain.then(()=>this.syncMeetingToActiveFile()).catch(e=>this.logError('active-sync',e,undefined,'warn'));}));
     this.registerEvent(this.app.workspace.on('layout-change',()=>this.refresh()));
-    this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();}).catch(error=>this.showError(String(error)));});
+    this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();}).catch(error=>this.showError(String(error)));void this.checkBundleNotice();});
     this.status=this.addStatusBarItem();this.createOverlay();this.refresh();
     this.registerEvent(this.app.workspace.on('editor-change',(editor,info)=>{
       const meeting=this.meeting;if(!meeting||info.file?.path!==meeting.note)return;
@@ -415,7 +416,32 @@ export default class LocalMeeting extends Plugin {
   get localSupportStatus(){const adapter=this.app.vault.adapter as FileSystemAdapter;return supportStatus(join(adapter.getBasePath(),this.manifest.dir!),homedir(),this.manifest.version,SUPPORT_REQUIRED);}
   get localSupportMissing(){return this.localSupportStatus.state!=='ok';}
   get localSupportMessage(){const status=this.localSupportStatus;if(status.state==='ok')return '';if(status.state==='outdated')return i18nT('로컬 지원 패키지 업데이트가 필요합니다 (현재 {installed}). 플러그인 {required}에 맞는 지원 패키지를 GitHub 릴리즈의 별도 설치 도구로 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.',{required:status.required,installed:status.installed??''});if(status.state==='incompatible')return i18nT('설치된 로컬 지원 패키지({installed})가 현재 플러그인({required})과 호환되지 않습니다. GitHub 릴리즈의 별도 설치 도구로 지원 패키지를 다시 설치한 뒤 시도하세요.',{required:status.required,installed:status.installed??''});return i18nT('로컬 지원 패키지가 없습니다. GitHub 설치 안내에 따라 별도 지원 패키지를 설치한 뒤 다시 시도하세요. 플러그인이 자동으로 설치하지는 않습니다.');}
-  openSupportInstall(){void desktopShell().openExternal('https://github.com/organic4597/obsidian-local-meeting/releases/latest');}
+  openSupportInstall(){void desktopShell().openExternal(BUNDLE_RELEASES_URL);}
+  get localBundleStatus():BundleStatus{return resolveBundleStatus({pluginVersion:this.manifest.version,support:this.localSupportStatus,runtimeMissing:this.localRuntimeMissing,installed:readInstalledBundle(homedir()),latest:this.bundleManifest});}
+  get localBundleNeedsInstall(){const state=this.localBundleStatus.state;return state==='missing'||state==='outdated'||state==='incompatible';}
+  get localBundleMessage(){const support=this.localSupportStatus;if(support.state==='missing')return bundleMessage({state:'missing',required:support.required});if(this.localSupportMissing)return this.localSupportMessage;const missing=this.localRuntimeMissing;if(missing.length)return i18nT('ASR·화자 분석 실행 환경이 완료되지 않았습니다. 필요한 항목: {items}. 번들 설치 도구를 실행한 뒤 다시 연결하세요.',{items:missing.map(key=>runtimeLabels(this.settings.locale)[key]).join(' · ')});return bundleMessage(this.localBundleStatus);}
+  openBundleInstall(){void desktopShell().openExternal(BUNDLE_RELEASES_URL);}
+  async checkBundleNotice(){
+    try{
+      let status=this.localBundleStatus;
+      if(status.state==='installed'||status.state==='unknown'){
+        this.bundleManifest=await fetchBundleManifest(async url=>{const response=await requestUrl({url,method:'GET',throw:false});return {status:response.status,text:response.text};});
+        status=this.localBundleStatus;
+      }
+      if(status.state==='installed'||status.state==='unknown')return;
+      const key=`${status.state}:${status.required}`;
+      if(this.settings.bundlePromptDismissed===key)return;
+      const modal=new Modal(this.app);
+      modal.setTitle(status.state==='outdated'?i18nT('ASR·화자 분석 번들 업데이트'):i18nT('ASR·화자 분석 번들 설치'));
+      modal.contentEl.createEl('p',{text:this.localBundleMessage});
+      if(status.manifest)modal.contentEl.createEl('p',{text:i18nT('번들 버전 {version} · 크기 {size} · 설치 위치 {location}',{version:status.manifest.version,size:formatBytes(status.manifest.asset.size),location:status.manifest.installLocation}),cls:'lm-hint'});
+      modal.contentEl.createEl('p',{text:i18nT('플러그인은 설치 코드를 내려받거나 실행하지 않습니다. GitHub Releases에서 번들을 받은 뒤 안내에 따라 설치하세요.'),cls:'lm-hint'});
+      const actions=modal.contentEl.createDiv({cls:'lm-form-actions'});
+      actions.createEl('button',{text:i18nT('다운로드 페이지 열기')}).addEventListener('click',()=>{this.openBundleInstall();modal.close();});
+      actions.createEl('button',{text:i18nT('나중에')}).addEventListener('click',()=>{this.settings.bundlePromptDismissed=key;void this.saveData(this.settings);modal.close();});
+      modal.open();
+    }catch{/* A notice must never block startup or recording. */}
+  }
   get localRuntimeMissing(){return missingRuntime(this.settings,{diarizationEnabled:this.settings.diarizationEnabled});}
   async connectLocalRuntime(){
     if(this.bridge||this.summaryBusy||this.transitioning)throw new Error(i18nT('진행 중인 회의 처리가 끝난 뒤 다시 연결하세요.'));

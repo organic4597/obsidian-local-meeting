@@ -1548,7 +1548,18 @@
     "구체적 실행 과제": "Concrete action item",
     "설치된 로컬 지원 패키지({installed})가 현재 플러그인({required})과 호환되지 않습니다. GitHub 릴리즈의 별도 설치 도구로 지원 패키지를 다시 설치한 뒤 시도하세요.": "The installed local support package ({installed}) is incompatible with this plugin ({required}). Reinstall the support package with the separate installer from GitHub Releases, then try again.",
     "설치 안내": "Installation guide",
-    "로컬 지원 패키지 업데이트가 필요합니다 (현재 {installed}). 플러그인 {required}에 맞는 지원 패키지를 GitHub 릴리즈의 별도 설치 도구로 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.": "A local support package update is required (currently {installed}). Install the support package for plugin {required} with the separate installer from GitHub Releases, then reconnect. The plugin does not install it automatically."
+    "로컬 지원 패키지 업데이트가 필요합니다 (현재 {installed}). 플러그인 {required}에 맞는 지원 패키지를 GitHub 릴리즈의 별도 설치 도구로 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.": "A local support package update is required (currently {installed}). Install the support package for plugin {required} with the separate installer from GitHub Releases, then reconnect. The plugin does not install it automatically.",
+    "ASR·화자 분석 실행 환경이 완료되지 않았습니다. 필요한 항목: {items}. 번들 설치 도구를 실행한 뒤 다시 연결하세요.": "The ASR and speaker-diarization runtime is not ready. Required: {items}. Run the bundle installer, then reconnect.",
+    "ASR·화자 분석 번들 업데이트": "ASR + speaker-diarization bundle update",
+    "ASR·화자 분석 번들 설치": "Install the ASR + speaker-diarization bundle",
+    "번들 버전 {version} · 크기 {size} · 설치 위치 {location}": "Bundle version {version} · Size {size} · Install location {location}",
+    "플러그인은 설치 코드를 내려받거나 실행하지 않습니다. GitHub Releases에서 번들을 받은 뒤 안내에 따라 설치하세요.": "The plugin does not download or run installation code. Download the bundle from GitHub Releases and follow the setup instructions.",
+    "다운로드 페이지 열기": "Open download page",
+    "나중에": "Later",
+    "설치·업데이트 안내": "Install / update guide",
+    "ASR·화자 분석 번들이 설치되지 않았거나 완료되지 않았습니다. GitHub Releases에서 번들을 내려받아 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.": "The ASR + speaker-diarization bundle is not installed or is incomplete. Download and install it from GitHub Releases, then reconnect. The plugin does not install it automatically.",
+    "ASR·화자 분석 번들 업데이트가 필요합니다 (현재 {installed}). 새 버전 {required}을 GitHub Releases에서 내려받아 설치하세요. 플러그인이 자동으로 설치하지는 않습니다.": "An ASR + speaker-diarization bundle update is required (installed {installed}). Download and install version {required} from GitHub Releases. The plugin does not install it automatically.",
+    "설치된 ASR·화자 분석 번들({installed})이 현재 플러그인과 호환되지 않습니다. GitHub Releases에서 번들 {required}을 다시 설치하세요. 플러그인이 자동으로 설치하지는 않습니다.": "The installed ASR + speaker-diarization bundle ({installed}) is incompatible with this plugin. Install bundle {required} again from GitHub Releases. The plugin does not install it automatically."
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",
