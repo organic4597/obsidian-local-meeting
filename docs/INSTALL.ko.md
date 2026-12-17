@@ -36,6 +36,8 @@ organic4597/obsidian-local-meeting
 
 [최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 목록 아래쪽의 소스 코드 압축 파일은 설치에 사용하지 않습니다.
 
+플러그인은 ASR·화자 분석 번들의 설치 상태를 자동으로 감지합니다. 번들이 없거나 이전 버전이면 시작할 때 설치/업데이트 안내 팝업과 다운로드 링크를 표시합니다. 팝업을 닫아도 **설정 → Local Meeting → 음성 처리 엔진**에서 같은 안내를 열 수 있습니다. 플러그인이 설치 코드를 내려받거나 실행하지는 않습니다.
+
 ### 화자별로 발언을 나누려면
 
 1. Hugging Face에 로그인하고 [Community-1 모델 페이지](https://huggingface.co/pyannote/speaker-diarization-community-1)에서 이용 조건을 확인한 뒤 **Agree and access repository**를 선택합니다.
@@ -111,6 +113,8 @@ bash "Install Local Meeting Support.command" --asr-only
 ## 업데이트와 설치 점검
 
 플러그인은 처음 설치한 방식으로 업데이트합니다. 음성 엔진은 새 릴리스의 지원 파일을 받아 설치 프로그램을 다시 실행하세요. 기존 설정과 회의록, 모델 캐시는 유지됩니다.
+
+각 릴리스의 `asr-diarization-bundle.json`은 플러그인이 읽는 번들 버전·아카이브 크기·SHA-256·설치 위치·모델 리비전 정보입니다. 플러그인은 이 정보로 업데이트 필요 여부를 확인하며, 파일을 자동으로 내려받지는 않습니다.
 
 설치 상태만 점검하려면 압축을 푼 폴더에서 다음 명령을 실행하세요.
 

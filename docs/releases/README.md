@@ -6,6 +6,7 @@ Git 커밋 및 검증 기록을 기준으로 소급 작성했습니다. [GitHub 
 
 0.16.0부터는 GitHub Release를 원본으로 링크합니다.
 
+- [0.22.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.22.0) — ASR·화자 분석 번들 설치/업데이트 감지 팝업과 릴리스 매니페스트
 - [0.21.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.21.1) — 구버전 지원 패키지 업데이트 안내와 설치 안내 버튼
 - [0.21.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.21.0) — 런타임 번역 파일 자동 발견과 언어 확장 기반
 - [0.20.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.20.1) — 이전 지원 워커와 로케일 파일 혼용 수정, 설치기 한국어 dry-run 문구 복구

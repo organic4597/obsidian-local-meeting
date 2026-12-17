@@ -130,6 +130,7 @@ jobs:
             dist/distribution/community/main.js
             dist/distribution/community/manifest.json
             dist/distribution/community/styles.css
+            dist/distribution/asr-diarization-bundle.json
 
       - name: Prepare release notes
         env:
@@ -146,6 +147,7 @@ jobs:
           2. **로컬 음성 엔진 설치 (최초 1회)**: 아래 첨부 파일에서 \`local-meeting-support-${VERSION}-macos-arm64.zip\`을 받아 압축을 푼 뒤, \`Install Local Meeting Support.command\`를 **우클릭 → 열기**로 실행
              - macOS "확인되지 않은 개발자" 경고가 뜨면 우클릭 → 열기(또는 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기)로 1회 허용해 주세요.
           3. **자동 연결**: Obsidian 설정 → Local Meeting → **자동으로 다시 연결** 클릭
+             - 플러그인이 ASR·화자 분석 번들의 설치/업데이트 상태를 감지해 안내합니다. 자동 설치는 하지 않습니다.
 
           자세한 설치·권한·문제 해결 안내는 [설치 가이드](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/INSTALL.ko.md)를 참고하세요.
 
@@ -154,11 +156,12 @@ jobs:
           ### Quick Install (English)
           1. Install the plugin via Obsidian Community Plugins or **BRAT** (\`organic4597/obsidian-local-meeting\`).
           2. Download \`local-meeting-support-${VERSION}-macos-arm64.zip\`, unzip it, and **Right-click → Open** \`Install Local Meeting Support.command\` (one-time).
-          3. Open **Obsidian → Settings → Local Meeting** and click **자동으로 다시 연결** (Auto-reconnect).
+          3. Open **Obsidian → Settings → Local Meeting** and click **자동으로 다시 연결** (Auto-reconnect). The plugin detects the ASR + speaker-diarization bundle and shows an install/update notice when needed; it never installs the bundle itself.
 
           ### Release Assets
           - \`main.js\`, \`manifest.json\`, \`styles.css\`: Obsidian Community Plugin / BRAT assets
-          - \`local-meeting-support-${VERSION}-macos-arm64.zip\`: User-run local runtime & model installer
+          - \`local-meeting-support-${VERSION}-macos-arm64.zip\`: User-run local runtime & model installer (ASR + speaker diarization)
+          - \`asr-diarization-bundle.json\`: Bundle version, archive size/SHA-256, install location, and model revisions for plugin detection
           - \`SHA256SUMS.txt\`: SHA-256 verification checksums
           EOF
 
@@ -176,6 +179,7 @@ jobs:
             "dist/distribution/community/manifest.json"
             "dist/distribution/community/styles.css"
             "dist/distribution/local-meeting-support-${VERSION}-macos-arm64.zip"
+            "dist/distribution/asr-diarization-bundle.json"
             "dist/distribution/SHA256SUMS.txt"
             --title "Obsidian Local Meeting ${TAG}"
             --notes-file "$RUNNER_TEMP/release-notes.md"
