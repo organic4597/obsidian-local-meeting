@@ -1,6 +1,6 @@
 # Local Meeting 개발 로드맵 (v0.16.0 → v1.0.0 개정판)
 
-> 기준일: 2026-12-16 · 기준 브랜치: `develop` (정식 공개본 `0.21.1` · 관리 계정: `organic4597`)
+> 기준일: 2026-12-17 · 기준 브랜치: `develop` (정식 공개본 `0.22.0` · 관리 계정: `organic4597`)
 >
 > 대상 환경: Apple Silicon macOS 15+ · Obsidian Desktop (1~2인 메인테이너 기준)
 >

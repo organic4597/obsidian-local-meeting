@@ -182,6 +182,9 @@ def model_health(runtime):
     if runtime.get('communityPython') and runtime.get('communityModel'):
         run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
 
+def bundle_receipt(version, recipe, runtime):
+    return {'schemaVersion': 1, 'version': version, 'bundleVersion': recipe.get('bundleVersion', ''), 'recipe': recipe, 'runtime': runtime}
+
 def finish(root, runtime, receipt):
     # Only a healthy full installation becomes discoverable by Obsidian.
     model_health(runtime)
@@ -248,7 +251,7 @@ def main():
             model_path = str(output)
         runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', ''), 'alignerModel': models.get('aligner', '')}
         print(t('[4/4] 네트워크 없이 모델 검사 및 연결 정보 저장'), flush=True)
-        finish(root, runtime, {'schemaVersion': 1, 'version': version, 'recipe': active_recipe, 'runtime': runtime})
+        finish(root, runtime, bundle_receipt(version, active_recipe, runtime))
         print('\n============================================================', flush=True)
         print(' ' + t('로컬 음성 엔진 설치가 완료되었습니다!'), flush=True)
         print('============================================================', flush=True)

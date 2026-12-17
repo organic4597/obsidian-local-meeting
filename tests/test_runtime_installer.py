@@ -40,6 +40,18 @@ class RuntimeInstallerTests(unittest.TestCase):
             for name in ['local-runtime.json', 'installation.json']:
                 self.assertEqual((root / name).read_text(), '{"existing":"keep exactly"}\n')
 
+    def test_bundle_receipt_records_bundle_version_and_runtime(self):
+        recipe = {'bundleVersion': '1.0.0', 'models': {}}
+        runtime = {'python': '/verified/python'}
+        self.assertEqual(installer.bundle_receipt('0.22.0', recipe, runtime), {
+            'schemaVersion': 1,
+            'version': '0.22.0',
+            'bundleVersion': '1.0.0',
+            'recipe': recipe,
+            'runtime': runtime,
+        })
+        self.assertEqual(installer.bundle_receipt('0.22.0', {}, runtime)['bundleVersion'], '')
+
     def test_only_successful_full_health_publishes_discoverable_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
