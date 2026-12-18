@@ -36,6 +36,7 @@ export function redactLogText(text: string): string {
   return text
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, 'sk-[REDACTED]')
+    .replace(/\bhf_[A-Za-z0-9]{8,}\b/g, 'hf_[REDACTED]')
     .replace(/(authorization["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]');
 }
 
