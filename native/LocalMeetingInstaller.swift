@@ -97,7 +97,9 @@ final class InstallerModel: ObservableObject {
         let receipt = root.appendingPathComponent("installation.json")
         guard let data = try? Data(contentsOf: receipt),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        let version = (json["version"] as? String) ?? (json["bundleVersion"] as? String) ?? ""
+        let bundleVer = (json["bundleVersion"] as? String) ?? ""
+        let pluginVer = (json["version"] as? String) ?? ""
+        let version = bundleVer.isEmpty ? pluginVer : bundleVer
         let mode: String
         if let m = json["mode"] as? String, !m.isEmpty {
             mode = m

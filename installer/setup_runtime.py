@@ -214,13 +214,21 @@ def finish(root, runtime, receipt):
     atomic_json(root / 'installation.json', receipt)
     atomic_json(root / 'local-runtime.json', {'schemaVersion': 1, **runtime})
 
+def _strip_legacy_runtime(runtime):
+    cleaned = dict(runtime)
+    if cleaned.get('alignerModel') == '':
+        cleaned.pop('alignerModel', None)
+    return cleaned
+
+
 def update_existing(root, version, recipe):
     """No dependency sync, authentication or downloads in the small updater."""
     installed = json.loads((root / 'installation.json').read_text())
     runtime = json.loads((root / 'local-runtime.json').read_text())
     previous = installed['recipe']
-    if runtime.pop('schemaVersion',None) != 1 or installed['runtime'] != runtime:
+    if runtime.pop('schemaVersion',None) != 1 or _strip_legacy_runtime(installed['runtime']) != _strip_legacy_runtime(runtime):
         raise ValueError('The active engine differs from the installation receipt')
+    runtime = _strip_legacy_runtime(runtime)
     for key in ('id','python','asrBackend','mlxAudio'):
         if previous.get(key) != recipe.get(key):
             raise ValueError('Engine requirements changed: ' + key)
@@ -243,6 +251,7 @@ def update_existing(root, version, recipe):
     model_health(runtime)
     install_support(root, version)
     atomic_json(root / 'installation.json', bundle_receipt(version,active,runtime))
+    atomic_json(root / 'local-runtime.json', {'schemaVersion': 1, **runtime})
 
 
 def main():
