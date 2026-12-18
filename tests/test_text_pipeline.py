@@ -103,4 +103,21 @@ class TextPipelineTests(unittest.TestCase):
   self.assertFalse(live_speakers_enabled({**config,'diarizationEnabled':False},done=False,resume=False,input_wav=None,realtime=False))
   self.assertFalse(live_speakers_enabled({**config,'liveSpeakers':False},done=False,resume=False,input_wav=None,realtime=False))
 
+ def test_capture_only_without_diarization_still_checks_missed_speech_locally(self):
+  import json,types,wave
+  from unittest.mock import patch
+  import text_worker
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)/'session';root.mkdir()
+   (root/'pipeline.json').write_text(json.dumps({'schemaVersion':3,'workflow':'text-then-community','diarizationEnabled':False,'streamingSTT':False,'retranscribeAfterStop':True}))
+   wav_path=Path(tmp)/'input.wav'
+   with wave.open(str(wav_path),'wb') as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(bytes(32000))
+   class FakeBackend:
+    model_type='qwen3_asr';supports_streaming=False;supports_native_word_timestamps=False
+    def transcribe(self,audio,**kw):return SimpleNamespace(text='',words=[])
+   args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=True)
+   with patch('asr_backend.load_asr_backend',return_value=FakeBackend()),patch('postprocess_rescan.run') as mock_rescan,patch('community_pipeline.finalize') as mock_finalize:code=text_worker.run(args,lambda event:None)
+   self.assertEqual(code,0);mock_rescan.assert_called_once();mock_finalize.assert_not_called()
+
 if __name__=='__main__':unittest.main()

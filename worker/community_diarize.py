@@ -1,7 +1,7 @@
 """Dedicated offline Community-1/MPS process. No ASR, downloads or remote telemetry."""
 import os
 os.environ.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',PYANNOTE_METRICS_ENABLED='0',DO_NOT_TRACK='1',OTEL_SDK_DISABLED='true')
-import argparse,contextlib,hashlib,json,sys,time,wave,resource
+import argparse,contextlib,gc,hashlib,json,sys,time,wave,resource
 from pathlib import Path
 from quality import write_atomic
 from source_audio import valid_source_pair,source_digest
@@ -101,26 +101,31 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
         if saved.get('passId')==pass_id and (not voice_enabled or features_valid):emit(saved);return saved
     emit({'type':'status','pending':0,'lag':0,'state':t('회의 종료 후 Community-1/MPS 화자 구분 중')})
     mic_output=None
+    timings={'tracks':{}}
     with contextlib.redirect_stdout(sys.stderr):
         import torch
         from pyannote.audio import Pipeline
         if not torch.backends.mps.is_available():raise RuntimeError(t('Metal(MPS) 가속을 사용할 수 없습니다. CPU로 자동 전환하지 않습니다.'))
         torch.set_num_threads(4)
-        began=time.monotonic();pipeline=Pipeline.from_pretrained(str(model));pipeline.to(torch.device('mps'))
+        began=time.monotonic();stage=time.monotonic();pipeline=Pipeline.from_pretrained(str(model));pipeline.to(torch.device('mps'));timings['modelLoadSeconds']=round(time.monotonic()-stage,4)
         if source_mode:
-            mic_pcm,mic_duration=read_mono_wav(root/'sources'/'microphone.wav')
-            sys_pcm,sys_duration=read_mono_wav(root/'sources'/'system.wav')
-            mic_output=_infer(pipeline,mic_pcm,mic_options)
-            mic_turns=_turns_from_output(mic_output,'local_','microphone',mic_duration)
-            sys_output=_infer(pipeline,sys_pcm,remote_options)
-            sys_turns=_turns_from_output(sys_output,'remote_','system',sys_duration)
+            # Read, infer and release one track before loading the next to avoid holding both float32 buffers.
+            stage=time.monotonic();mic_pcm,mic_duration=read_mono_wav(root/'sources'/'microphone.wav');timings['tracks']['microphone']={'readSeconds':round(time.monotonic()-stage,4)}
+            stage=time.monotonic();mic_output=_infer(pipeline,mic_pcm,mic_options);timings['tracks']['microphone']['inferenceSeconds']=round(time.monotonic()-stage,4)
+            del mic_pcm;mic_turns=_turns_from_output(mic_output,'local_','microphone',mic_duration)
+            gc.collect();getattr(torch.mps,'empty_cache',lambda:None)()
+            stage=time.monotonic();sys_pcm,sys_duration=read_mono_wav(root/'sources'/'system.wav');timings['tracks']['system']={'readSeconds':round(time.monotonic()-stage,4)}
+            stage=time.monotonic();sys_output=_infer(pipeline,sys_pcm,remote_options);timings['tracks']['system']['inferenceSeconds']=round(time.monotonic()-stage,4)
+            del sys_pcm;sys_turns=_turns_from_output(sys_output,'remote_','system',sys_duration);del sys_output
             turns=sorted(mic_turns+sys_turns,key=lambda t:(t['start'],t['end'],t['speaker']))
+            gc.collect();getattr(torch.mps,'empty_cache',lambda:None)()
         else:
-            pcm,duration=read_mono_wav(audio)
-            output=_infer(pipeline,pcm,mic_options)
-            turns=_turns_from_output(output,'community_',None,duration)
+            stage=time.monotonic();pcm,duration=read_mono_wav(audio);timings['tracks']['mixed']={'readSeconds':round(time.monotonic()-stage,4)}
+            stage=time.monotonic();output=_infer(pipeline,pcm,mic_options);timings['tracks']['mixed']['inferenceSeconds']=round(time.monotonic()-stage,4)
+            del pcm;turns=_turns_from_output(output,'community_',None,duration)
+            gc.collect()
         torch.mps.synchronize()
-    processing=round(time.monotonic()-began,4)
+    processing=round(time.monotonic()-began,4);timings['totalSeconds']=processing
     if voice_enabled:
         from voice_features import features_from_output,save_features
         try:
@@ -132,7 +137,7 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
                 features=features_from_output(output.speaker_diarization.labels(),output.speaker_embeddings,turns,manifest_digest,pass_id,root.name)
             if features is not None:save_features(output_root,features)
         except Exception as e:emit({'type':'status','pending':0,'lag':0,'state':t('화자 특징 수집 실패 · 전사 결과는 보존됨'),'diagnostics':{'voiceProfileError':str(e)}})
-    result={'type':'speaker_refinement','session':root.name,'passId':pass_id,'preset':'community-1-mps','turns':turns,'detectedSpeakers':len({t['speaker'] for t in turns}),'processingSeconds':processing,'speakerCount':effective_count,'speakerCountMode':effective_mode,'peakRssBytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
+    result={'type':'speaker_refinement','session':root.name,'passId':pass_id,'preset':'community-1-mps','turns':turns,'detectedSpeakers':len({t['speaker'] for t in turns}),'processingSeconds':processing,'timings':timings,'speakerCount':effective_count,'speakerCountMode':effective_mode,'peakRssBytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
     if source_mode:
         result.update({
             'remoteSpeakerCount':effective_remote_count,

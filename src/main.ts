@@ -29,7 +29,11 @@ import {SummaryReviewStore,ReviewItem} from './summary-review';
 import {VoiceProfiles,VoiceFeatures,validateFeatures,autoMatch} from './voice-profiles';
 import {VoiceProfilesModal} from './voice-profile-ui';
 import {SummaryAudio} from './summary-audio-ui';
-import {Meeting,SpeakerRefinement,WorkerEvent,rebaseAnchors,migrateMeeting,timestamp} from './model';
+import {Meeting,Retranscription,SpeakerRefinement,WorkerEvent,rebaseAnchors,migrateMeeting,timestamp} from './model';
+import {gapCandidates,buildMissedSegment,insertMissedSegment} from './missed-candidates';
+import {PreviewDisplayTrace} from './preview-timing';
+import {audioRange} from './audio-review';
+import {segmentPlaybackRange} from './segment-playback';
 import {WorkerBridge} from './bridge';
 import {CalendarModal,TaskModal,openCalendarCandidate} from './calendar';
 import {MeetingEditors} from './editor-sync';
@@ -86,7 +90,7 @@ export default class LocalMeeting extends Plugin {
   private overlayReview!:HTMLElement;
   private overlayDrag?:ReturnType<typeof attachOverlayDrag>;
   private popup!:HTMLElement;
-  private persistTimer?:number;private checkpointTimer?:ReturnType<typeof setTimeout>;private candidatesStore?:CorrectionCandidates;private candidatesRoot='';
+  private persistTimer?:number;private checkpointTimer?:ReturnType<typeof setTimeout>;private candidatesStore?:CorrectionCandidates;private candidatesRoot='';private displayTrace=new PreviewDisplayTrace();
   async onload(){
     const saved=await this.loadData() as Record<string,unknown>|null;
     if(saved&&typeof saved==='object'){
@@ -754,6 +758,7 @@ export default class LocalMeeting extends Plugin {
       }).catch(error=>this.showError(String(error)));
     }
     if(event.type==='segment'){
+      this.displayTrace.markIpc();
       this.writes=this.writes.then(async()=>{
         const meeting=this.meeting;if(!meeting||meeting.id!==expectedSession)return;
         const view=this.editors.find(meeting.note);if(view&&meeting.noteSnapshot!==undefined)rebaseAnchors(meeting,meeting.noteSnapshot,view.state.doc.toString());
@@ -801,7 +806,13 @@ export default class LocalMeeting extends Plugin {
     }catch(error){if(!committed){meeting.rendered=old;meeting.anchors=oldAnchors;meeting.noteSnapshot=oldSnapshot;}throw Object.assign(error instanceof Error?error:new Error(String(error)),{noteCommitted:committed});}
     this.refresh();
   }
-  private showPreview(m=this.meeting){if(m&&m.presentation&&m.presentation!=='document')this.editors.preview(m.note,m.id,previewText(m,this.settings.showTime),m.presentation==='committing');}
+  private showPreview(m=this.meeting){
+    if(!m||!m.presentation||m.presentation==='document')return;
+    const text=previewText(m,this.settings.showTime),final=m.presentation==='committing';
+    this.editors.preview(m.note,m.id,text,final);
+    const clock=noteClock(this.diagnostics,Date.now());
+    this.displayTrace.record(m.id,text,{audioMs:m.segments.length?m.segments.at(-1)!.end:undefined,recordingMs:clock?.audioMs,hidden:typeof activeDocument!=='undefined'&&activeDocument.hidden,final});
+  }
   private async finishPreview(m=this.meeting){if(!m?.presentation||m.presentation==='document')return;const ledger=this.ledgerFor(m.directory);await ledger.lock(()=>ledger.track('commit',[m.id,m.refinementApplicationId,m.segments.map(s=>[s.id,s.revision,s.userRevision])],()=>this.finishPreviewBody(m)));}
   private async finishPreviewBody(m=this.meeting){
     if(!m?.presentation||m.presentation==='document')return;
@@ -871,14 +882,49 @@ export default class LocalMeeting extends Plugin {
   }
   async markSuspect(id:string){await this.reviewWrite(async()=>{const s=this.meeting?.segments.find(s=>s.id===id);if(!s)throw new Error(i18nT('발언이 없습니다.'));s.suspect=true;this.bridge?.command({type:'suspect',id});await this.saveMeeting();new Notice(i18nT('종료 후 재전사할 의심 구간으로 표시했습니다.'));});}
   private async retranscriptionData(m=this.meeting){if(!m)return {items:{},pending:[]};const data:{items:Record<string,import('./model').Retranscription>;pending:string[]}={items:{},pending:[]};for(const path of ['retranscription.json',...(m.retranscriptionFiles??[])]){if(path!=='retranscription.json'&&(!path.startsWith('postprocess/')||path.split('/').includes('..')))throw new Error(i18nT('잘못된 재전사 결과 경로'));try{const next=JSON.parse(await readFile(join(m.directory,path),'utf8')) as {items?:Record<string,import('./model').Retranscription>;pending?:string[]};Object.assign(data.items,next.items??{});data.pending=next.pending??[];}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}return data;}
-  private async loadRetranscriptions(m=this.meeting){if(!m)return;const data=await this.retranscriptionData(m);for(const s of m.segments){const candidate=data.items[s.id];if(candidate&&typeof candidate.text==='string'&&candidate.text.length<=10000&&candidate.start===s.start&&candidate.end===s.end){const state=s.retranscription?.text===candidate.text?s.retranscription.state:'candidate';s.retranscription={...candidate,state};}}}
+  private async loadRetranscriptions(m=this.meeting){if(!m)return;const data=await this.retranscriptionData(m);for(const s of m.segments){const candidate=data.items[s.id];if(candidate&&candidate.kind!=='gap'&&typeof candidate.text==='string'&&candidate.text.length<=10000&&candidate.start===s.start&&candidate.end===s.end){const state=s.retranscription?.text===candidate.text?s.retranscription.state:'candidate';s.retranscription={...candidate,state};}}m.missedCandidates=gapCandidates(data.items,m);}
+  async applyMissedCandidate(id:string){
+    await this.reviewWrite(async()=>{
+      const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));
+      const candidate=m.missedCandidates?.find(item=>item.id===id);if(!candidate)throw new Error(i18nT('누락 후보를 찾을 수 없습니다.'));
+      const backup=structuredClone(m),segment=buildMissedSegment(m,candidate);
+      try{insertMissedSegment(m,segment);m.retranscriptionDecisions={...(m.retranscriptionDecisions??{}),[segment.id]:'applied'};m.missedCandidates=m.missedCandidates?.filter(item=>item.id!==id);await this.renderSegments([segment.id],'normal');}
+      catch(e){if(!(e as {noteCommitted?:boolean}).noteCommitted)this.meeting=backup;throw e;}
+      this.refresh(true);new Notice(i18nT('누락 후보를 회의록에 반영했습니다.'));
+    });
+  }
+  async dismissMissedCandidate(id:string){
+    await this.reviewWrite(async()=>{
+      const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));
+      const candidate=m.missedCandidates?.find(item=>item.id===id);if(!candidate)return;
+      candidate.state='dismissed';m.retranscriptionDecisions={...(m.retranscriptionDecisions??{}),[id]:'dismissed'};
+      await this.saveMeeting();this.refresh(true);
+    });
+  }
   async retranscribeSegment(id:string){
     const m=this.meeting;if(!m||this.bridge||this.summaryBusy)throw new Error(i18nT('회의와 후처리가 끝난 뒤 실행하세요.'));if(!m.segments.some(s=>s.id===id))throw new Error(i18nT('발언이 없습니다.'));
     const session=m.id;this.summaryBusy=true;this.state=i18nT('선택 구간 재전사 중');this.refresh(true);
     const outputRelative='postprocess/manual-rescan/'+randomUUID(),output=join(m.directory,outputRelative);const target=m.segments.find(s=>s.id===id)!,request=join(m.directory,'retranscription-request-'+randomUUID()+'.json');
     try{await this.writes;await writeFile(request,JSON.stringify({id,start:target.start,end:target.end,text:target.text,rawText:target.rawText}),{mode:0o600});const {code,stdout,stderr}=await processSupervisor.run({command:this.settings.python,args:['-u',this.supportFile('worker/retranscribe.py'),'--session',m.directory,'--model',this.settings.model,'--id',id,'--request',request,'--output-root',output,'--language',this.sessionLanguage(m),...this.localeDirectories().flatMap(dir=>['--locale-dir',dir])],timeoutMs:180000,maxStdoutBytes:8000000,env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1'}});if(code!==0)throw new Error(stderr||i18nT('재전사 후보를 만들지 못했습니다. 원음과 교정은 보존됩니다.'));const result=JSON.parse(stdout) as {errors?:Record<string,string>;items?:Record<string,unknown>};if(result.errors?.[id]||!result.items?.[id])throw new Error(i18nT('재전사 후보를 만들지 못했습니다. 원음과 교정은 보존됩니다.'));if(this.meeting?.id!==session)return;delete target.retranscription;m.retranscriptionFiles=[...(m.retranscriptionFiles??[]),outputRelative+'/retranscription.json'];await this.loadRetranscriptions();await this.saveMeeting();this.state=i18nT('선택 구간 재전사 완료');new Notice(i18nT('재전사 후보를 만들었습니다. 원문과 화자 지정은 유지됩니다.'));}catch(e){this.state=i18nT('선택 구간 재전사 중단');throw e;}finally{await unlink(request).catch(()=>{});this.summaryBusy=false;this.refresh(true);}
   }
-  async openRetranscriptionCandidates(){await this.loadRetranscriptions();const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const modal=new Modal(this.app);modal.setTitle(i18nT('종료 후 재전사 후보'));try{const data=await this.retranscriptionData();if(!Object.keys(data.items).length)modal.contentEl.createEl('p',{text:i18nT('생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.')});for(const [id,value] of Object.entries(data.items??{})){const c=value,row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${i18nT(c.reason)}`});row.createEl('p',{text:i18nT('기존 인식: ')+c.sourceText});row.createEl('p',{text:i18nT('동일 구간 재전사: ')+c.text});if(c.contextText)row.createEl('p',{text:i18nT('전후 음성을 포함한 참고 후보 (인접 발언 포함): ')+c.contextText});row.createEl('p',{text:m.segments.some(s=>s.id===id&&s.start===c.start&&s.end===c.end)?i18nT('발언 검토에서 후보를 확인·편집해 적용할 수 있습니다.'):i18nT('최종 화자 분석으로 나뉜 원본 구간입니다. 각 발언을 직접 검토해 주세요.'),cls:'lm-hint'});}if(data.pending?.length)modal.contentEl.createEl('p',{text:i18nTf`이번 처리 한도를 넘긴 후보 ${data.pending.length}개는 보류됐습니다.`});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;modal.contentEl.createEl('p',{text:i18nT('생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.')});}modal.open();}
+  async openRetranscriptionCandidates(){
+    await this.loadRetranscriptions();const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));
+    const modal=new Modal(this.app);modal.setTitle(i18nT('종료 후 재전사 후보'));
+    let audio:HTMLAudioElement|undefined,url:string|undefined;modal.onClose=()=>{audio?.pause();if(url)URL.revokeObjectURL(url);};
+    const action=(parent:HTMLElement,text:string,fn:()=>Promise<void>|void,cls='')=>{const b=parent.createEl('button',{text,cls,attr:{type:'button'}});b.addEventListener('click',()=>{if(b.disabled)return;b.disabled=true;Promise.resolve().then(fn).catch(e=>new Notice(String(e))).finally(()=>{b.disabled=false;});});return b;};
+    const playCandidate=async(c:Retranscription)=>{audio?.pause();if(url){URL.revokeObjectURL(url);url=undefined;}const range=segmentPlaybackRange({id:c.id??'',speaker:c.speaker??'unknown',start:c.start,end:c.end,text:c.text},m.segments);const pcm=await audioRange(await this.recordingFile(),range.start,range.end,{paddingMs:0,maxDurationMs:Math.max(1,range.end-range.start)});url=URL.createObjectURL(new Blob([pcm as BlobPart],{type:'audio/wav'}));audio??=modal.contentEl.createEl('audio',{attr:{controls:'true','aria-label':i18nT('선택 구간 녹음')}});audio.src=url;await audio.play();};
+    try{
+      const data=await this.retranscriptionData(),gaps=(m.missedCandidates??[]).filter(c=>c.state==='candidate');
+      if(!Object.keys(data.items).length&&!gaps.length)modal.contentEl.createEl('p',{text:i18nT('생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.')});
+      for(const [id,value] of Object.entries(data.items??{})){if(value.kind==='gap')continue;const c=value,row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${i18nT(c.reason)}`});row.createEl('p',{text:i18nT('기존 인식: ')+c.sourceText});row.createEl('p',{text:i18nT('동일 구간 재전사: ')+c.text});if(c.contextText)row.createEl('p',{text:i18nT('전후 음성을 포함한 참고 후보 (인접 발언 포함): ')+c.contextText});row.createEl('p',{text:m.segments.some(s=>s.id===id&&s.start===c.start&&s.end===c.end)?i18nT('발언 검토에서 후보를 확인·편집해 적용할 수 있습니다.'):i18nT('최종 화자 분석으로 나뉜 원본 구간입니다. 각 발언을 직접 검토해 주세요.'),cls:'lm-hint'});}
+      if(gaps.length){
+        modal.contentEl.createEl('h4',{text:i18nTf`누락 발언 후보 ${gaps.length}개`});modal.contentEl.createEl('p',{text:i18nT('전사되지 않은 음성 구간에서 찾은 후보입니다. 원음을 듣고 회의록 반영 여부를 정하세요.'),cls:'lm-hint'});
+        for(const c of gaps){const row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${i18nT(c.reason)}`});row.createEl('p',{text:i18nT('누락 구간 재전사: ')+c.text});if(c.sourceText)row.createEl('p',{text:i18nT('기존 인식: ')+c.sourceText});if(c.contextText)row.createEl('p',{text:i18nT('전후 음성을 포함한 참고 후보 (인접 발언 포함): ')+c.contextText});if(c.speaker&&c.speaker!=='unknown')row.createEl('p',{text:i18nT('화자 추정: ')+(m.speakerClusters?.[c.speaker]??c.speaker),cls:'lm-hint'});const actions=row.createDiv({cls:'lm-form-actions'});action(actions,i18nT('원음 재생'),()=>playCandidate(c));action(actions,i18nT('회의록에 반영'),async()=>{await this.applyMissedCandidate(c.id!);modal.close();},'mod-cta');action(actions,i18nT('무시'),async()=>{await this.dismissMissedCandidate(c.id!);row.remove();});}
+      }
+      if(data.pending?.length)modal.contentEl.createEl('p',{text:i18nTf`이번 처리 한도를 넘긴 후보 ${data.pending.length}개는 보류됐습니다.`});
+    }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;modal.contentEl.createEl('p',{text:i18nT('생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.')});}
+    modal.open();
+  }
   private async reviewWrite(action:()=>Promise<void>){const next=this.writes.then(action);this.writes=next.catch(e=>this.showError(String(e)));await next;}
   async reviewApply(id:string,revision:number,before:string,text:string,speaker:string){await this.reviewWrite(async()=>{
     const m=this.meeting,s=m?.segments.find(x=>x.id===id);if(!m||!s)throw new Error(i18nT('현재 회의에 없는 발언입니다.'));
@@ -890,7 +936,7 @@ export default class LocalMeeting extends Plugin {
   });}
   async reviewKeep(id:string,revision:number){await this.reviewWrite(async()=>{const s=this.meeting?.segments.find(x=>x.id===id);if(!s||(s.revision??0)!==revision)throw new Error(i18nT('발언이 변경되었습니다. 새로고침해 주세요.'));s.reviewedRevision=revision;if(s.retranscription)s.retranscription.state='dismissed';await this.saveMeeting();this.refresh(true);});}
   async reviewUndo(id:string){await this.reviewWrite(async()=>{const m=this.meeting,s=m?.segments.find(x=>x.id===id);if(!m||!s)throw new Error(i18nT('발언이 없습니다.'));await this.editors.ready(m.note);const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error(i18nT('회의 노트가 없습니다.'));const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);if(m.noteSnapshot!==undefined)rebaseAnchors(m,m.noteSnapshot,doc);if(m.anchors?.[id]?.locked||m.anchors?.[id]?.deleted)throw new Error(i18nT('본문 수정이 있어 자동으로 되돌릴 수 없습니다.'));const backup=structuredClone(s),removedName=s.history?.at(-1)?.speakerNameBefore;try{undoReview(s);if(removedName&&!m.speakers[s.speaker])m.speakers[s.speaker]=removedName;await this.renderSegments([id]);await this.correctionCandidates().observe(m.id,s).catch(e=>new Notice(i18nT('교정 후보 수집 보류: ')+String(e)));}catch(e){if(!(e as {noteCommitted?:boolean}).noteCommitted)m.segments[m.segments.indexOf(s)]=backup;throw e;}this.refresh(true);});}
-  async exportDiagnostics(){const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const target=join(m.directory,'diagnostics.json');await writeFile(target,JSON.stringify({schemaVersion:1,pluginVersion:this.manifest.version,pipelineVersion:m.pipelineVersion??1,session:m.id,diagnostics:this.diagnostics,segments:m.segments.length,review:m.segments.filter(needsReview).length,speakerCounts:m.segments.reduce<Record<string,number>>((counts,s)=>{counts[s.speaker]=(counts[s.speaker]??0)+1;return counts;},{})},null,2));desktopShell().showItemInFolder(target);}
+  async exportDiagnostics(){const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const target=join(m.directory,'diagnostics.json');await writeFile(target,JSON.stringify({schemaVersion:1,pluginVersion:this.manifest.version,pipelineVersion:m.pipelineVersion??1,session:m.id,diagnostics:this.diagnostics,previewTiming:this.displayTrace.export(),segments:m.segments.length,review:m.segments.filter(needsReview).length,speakerCounts:m.segments.reduce<Record<string,number>>((counts,s)=>{counts[s.speaker]=(counts[s.speaker]??0)+1;return counts;},{})},null,2));desktopShell().showItemInFolder(target);}
   async exportEvaluation(){const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const target=join(m.directory,'reference-template.json');if(existsSync(target))throw new Error(i18nT('기존 정답 양식을 덮어쓰지 않습니다. 파일명을 바꾼 뒤 다시 내보내세요.'));await writeFile(target,JSON.stringify({schemaVersion:1,instructions:i18nT('원음을 듣고 referenceText와 referenceSpeakers를 채우세요. 비어 있는 양식은 정확도 점수를 계산하지 않습니다.'),segments:m.segments.map(s=>({id:s.id,start:s.start,end:s.end,hypothesis:s.rawText??s.text,referenceText:null,referenceSpeakers:null}))},null,2),{flag:'wx'});desktopShell().showItemInFolder(target);}
   aiStatus(){return this.auth.status();}
   aiModels(){return this.settings.aiProvider==='local'?fetchLocalLlmModels(this.settings.localLlmUrl):this.auth.models();}

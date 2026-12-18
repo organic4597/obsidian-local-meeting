@@ -6,6 +6,7 @@ import {Meeting,Segment,speakerName,timestamp} from './model';
 import {needsReview} from './quality-model';
 import {reviewGroups,candidateGroups,participantIds} from './meeting-presentation';
 import {audioRange} from './audio-review';
+import {segmentPlaybackRange} from './segment-playback';
 
 export interface QualityHost {
  meeting?:Meeting;bridge?:unknown;diagnostics:Record<string,unknown>;
@@ -159,7 +160,8 @@ class ReviewDetail extends Modal {
   button(player,i18nT('이 구간 원음 재생'),async()=>{
    if(this.host.bridge&&!headphones.checked)throw new Error(i18nT('스피커 소리가 다시 녹음될 수 있습니다. 녹음을 마치거나 헤드폰을 확인해 주세요.'));
    this.audio?.pause();if(this.url){URL.revokeObjectURL(this.url);this.url=undefined;}
-   const pcm=await audioRange(await this.host.recordingFile(),s.start,s.end);
+   const range=segmentPlaybackRange(s,m.segments);
+   const pcm=await audioRange(await this.host.recordingFile(),range.start,range.end,{paddingMs:0,maxDurationMs:Math.max(1,range.end-range.start)});
    if(this.closed)return;
    this.url=URL.createObjectURL(new Blob([pcm as BlobPart],{type:'audio/wav'}));
    this.audio??=player.createEl('audio',{attr:{controls:'true','aria-label':i18nT('발언 원음')}});this.audio.src=this.url;await this.audio.play();

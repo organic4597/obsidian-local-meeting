@@ -110,6 +110,25 @@ class SourceDiarizationTest(unittest.TestCase):
             self.assertEqual(result['detectedLocalSpeakers'],1)
             self.assertEqual(result['detectedRemoteSpeakers'],1)
 
+    def test_separated_tracks_are_loaded_sequentially_and_timed(self):
+        import community_diarize
+        events=[]
+        class RecordingPipeline(FakePipeline):
+            def __call__(self,payload,**options): events.append('infer'); return Output()
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
+            root=Path(tmp);self.create_model(model);self.create_recording(root);self.create_sources(root)
+            (root/'pipeline.json').write_text(json.dumps({'voiceProfiles':False}))
+            original=community_diarize.read_mono_wav
+            def reading(path):
+                events.append('read-'+Path(path).name);return original(path)
+            with fake_runtime(RecordingPipeline()), patch('community_diarize.read_mono_wav',side_effect=reading):
+                result=run(root,model,count=1,mode='exact',emit=lambda _:None)
+            self.assertEqual(events,['read-microphone.wav','infer','read-system.wav','infer'])
+            self.assertIn('modelLoadSeconds',result['timings'])
+            self.assertEqual(set(result['timings']['tracks']),{'microphone','system'})
+            for track in result['timings']['tracks'].values():
+                self.assertIn('readSeconds',track);self.assertIn('inferenceSeconds',track)
+
     def test_source_voice_features_never_include_remote_speakers(self):
         class MicDiarization(Diarization):
             def itertracks(self,yield_label=True): yield Segment(0,4),None,'SPEAKER_00'

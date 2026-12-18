@@ -1,0 +1,33 @@
+import {t as i18nT} from './i18n';
+import {Meeting,Retranscription,Segment} from './model';
+
+/** Derive uncovered-speech candidates from immutable worker artifacts, preserving user decisions. */
+export function gapCandidates(items:Record<string,Retranscription>,meeting:Meeting):Retranscription[]{
+ const result:Retranscription[]=[];
+ for(const [id,item] of Object.entries(items)){
+  if(item.kind!=='gap'||typeof item.text!=='string'||!item.text.trim())continue;
+  const decision=meeting.retranscriptionDecisions?.[id];
+  if(decision==='applied'||meeting.segments.some(segment=>segment.id===id))continue;
+  result.push({...item,id,state:decision==='dismissed'?'dismissed':item.state});
+ }
+ return result.sort((a,b)=>a.start-b.start||a.end-b.end);
+}
+
+/** Build a new segment for an approved gap. Rejects stale candidates that now overlap accepted speech. */
+export function buildMissedSegment(meeting:Meeting,candidate:Retranscription):Segment{
+ const id=candidate.id;
+ if(!id||!meeting.missedCandidates?.some(item=>item.id===id&&item.state==='candidate'))throw new Error(i18nT('누락 후보를 찾을 수 없습니다.'));
+ if(meeting.retranscriptionDecisions?.[id]==='dismissed')throw new Error(i18nT('무시한 누락 후보는 다시 반영할 수 없습니다.'));
+ if(meeting.segments.some(segment=>segment.id===id))throw new Error(i18nT('이미 회의록에 반영된 누락 후보입니다.'));
+ const overlapping=meeting.segments.find(segment=>segment.start<candidate.end&&segment.end>candidate.start);
+ if(overlapping)throw new Error(i18nT('후보 구간과 겹치는 발화가 이미 있어 적용할 수 없습니다. 현재 전사와 대조해 주세요.'));
+ if(!Number.isFinite(candidate.start)||!Number.isFinite(candidate.end)||candidate.start<0||candidate.end<=candidate.start)throw new Error(i18nT('누락 후보 구간이 올바르지 않습니다.'));
+ const mapped=candidate.speaker?meeting.speakerClusters?.[candidate.speaker]??candidate.speaker:undefined;
+ const speaker=mapped&&meeting.speakers[mapped]?mapped:'unknown';
+ return {id,start:candidate.start,end:candidate.end,text:candidate.text,rawText:candidate.text,speaker,speakerState:speaker==='unknown'?'unknown':'single',textState:'stable'};
+}
+
+export function insertMissedSegment(meeting:Meeting,segment:Segment):void{
+ const index=meeting.segments.findIndex(item=>item.start>segment.start||item.start===segment.start&&item.id>segment.id);
+ if(index<0)meeting.segments.push(segment);else meeting.segments.splice(index,0,segment);
+}

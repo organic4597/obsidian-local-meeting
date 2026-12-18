@@ -1562,7 +1562,20 @@
     "설치·업데이트 안내": "Install / update guide",
     "ASR·화자 분석 번들이 설치되지 않았거나 완료되지 않았습니다. GitHub Releases에서 번들을 내려받아 설치한 뒤 다시 연결하세요. 플러그인이 자동으로 설치하지는 않습니다.": "The ASR + speaker-diarization bundle is not installed or is incomplete. Download and install it from GitHub Releases, then reconnect. The plugin does not install it automatically.",
     "ASR·화자 분석 번들 업데이트가 필요합니다 (현재 {installed}). 새 버전 {required}을 GitHub Releases에서 내려받아 설치하세요. 플러그인이 자동으로 설치하지는 않습니다.": "An ASR + speaker-diarization bundle update is required (installed {installed}). Download and install version {required} from GitHub Releases. The plugin does not install it automatically.",
-    "설치된 ASR·화자 분석 번들({installed})이 현재 플러그인과 호환되지 않습니다. GitHub Releases에서 번들 {required}을 다시 설치하세요. 플러그인이 자동으로 설치하지는 않습니다.": "The installed ASR + speaker-diarization bundle ({installed}) is incompatible with this plugin. Install bundle {required} again from GitHub Releases. The plugin does not install it automatically."
+    "설치된 ASR·화자 분석 번들({installed})이 현재 플러그인과 호환되지 않습니다. GitHub Releases에서 번들 {required}을 다시 설치하세요. 플러그인이 자동으로 설치하지는 않습니다.": "The installed ASR + speaker-diarization bundle ({installed}) is incompatible with this plugin. Install bundle {required} again from GitHub Releases. The plugin does not install it automatically.",
+    "누락 후보를 찾을 수 없습니다.": "Missed speech candidate was not found.",
+    "무시한 누락 후보는 다시 반영할 수 없습니다.": "A dismissed missed speech candidate cannot be applied again.",
+    "이미 회의록에 반영된 누락 후보입니다.": "This missed speech candidate is already in the note.",
+    "후보 구간과 겹치는 발화가 이미 있어 적용할 수 없습니다. 현재 전사와 대조해 주세요.": "An utterance already overlaps this candidate range, so it cannot be applied. Compare it with the current transcript.",
+    "누락 후보 구간이 올바르지 않습니다.": "The missed speech candidate range is invalid.",
+    "누락 후보를 회의록에 반영했습니다.": "The missed speech candidate was added to the meeting note.",
+    "누락 발언 후보 {0}개": "Missed speech candidates: {0}",
+    "전사되지 않은 음성 구간에서 찾은 후보입니다. 원음을 듣고 회의록 반영 여부를 정하세요.": "Candidates found in speech that was not transcribed. Listen to the original audio and decide whether to add them to the note.",
+    "누락 구간 재전사: ": "Missed segment re-transcription: ",
+    "화자 추정: ": "Estimated speaker: ",
+    "원음 재생": "Play original audio",
+    "회의록에 반영": "Add to note",
+    "무시": "Dismiss"
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",
@@ -1674,7 +1687,9 @@
     "이전 회의에 확인되지 않은 음성 조각이 있습니다. 원본을 보존합니다.": "The previous meeting has unverified audio fragments. Preserving the original.",
     "재전사 후보 {completed}건 완료 · 남은 {pending}건 (이어서 처리로 계속)": "Retranscription candidates: {completed} completed · {pending} remaining (continue to resume)",
     "화자 특징 데이터가 너무 큽니다.": "Speaker feature data is too large.",
-    "전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.": "The transcript DB and exported file differ. Preserve the originals and verify."
+    "전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.": "The transcript DB and exported file differ. Preserve the originals and verify.",
+    "누락 의심 구간": "Possible missed speech",
+    "이웃 발언과 겹치거나 근거가 약함": "Overlaps neighboring speech or evidence is weak"
   },
   "installer": {
     "파일 검증 실패: {path}": "File verification failed: {path}",

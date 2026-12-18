@@ -45,13 +45,16 @@ export class MeetingEditors {
   if(entry?.key!==key){this.clearPreview(path);const reveal=new TextReveal(final);entry={key,reveal,final,frame:{key,text:'',final,typing:true},last:Date.now()};this.previews.set(path,entry);}
   entry.reveal.set(text,final);entry.final=final;
   const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if(reduced||!this.find(path))entry.reveal.finish();
+  const hidden=typeof activeDocument!=='undefined'&&activeDocument.hidden;
+  if(reduced||hidden||!this.find(path))entry.reveal.finish();
   entry.frame={key,text:entry.reveal.value,final,typing:!entry.reveal.done};this.paintPath(path);
-  if(entry.reveal.done){entry.resolve?.(true);entry.resolve=undefined;return;}
+  if(entry.reveal.done){if(entry.timer){clearTimeout(entry.timer);entry.timer=undefined;}entry.resolve?.(true);entry.resolve=undefined;return;}
   if(entry.timer)return;
   entry.last=Date.now();
   const tick=()=>{if(this.disposed||this.previews.get(path)!==entry)return;
-   const now=Date.now();entry.reveal.step(now-entry.last);entry.last=now;
+   const now=Date.now(),hidden=typeof activeDocument!=='undefined'&&activeDocument.hidden;
+   if(hidden||now-entry.last>1000)entry.reveal.finish();else entry.reveal.step(now-entry.last);
+   entry.last=now;
    if(!this.find(path))entry.reveal.finish();
    entry.frame={key,text:entry.reveal.value,final:entry.final,typing:!entry.reveal.done};this.paintPath(path);
    if(entry.reveal.done){entry.timer=undefined;entry.resolve?.(true);entry.resolve=undefined;}else entry.timer=setTimeout(tick,32);
