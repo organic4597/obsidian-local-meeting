@@ -20,15 +20,15 @@ Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간�
 
 ### 1. 플러그인 켜기
 
-Obsidian의 **설정 → 커뮤니티 플러그인**에서 BRAT을 설치하고 켭니다.
-
-BRAT의 **Add Beta plugin**에 `organic4597/obsidian-local-meeting`을 입력한 뒤 Local Meeting을 활성화하세요. 이미 설치했다면 다음 단계로 넘어가세요.
+Obsidian의 **설정 → 커뮤니티 플러그인 → 탐색**에서 **Local Meeting**을 검색해 설치하고 켭니다.
 
 ### 2. 음성 엔진 설치하기
 
 [최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 이름이 `local-meeting-support-`로 시작하는 Mac용 ZIP 파일을 받으세요. 압축을 풀고 `Install Local Meeting Support.command`를 실행합니다.
 
 화자 구분을 쓰려면 [모델 이용 조건](https://huggingface.co/pyannote/speaker-diarization-community-1)에 동의하고 Hugging Face 읽기 토큰을 준비하세요.
+
+처음 설치할 때 **1번**은 화자 구분 포함, **2번**은 토큰 없이 전사만 설치합니다. 기존 사용자는 `local-meeting-update-`로 시작하는 경량 ZIP을 풀고 `Update Local Meeting Support.command`를 실행하세요. 호환되지 않으면 전체 설치 파일을 사용합니다.
 
 ### 3. 연결 확인하기
 

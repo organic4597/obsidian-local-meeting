@@ -47,8 +47,7 @@ class StreamingPhrase:
 class GrowingPhrase:
     """Bounded growing-phrase re-decoder for fast batch-native MLX models (Cohere Transcribe 2).
 
-    Uses 1.0s cadence for 0..8s and 2.0s cadence for 8..20s with word_timestamps=False during
-    provisional updates, then runs a single word_timestamps=True decode on finish().
+    Skip superseded previews, retaining every sample for the timestamped final decode.
     """
 
     def __init__(self, backend, start, transcript_mode='clean', language='ko'):
@@ -61,9 +60,27 @@ class GrowingPhrase:
         self.last_text = ''
         self.last_words = []
         self._chunks = []
+        self.last_cost = 0.0
 
     def step_seconds(self):
-        return 1.0 if (self.until - self.start) < 8.0 else 2.0
+        elapsed = self.until - self.start
+        if elapsed < 1:
+            return 1.0
+        # Keep the first preview fast. Leave headroom for concurrent processing.
+        if self.last_cost >= .65:
+            return 4.0
+        return 3.0 if elapsed < 4 or (elapsed < 8 and self.last_cost < .25) else 4.0
+
+    def target(self, available, closed):
+        if closed:
+            return max(self.until, available)
+        if available - self.until < self.step_seconds() - 1e-5:
+            return None
+        # This model re-decodes a whole prefix. Jump directly to the newest
+        # available prefix when we have fallen behind, never drop audio.
+        if available - self.start >= 20 - 1e-5:
+            return None
+        return available
 
     def _buffer(self):
         if not self._chunks:
@@ -72,7 +89,7 @@ class GrowingPhrase:
             return self._chunks[0]
         return np.concatenate(self._chunks)
 
-    def feed(self, pcm, end):
+    def append(self, pcm, end):
         if end < self.until - 1e-5:
             raise ValueError('Streaming audio cannot move backwards')
         if abs(len(pcm) / 16000 - (end - self.until)) > .002:
@@ -80,6 +97,11 @@ class GrowingPhrase:
         if len(pcm):
             self._chunks.append(np.asarray(pcm, dtype=np.float32))
         self.until = end
+
+    def feed(self, pcm, end):
+        import time
+        self.append(pcm, end)
+        started = time.monotonic()
         buf = self._buffer()
         if not len(buf):
             return self.last_text
@@ -89,6 +111,7 @@ class GrowingPhrase:
             word_timestamps=False,
             transcript_mode=self.transcript_mode,
         )
+        self.last_cost = time.monotonic() - started
         text = res.text.strip()
         if self.last_text and not text.startswith(self.last_text) and len(self.last_text) > 5:
             self.rewrites += 1
@@ -114,7 +137,8 @@ class GrowingPhrase:
 def relabel_recent(revisions, turns, processed, emit, session):
     from live_speakers import speaker_at
     # Keep the newest 5 s provisional; this never holds up ASR or advances its cursor.
-    for old in revisions.all():
+    recent = revisions.recent(round((processed-120)*1000)) if hasattr(revisions,'recent') else revisions.all()
+    for old in recent:
         if old['start'] < (processed - 120) * 1000 or old['end'] > (processed - 5) * 1000:
             continue
         if old.get('speakerLocked'):

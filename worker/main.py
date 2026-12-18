@@ -40,10 +40,17 @@ def main(args):
         try:
             revisions=RevisionStore(recovery);saved=revisions.all();rows=recovery.rows()
             complete=bool(rows) and not recovery.status()['pending'] and all(s.get('textState')=='stable' for s in saved) and revisions.get('cursor',0)>=max(r[3] for r in rows)/1000
+            audio=Path(args.session)/'recording.wav'
+            if complete and audio.is_file() and any(r[1].startswith('@wav-') for r in rows):
+                # A crash may leave durable frames after the last committed row.
+                complete=audio.stat().st_size==44+2*round(max(r[3] for r in rows)*16)
             if complete:
                 from legacy_recovery import check_complete
                 check_complete(args.session)
             if complete:
+                config_path=Path(args.session)/'pipeline.json'
+                config=json.loads(config_path.read_text()) if config_path.exists() else {}
+                revisions.export_alignment(config.get('asrModel',''),config.get('asrModelType'))
                 path=Path(args.session)/'transcript.json'
                 if not path.exists():revisions.export()
                 elif json.loads(path.read_text()).get('segments')!=saved:raise RuntimeError(t('전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.'))

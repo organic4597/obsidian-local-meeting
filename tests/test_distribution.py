@@ -1,3 +1,4 @@
+import os
 import hashlib
 import importlib.util,json,subprocess,sys,tempfile,unittest,zipfile
 from pathlib import Path
@@ -11,13 +12,26 @@ class DistributionTests(unittest.TestCase):
    result=module.package(tmp);root=Path(tmp);self.assertEqual(set(result['communityAssets']),{'main.js','manifest.json','styles.css'})
    command=root/'companion/Install Local Meeting Support.command'
    before=(ROOT/'manifest.json').read_bytes()
-   probe=subprocess.run(['bash',str(command),'--dry-run'],capture_output=True,text=True)
+   probe=subprocess.run(['bash',str(command),'--dry-run'],capture_output=True,text=True,env=dict(os.environ,LOCAL_MEETING_LANG="en"))
    self.assertEqual(probe.returncode,0,probe.stderr);self.assertIn('Verified support files',probe.stdout)
    self.assertEqual((ROOT/'manifest.json').read_bytes(),before)
    (root/'companion/support/worker/main.py').write_text('corrupt')
-   probe=subprocess.run(['bash',str(command),'--dry-run'],capture_output=True,text=True)
+   probe=subprocess.run(['bash',str(command),'--dry-run'],capture_output=True,text=True,env=dict(os.environ,LOCAL_MEETING_LANG="en"))
    self.assertNotEqual(probe.returncode,0)
    manifest=json.loads((root/result['bundleManifest']).read_text())
+   update=root/result['updateArchive']
+   self.assertEqual(manifest['updateAsset']['sha256'],hashlib.sha256(update.read_bytes()).hexdigest())
+   self.assertLess(update.stat().st_size,manifest['asset']['size']//20)
+   with zipfile.ZipFile(update) as patch:
+    self.assertNotIn('installer/uv',patch.namelist())
+    self.assertFalse(any(n.endswith('.whl') for n in patch.namelist()))
+    self.assertIn('support/worker/warm_asr.py',patch.namelist())
+   patch_command=root/'update/Update Local Meeting Support.command'
+   subprocess.run(['bash',str(patch_command),'--dry-run'],check=True,capture_output=True)
+   subprocess.run(['shasum','-a','256','-c','../SUPPORT-SHA256SUMS.txt'],cwd=root/'update/support',check=True,capture_output=True)
+   failed=subprocess.run(['bash',str(patch_command),'--root',str(root/'missing'),'--non-interactive'],capture_output=True)
+   self.assertNotEqual(failed.returncode,0)
+   self.assertFalse((root/'missing').exists())
    archive=root/result['supportArchive']
    self.assertEqual(manifest['asset']['name'],archive.name)
    self.assertEqual(manifest['asset']['size'],archive.stat().st_size)

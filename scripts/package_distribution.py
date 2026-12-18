@@ -66,13 +66,33 @@ def package(output):
         assert z.testzip() is None
         assert (z.getinfo(script.name).external_attr>>16)&0o111
         assert not any(Path(n).suffix in ['.wav','.sqlite','.safetensors','.gguf','.map'] or Path(n).name in ['data.json','local-runtime.json','token'] for n in z.namelist())
+    # Shared support files, separate checksums. No uv or wheels in the offline patch.
+    patch=output/'update'
+    if patch.exists():shutil.rmtree(patch)
+    shutil.copytree(stage,patch,ignore=lambda folder,names:
+                    {'uv','wheels'} if Path(folder)==installer_dir else set())
+    (patch/script.name).rename(patch/'Update Local Meeting Support.command')
+    (patch/'UPDATE-ONLY').write_text(version+'\n')
+    (patch/'BUNDLE-SHA256SUMS.txt').write_text(''.join(
+        digest(p)+'  '+p.relative_to(patch).as_posix()+'\n'
+        for p in sorted(patch.rglob('*')) if p.is_file() and p.name!='BUNDLE-SHA256SUMS.txt'))
+    update=output/f'local-meeting-update-{version}-macos-arm64.zip'
+    with zipfile.ZipFile(update,'w',zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(patch.rglob('*')):
+            if p.is_file():z.write(p,p.relative_to(patch))
+    with zipfile.ZipFile(update) as z:
+        assert z.testzip() is None
+        assert z.getinfo('Update Local Meeting Support.command').external_attr>>16 & 0o111
+        assert 'installer/uv' not in z.namelist() and not any(n.endswith('.whl') for n in z.namelist())
     recipe=json.loads((ROOT/'installer/recipe.json').read_text())
     manifest=bundle_manifest(version,archive,recipe)
+    manifest['updateAsset']={'name':update.name,'size':update.stat().st_size,'sha256':digest(update),
+                             'url':manifest['asset']['url'].removesuffix(archive.name)+update.name}
     manifest_path=output/'asr-diarization-bundle.json'
     manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
-    files=[*sorted(store.iterdir()),archive,manifest_path]
+    files=[*sorted(store.iterdir()),archive,update,manifest_path]
     (output/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(output).as_posix()+'\n' for p in files))
-    return {'version':version,'communityAssets':[p.name for p in sorted(store.iterdir())],'supportArchive':archive.name,'bundleManifest':manifest_path.name,'modelWeightsBundled':False}
+    return {'version':version,'communityAssets':[p.name for p in sorted(store.iterdir())],'supportArchive':archive.name,'updateArchive':update.name,'bundleManifest':manifest_path.name,'modelWeightsBundled':False}
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);args=parser.parse_args();print(json.dumps(package(args.output),indent=2))

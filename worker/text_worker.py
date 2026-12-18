@@ -63,9 +63,7 @@ def run(args,emit):
     else:cap=Capture(root,audio.put,device=args.device,seconds=1 if streaming else args.chunk_seconds)
     hints=PauseHistory(root)
     realtime=getattr(args,'realtime_input',False);stopped=args.resume or bool(args.input_wav) and not realtime;session=None;failed=False;times=[];fed=set();cursor=committed_cursor(saved,revisions.get('cursor',0));pending_dictionary=None;live=None
-    native_align_path=root/'native-alignment.json'
-    try:native_alignments=json.loads(native_align_path.read_text()).get('segments',{}) if native_align_path.exists() else {}
-    except (OSError,ValueError,AttributeError):native_alignments={}
+    available=max((r[3]/1000 for r in rows),default=0)
     diarization_enabled=config.get('diarizationEnabled',True) is not False
     if live_speakers_enabled(config,done=done,resume=args.resume,input_wav=args.input_wav,realtime=realtime):
         from live_speakers import LiveSpeakers
@@ -125,14 +123,17 @@ def run(args,emit):
                         for s in revisions.all():emit({'type':'segment','session':root.name,'segment':s})
                     elif c['type']=='retry':failed=False;phrase=None;store.retry()
                     elif c['type']=='dictionary':
-                        d=c['snapshot'];pending_dictionary=(snapshot([validate_term(t) for t in d.get('terms',[])],d.get('project',''),root.name,d.get('enabled',True)),max((r[3]/1000 for r in store.rows()),default=0))
+                        d=c['snapshot'];pending_dictionary=(snapshot([validate_term(t) for t in d.get('terms',[])],d.get('project',''),root.name,d.get('enabled',True)),available)
                 if cap.stop_event.is_set() and not stopped:cap.stop();stopped=True
                 if realtime and cap.finished.is_set():
                     if cap.error:raise RuntimeError(cap.error)
                     stopped=True
                 while not audio.empty():
                     item=audio.get();store.add(item['path'],item['start'],item['end'])
-                rows=store.rows();available=max((r[3]/1000 for r in rows),default=0)
+                rows=store.pending_rows()
+                if rows:
+                    available=max(available,rows[-1][3]/1000)
+                fed.intersection_update(r[1] for r in rows)
                 for r in rows:
                     if r[1] not in fed:hints.add(read_pcm(root/r[1]),r[2]/1000);fed.add(r[1])
                 did_work=False;turns=[];horizon=available
@@ -165,12 +166,20 @@ def run(args,emit):
                                 if phrase is None:
                                     phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode,language=language) if session.model_type=='cohere_asr_v2' else StreamingPhrase(session.session,a,context,language=language)
                                 a=phrase.start
-                                step=phrase.step_seconds()
-                                target=max(phrase.until,b if closed else min(b,phrase.until+step))
-                                if not closed and target-phrase.until<step-1e-5:break
+                                if isinstance(phrase,GrowingPhrase):
+                                    target=phrase.target(b,closed)
+                                    if target is None:break
+                                else:
+                                    step=phrase.step_seconds()
+                                    target=max(phrase.until,b if closed else min(b,phrase.until+step))
+                                    if not closed and target-phrase.until<step-1e-5:break
                                 with contextlib.redirect_stdout(sys.stderr):
                                     if target>phrase.until+1e-5:
-                                        raw=phrase.feed(slice_recording(root,rows,phrase.until,target),target)
+                                        part=slice_recording(root,rows,phrase.until,target)
+                                        if closed and isinstance(phrase,GrowingPhrase):
+                                            phrase.append(part,target)
+                                        else:
+                                            raw=phrase.feed(part,target)
                                     else:
                                         raw=phrase.last_text
                                     if closed:
@@ -192,25 +201,29 @@ def run(args,emit):
                             if live and turns:
                                 from live_speakers import speaker_at
                                 speaker=speaker_at(turns,round(a*1000),round(b*1000))
+                            alignment=None
                             seg_id=f'u_{round(a*16000):012d}'
                             if closed and session.supports_native_word_timestamps and text.strip():
                                 from post_alignment import offsets as map_word_offsets
                                 try:
                                     mapped=map_word_offsets(text,native_words,round(a*1000),round(b*1000)) if native_words else []
-                                    native_alignments[seg_id]={'text':text,'words':mapped} if mapped else {'text':text,'words':[],'reviewRequired':True}
+                                    alignment={'text':text,'words':mapped} if mapped else {'text':text,'words':[],'reviewRequired':True}
                                 except ValueError:
-                                    native_alignments[seg_id]={'text':text,'words':[],'reviewRequired':True}
-                                write_atomic(native_align_path,{'schemaVersion':1,'model':Path(args.model).name,'modelType':session.model_type,'segments':native_alignments})
+                                    alignment={'text':text,'words':[],'reviewRequired':True}
                             s={'id':seg_id,'start':round(a*1000),'end':round(b*1000),'text':text,'rawText':raw,'speaker':speaker,'speakerState':'overlap' if speaker=='overlap' else 'unknown','reviewReasons':['실시간 잠정 화자 · 종료 후 재분석'] if live else [],'asrSuppression':rejected,'suppressedRawText':suppressed,'streamRewrites':phrase.rewrites if phrase else 0,'textState':'stable' if closed else 'provisional','dictionaryRevision':dictionary['revision'],'suggestions':changes}
-                            value=revisions.put(s)
+                            value=revisions.put(s,alignment)
                             if value:emit({'type':'segment','session':root.name,'segment':value})
                             if not closed:did_work=True;continue
                             phrase=None
                         except Exception as e:failed=True;emit({'type':'error','message':t('전사 실패. 원음은 보존됩니다: {error}',error=e)});break
                     cursor=max(consumed,b);revisions.set('cursor',cursor);did_work=True
                 if not failed:
-                    for r in rows:
-                        if r[4]!='done' and r[3]/1000<=cursor+.02:store.complete(r[0],{'segments':[]})
+                    if rows and rows[0][3] <= cursor*1000+.001:
+                        store.complete_through(cursor*1000+.001)
+                    if stopped and 0 < available-cursor <= .02:
+                        cursor=available
+                        revisions.set('cursor',cursor)
+                        store.complete_through(cursor*1000+.001)
                 emit({'type':'status',**store.status(),'state':t('남은 텍스트 전사 중') if stopped else t('녹음 중 · 텍스트 전사'),'pendingAudioSeconds':round(max(0,available-cursor),2),'diagnostics':{**cap.diagnostics,'updatePolicy':'streaming-1s' if streaming else 'endpoint-only','diarizationRealtime':bool(live),'liveSpeakerLagSeconds':round(max(0,available-live.processed),1) if live else None,'liveSpeakerError':live.error if live else ''}})
                 if stopped and (failed or cursor>=available-.02):break
                 if stopped and not did_work:raise RuntimeError(t('남은 전사 범위를 확인하지 못했습니다. 원음을 보존합니다.'))
@@ -221,6 +234,7 @@ def run(args,emit):
                 from stage_artifacts import digest_file
                 emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'pipeline.json'),'status':'failed','message':t('전사 실패 · 원음을 보존했습니다.')})
             if not failed:
+                revisions.export_alignment(config['asrModel'],config.get('asrModelType'))
                 revisions.export()
                 from stage_artifacts import digest_file
                 emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'transcript.json'),'status':'succeeded'})
@@ -248,6 +262,8 @@ def run(args,emit):
             failed=True
         errors=cleanup([(t('오디오 종료'),lambda:cap.stop() if not stopped else None),(t('화자 종료'),lambda:live.close() if live else None),(t('큐 등록'),drain),(t('전사 체크포인트'),revisions.export),(t('메트릭'),lambda:write_atomic(root/'metrics.json',{'schemaVersion':3,'failed':failed,'inference':times,'diarizationRealtime':bool(live),'audio_end_ms':max((r[3] for r in store.rows()),default=0),'peak_rss_bytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'diagnostics':cap.diagnostics})),(t('DB 종료'),store.close)],mark_cleanup_error)
         if errors:failed=True;emit({'type':'error','message':t('정리 단계 오류 · 원음으로 복구 가능: {errors}',errors='; '.join(errors))})
+        if hasattr(session,'close'):
+            session.close()
         phrase=None;session=None;gc.collect()
         if not done:
             try:

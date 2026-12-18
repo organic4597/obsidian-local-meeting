@@ -12,11 +12,11 @@
 
 아래 방법 중 하나를 선택하세요. 설치 후 **설정 → 커뮤니티 플러그인**에서 Local Meeting을 켭니다.
 
-### 커뮤니티 목록에 표시되는 경우
+### 커뮤니티 스토어에서 설치 (권장)
 
 **설정 → 커뮤니티 플러그인 → 탐색**에서 Local Meeting을 검색해 설치합니다.
 
-### BRAT으로 설치
+### BRAT으로 설치 (선택)
 
 1. **설정 → 커뮤니티 플러그인 → 탐색**에서 BRAT을 설치하고 켭니다.
 2. BRAT 설정에서 **Add Beta plugin**을 선택합니다.
@@ -34,6 +34,13 @@ organic4597/obsidian-local-meeting
 
 ## 2단계. 음성 엔진 설치
 
+| 상황 | 받을 파일 | 실행할 파일 |
+| --- | --- | --- |
+| 처음 설치하거나 모델 구성이 달라졌을 때 | `local-meeting-support-…zip` | `Install Local Meeting Support.command` |
+| 설치한 엔진을 그대로 쓸 때 | `local-meeting-update-…zip` | `Update Local Meeting Support.command` |
+
+아래는 처음 설치하는 경우입니다. 이미 엔진을 설치했다면 [업데이트 방법](#업데이트와-설치-점검)으로 이동하세요.
+
 [최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 목록 아래쪽의 소스 코드 압축 파일은 설치에 사용하지 않습니다.
 
 플러그인은 ASR·화자 분석 번들의 설치 상태를 자동으로 감지합니다. 번들이 없거나 이전 버전이면 시작할 때 설치/업데이트 안내 팝업과 다운로드 링크를 표시합니다. 팝업을 닫아도 **설정 → Local Meeting → 음성 처리 엔진**에서 같은 안내를 열 수 있습니다. 플러그인이 설치 코드를 내려받거나 실행하지는 않습니다.
@@ -43,11 +50,11 @@ organic4597/obsidian-local-meeting
 1. Hugging Face에 로그인하고 [Community-1 모델 페이지](https://huggingface.co/pyannote/speaker-diarization-community-1)에서 이용 조건을 확인한 뒤 **Agree and access repository**를 선택합니다.
 2. [토큰 관리](https://huggingface.co/settings/tokens)에서 **Create new token → Read**를 선택해 읽기 토큰을 발급합니다.
 3. 압축을 푼 폴더에서 `Install Local Meeting Support.command`를 우클릭하고 **열기**를 선택합니다.
-4. 설치 프로그램이 토큰을 요청하면 터미널에 붙여넣고 Enter를 누릅니다. 입력한 문자는 화면에 나타나지 않습니다. 토큰을 회의록이나 문제 신고에 넣지 마세요.
+4. 설치 방식에서 **1번**을 선택합니다. 설치 프로그램이 토큰을 요청하면 터미널에 붙여넣고 Enter를 누릅니다. 입력한 문자는 화면에 나타나지 않습니다. 토큰을 회의록이나 문제 신고에 넣지 마세요.
 
 ### 화자 구분 없이 전사만 하려면
 
-Hugging Face 토큰을 준비하지 않아도 됩니다. 압축을 푼 폴더에서 터미널을 열고 아래 명령을 실행하세요.
+전체 설치 프로그램을 열고 **2번**을 선택하면 토큰이 필요 없습니다. 터미널에서는 아래 명령으로도 설치할 수 있습니다.
 
 ```sh
 bash "Install Local Meeting Support.command" --asr-only
@@ -112,7 +119,11 @@ bash "Install Local Meeting Support.command" --asr-only
 
 ## 업데이트와 설치 점검
 
-플러그인은 처음 설치한 방식으로 업데이트합니다. 음성 엔진은 새 릴리스의 지원 파일을 받아 설치 프로그램을 다시 실행하세요. 기존 설정과 회의록, 모델 캐시는 유지됩니다.
+1. 진행 중인 회의와 후처리를 마친 뒤 Obsidian 커뮤니티 플러그인에서 업데이트를 확인합니다.
+2. 음성 엔진 업데이트 안내가 표시되면 같은 버전의 **local-meeting-update** ZIP을 내려받습니다. 압축을 풀고 **Update Local Meeting Support.command**를 실행합니다.
+3. 설치가 끝나면 Local Meeting 설정에서 **자동으로 다시 연결**을 누릅니다.
+
+경량 업데이트는 기존 Python과 모델을 오프라인에서 검사합니다. 이전 설치 정보가 없거나 의존성, 모델 버전 또는 연결 경로가 달라졌다면 **local-meeting-support** 전체 설치를 사용하세요. 전사 전용 설치에 화자 구분을 추가하려면 전체 설치에서 1번을 선택하세요. 기존 회의와 녹음 파일을 삭제할 필요가 없습니다.
 
 각 릴리스의 `asr-diarization-bundle.json`은 플러그인이 읽는 번들 버전·아카이브 크기·SHA-256·설치 위치·모델 리비전 정보입니다. 플러그인은 이 정보로 업데이트 필요 여부를 확인하며, 파일을 자동으로 내려받지는 않습니다.
 

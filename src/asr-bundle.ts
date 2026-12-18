@@ -20,6 +20,7 @@ export interface BundleManifest {
   pluginVersion:string;
   recipeId:string;
   asset:BundleAsset;
+  updateAsset?:BundleAsset;
   installLocation:string;
   models:{asr:BundleModel;diarization:BundleModel};
 }
@@ -64,7 +65,14 @@ export function parseBundleManifest(value:unknown):BundleManifest|null{
   const models=isObject(value.models)?value.models:{};
   const asr=model(models.asr),diarization=model(models.diarization);
   if(!asr||!diarization)return null;
-  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
+  const update=value.updateAsset;
+  const updateName=`local-meeting-update-${pluginVersion}-macos-arm64.zip`;
+  const updateUrl=`https://github.com/organic4597/obsidian-local-meeting/releases/download/${pluginVersion}/${updateName}`;
+  const updateAsset=isObject(update)&&update.name===updateName&&update.url===updateUrl&&
+    typeof update.size==='number'&&Number.isSafeInteger(update.size)&&update.size>0&&
+    typeof update.sha256==='string'&&SHA256.test(update.sha256)
+    ?{name:updateName,url:updateUrl,size:update.size,sha256:update.sha256}:null;
+  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,...(updateAsset?{updateAsset}:{}),asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
 }
 
 /** Read the receipt written only after a complete, healthy installer run. */
@@ -138,4 +146,11 @@ export function formatBytes(bytes:number):string{
   let value=bytes/1024,index=0;
   while(value>=1024&&index<units.length-1){value/=1024;index++;}
   return `${value>=10?Math.round(value):value.toFixed(1)} ${units[index]}`;
+}
+
+export function suggestedAsset(status:BundleStatus, installed:InstalledBundle|null){
+  const release=status.manifest;
+  if(status.state==='outdated' && installed?.recipeId && installed.recipeId===release?.recipeId && release.updateAsset)
+    return release.updateAsset;
+  return release?.asset;
 }

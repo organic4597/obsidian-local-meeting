@@ -248,7 +248,7 @@ def _catalog_for(language):
     return entry['catalog'] if entry is not None else {}
 
 
-def t(message, **variables):
+def t(message, /, **variables):
     """Translate a source string, interpolating ``{name}`` placeholders."""
     text = message
     if _language != DEFAULT_LANGUAGE:

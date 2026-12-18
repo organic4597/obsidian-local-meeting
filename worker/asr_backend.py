@@ -120,5 +120,13 @@ class Qwen3AsrBackend:
 def load_asr_backend(model_path, *, transcript_mode='clean'):
     model_type = detect_model_type(model_path)
     if model_type == 'cohere_asr_v2':
+        import os
+        address = os.environ.get('LOCAL_MEETING_WARM_ASR')
+        if address:
+            from warm_asr import connect
+            try:
+                return connect(address, model_path, transcript_mode)
+            except OSError:
+                pass
         return CohereTranscribe2Backend(model_path, transcript_mode=transcript_mode)
     return Qwen3AsrBackend(model_path)

@@ -25,7 +25,10 @@ class FullRecordingTests(unittest.TestCase):
         meeting=self.root/'meeting';meeting.mkdir();events=[];Capture(meeting,events.append,seconds=2).import_wav(source)
         self.assertGreater(len(events),1);self.assertEqual(len(list(meeting.rglob('*.wav'))),1)
         with wave.open(str(meeting/'recording.wav')) as audio:self.assertEqual(audio.readframes(audio.getnframes()),pcm)
-        self.assertTrue(all((meeting/e['path']).suffix=='.pcm' for e in events))
+        self.assertTrue(all(e['path'].startswith('@wav-') for e in events))
+        self.assertFalse(list(meeting.rglob('*.pcm')))
+        from pcm import read_pcm
+        self.assertEqual(sum(len(read_pcm(meeting/e['path'])) for e in events),80000)
     def test_stop_includes_pending_and_overflow_preserved_block_once(self):
         events=[];cap=Capture(self.root,events.append,seconds=2)
         first=b'\x01\x00'*1600;last=b'\x02\x00'*800

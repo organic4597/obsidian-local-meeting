@@ -191,11 +191,42 @@ def finish(root, runtime, receipt):
     atomic_json(root / 'installation.json', receipt)
     atomic_json(root / 'local-runtime.json', {'schemaVersion': 1, **runtime})
 
+def update_existing(root, version, recipe):
+    """No dependency sync, authentication or downloads in the small updater."""
+    installed = json.loads((root / 'installation.json').read_text())
+    runtime = json.loads((root / 'local-runtime.json').read_text())
+    previous = installed['recipe']
+    if runtime.pop('schemaVersion',None) != 1 or installed['runtime'] != runtime:
+        raise ValueError('The active engine differs from the installation receipt')
+    for key in ('id','python','asrBackend','mlxAudio'):
+        if previous.get(key) != recipe.get(key):
+            raise ValueError('Engine requirements changed: ' + key)
+    active = dict(recipe)
+    if not runtime.get('communityPython'):
+        active['models'] = {'asr': recipe['models']['asr']}
+    if previous['models'] != active['models']:
+        raise ValueError('Model requirements changed')
+    for role, key in [('asr','python'), ('community','communityPython')]:
+        if role == 'community' and not runtime.get(key):
+            continue
+        lock = digest(HERE / ('requirements-' + role + '.lock'))
+        folder = root / 'environments' / (recipe['id'] + '-' + lock[:12]) / role
+        receipt = json.loads((folder / 'local-meeting-environment.json').read_text())
+        if receipt != {'lock':lock,'python':recipe['python'],'role':role} or Path(runtime[key]) != folder/'bin/python':
+            raise ValueError('Environment changed: ' + role)
+    if tuple(map(int,installed['version'].split('.'))) > tuple(map(int,version.split('.'))):
+        raise ValueError('A newer engine is installed')
+    model_health(runtime)
+    install_support(root, version)
+    atomic_json(root / 'installation.json', bundle_receipt(version,active,runtime))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', type=Path, default=DEFAULT_ROOT)
     parser.add_argument('--phase', choices=['all', 'environments'], default='all')
     parser.add_argument('--non-interactive', action='store_true')
+    parser.add_argument('--update-only', action='store_true')
     parser.add_argument('--verify-only', action='store_true')
     parser.add_argument('--asr-only', action='store_true', help=t('화자 구분(Community-1) 없이 Cohere Transcribe 2 음성 인식만 설치합니다.'))
     args = parser.parse_args()
@@ -211,6 +242,10 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError(t('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.')) from None
+        if args.update_only:
+            update_existing(root, version, recipe)
+            print(t('로컬 음성 엔진 설치가 완료되었습니다!'), flush=True)
+            return
         if args.verify_only:
             runtime = json.loads((root / 'local-runtime.json').read_text())
             install_support(root, version)

@@ -5,7 +5,7 @@ import {desktopShell} from './desktop-shell';
 import {jsonObject} from './json-value';
 import {AudioOption,normalizeAudioOptions} from './audio-apps';
 import {supportFile,supportStatus} from './support-files';
-import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus} from './asr-bundle';
+import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus,suggestedAsset} from './asr-bundle';
 import {discoverRuntime,rememberRuntime,missingRuntime,runtimeLabels,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
 import {AIPresetMode,DEFAULT_AI_PRESETS,PresetSelectionMeta,SummaryPreset,localizeBuiltInPresets,normalizeAIPresets,presetContentHash,presetProfile,resetBuiltInPreset as resetBuiltInPresetList,resolveEffectivePreset} from './ai-presets';
@@ -424,7 +424,7 @@ export default class LocalMeeting extends Plugin {
   async checkBundleNotice(){
     try{
       let status=this.localBundleStatus;
-      if(status.state==='installed'||status.state==='unknown'){
+      if(status.state==='installed'||status.state==='unknown'||status.state==='outdated'){
         this.bundleManifest=await fetchBundleManifest(async url=>{const response=await requestUrl({url,method:'GET',throw:false});return {status:response.status,text:response.text};});
         status=this.localBundleStatus;
       }
@@ -435,8 +435,11 @@ export default class LocalMeeting extends Plugin {
       const modal=new Modal(this.app);
       modal.setTitle(status.state==='outdated'?i18nT('ASR·화자 분석 번들 업데이트'):i18nT('ASR·화자 분석 번들 설치'));
       modal.contentEl.createEl('p',{text:this.localBundleMessage});
-      if(status.manifest)modal.contentEl.createEl('p',{text:i18nT('번들 버전 {version} · 크기 {size} · 설치 위치 {location}',{version:status.manifest.version,size:formatBytes(status.manifest.asset.size),location:status.manifest.installLocation}),cls:'lm-hint'});
-      modal.contentEl.createEl('p',{text:i18nT('플러그인은 설치 코드를 내려받거나 실행하지 않습니다. GitHub Releases에서 번들을 받은 뒤 안내에 따라 설치하세요.'),cls:'lm-hint'});
+      const asset=suggestedAsset(status,readInstalledBundle(homedir()));
+      if(asset)modal.contentEl.createEl('p',{text:i18nT('추천 파일 · {file} ({size})',{file:asset.name,size:formatBytes(asset.size)}),cls:'lm-hint'});
+      modal.contentEl.createEl('p',{text:asset&&asset===status.manifest?.updateAsset
+        ?i18nT('경량 업데이트 ZIP을 풀고 Update Local Meeting Support.command를 실행하세요. 호환되지 않으면 전체 설치 파일을 사용하세요.')
+        :i18nT('전체 설치 ZIP(local-meeting-support)을 풀고 Install Local Meeting Support.command를 실행하세요. 설치 후 설정에서 다시 연결하세요.'),cls:'lm-hint'});
       const actions=modal.contentEl.createDiv({cls:'lm-form-actions'});
       actions.createEl('button',{text:i18nT('다운로드 페이지 열기')}).addEventListener('click',()=>{this.openBundleInstall();modal.close();});
       actions.createEl('button',{text:i18nT('나중에')}).addEventListener('click',()=>{this.app.saveLocalStorage(storageKey,key);modal.close();});

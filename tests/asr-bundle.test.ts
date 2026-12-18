@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {SupportStatus} from '../src/support-files';
-import {BundleManifest,bundleMessage,fetchBundleManifest,formatBytes,parseBundleManifest,readInstalledBundle,resolveBundleStatus} from '../src/asr-bundle';
+import {BundleManifest,bundleMessage,fetchBundleManifest,formatBytes,parseBundleManifest,readInstalledBundle,resolveBundleStatus,suggestedAsset} from '../src/asr-bundle';
 
 const manifest:BundleManifest={
   schemaVersion:1,
@@ -105,4 +105,16 @@ test('bundle size formatting is compact and safe',()=>{
   assert.equal(formatBytes(12345),'12 KB');
   assert.equal(formatBytes(5*1024*1024),'5.0 MB');
   assert.equal(formatBytes(-1),'');
+});
+test('recommend the small patch only for compatible existing environments',()=>{
+  const asset={...manifest.asset,name:manifest.asset.name.replace('support','update'),url:manifest.asset.url.replace('support','update')};
+  const release=parseBundleManifest({...manifest,updateAsset:asset});
+  assert.ok(release);
+  const existing={recipeId:manifest.recipeId,version:'0.9.0'};
+  const status={required:manifest.version,manifest:release,state:'outdated'} as const;
+  assert.deepEqual(suggestedAsset(status,existing),asset);
+  assert.deepEqual(suggestedAsset(status,null),manifest.asset);
+  assert.deepEqual(suggestedAsset({...status,state:'missing'},existing),manifest.asset);
+  assert.deepEqual(suggestedAsset(status,{...existing,recipeId:'other'}),manifest.asset);
+  assert.equal(parseBundleManifest({...manifest,updateAsset:{...asset,url:'https://example.org/update'}})?.updateAsset,undefined);
 });

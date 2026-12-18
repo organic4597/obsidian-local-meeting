@@ -18,7 +18,7 @@ Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
 ### 1. Enable the plugin
 
-If you already have Local Meeting, skip to the next step. Otherwise, install and enable BRAT from Obsidian’s community plugins. In BRAT, choose **Add Beta plugin**, enter `organic4597/obsidian-local-meeting` and enable Local Meeting.
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Local Meeting**, then install and enable it.
 
 ### 2. Install the speech engine
 
@@ -26,6 +26,8 @@ Download the ZIP file starting with `local-meeting-support-` from the [latest re
 
 - **With speaker detection**, accept the [Community-1 terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and supply a [Hugging Face read token](https://huggingface.co/settings/tokens) when prompted.
 - **For transcription only**, run `bash "Install Local Meeting Support.command" --asr-only` from the extracted folder instead. Disable speaker detection in the plugin settings. No token is required.
+
+Choose **1** for speaker detection or **2** for transcription only. For compatible upgrades, download the smaller `local-meeting-update-` ZIP and run `Update Local Meeting Support.command`. It checks your installed models offline. If the check fails, use the full support ZIP.
 
 ### 3. Connect and record
 

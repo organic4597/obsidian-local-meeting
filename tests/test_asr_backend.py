@@ -72,7 +72,7 @@ class AsrBackendTests(unittest.TestCase):
         phrase.feed(np.zeros(16000, dtype=np.float32), 1.0)
         self.assertFalse(fake.calls[-1]['word_timestamps'])
         phrase.feed(np.zeros(16000 * 8, dtype=np.float32), 9.0)
-        self.assertEqual(phrase.step_seconds(), 2.0)
+        self.assertEqual(phrase.step_seconds(), 4.0)
         self.assertFalse(fake.calls[-1]['word_timestamps'])
         final_text = phrase.finish()
         self.assertEqual(final_text, '테스트 발언입니다.')
@@ -124,6 +124,8 @@ class AsrBackendTests(unittest.TestCase):
                 code = text_worker.run(args, events.append)
             self.assertEqual(code, 0)
             self.assertTrue((root / 'native-alignment.json').exists())
+            self.assertEqual(len(fake.calls), 1)
+            self.assertTrue(fake.calls[0]['word_timestamps'])
             turns = [{'start': 0, 'end': 500, 'speaker': 's1'}, {'start': 500, 'end': 1000, 'speaker': 's2'}]
             reused = post_alignment.native_align(root, turns)
             self.assertIsNotNone(reused)

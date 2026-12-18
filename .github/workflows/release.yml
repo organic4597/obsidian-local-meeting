@@ -121,7 +121,10 @@ jobs:
         run: npm run package:distribution
 
       - name: Verify companion installer dry-run and checksums
-        run: sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+        run: |
+          bash "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+          bash "dist/distribution/update/Update Local Meeting Support.command" --dry-run
+          (cd dist/distribution && shasum -a 256 -c SHA256SUMS.txt)
 
       - name: Attest release asset provenance
         uses: actions/attest-build-provenance@v2
@@ -131,6 +134,7 @@ jobs:
             dist/distribution/community/manifest.json
             dist/distribution/community/styles.css
             dist/distribution/asr-diarization-bundle.json
+            dist/distribution/local-meeting-*.zip
 
       - name: Prepare release notes
         env:
@@ -142,6 +146,8 @@ jobs:
 
           **지원 환경**: Apple Silicon Mac (M1~M4) · macOS 15+ · Obsidian 1.13.0+
 
+          **기존 사용자**는 \`local-meeting-update-${VERSION}-macos-arm64.zip\`의 \`Update Local Meeting Support.command\`를 실행하세요. 호환되지 않으면 아래 전체 설치를 이용하세요.
+
           ### 빠른 설치 (비개발자용 3단계)
           1. **Obsidian 플러그인 설치**: Obsidian 커뮤니티 스토어 또는 **BRAT**에서 \`organic4597/obsidian-local-meeting\` 추가
           2. **로컬 음성 엔진 설치 (최초 1회)**: 아래 첨부 파일에서 \`local-meeting-support-${VERSION}-macos-arm64.zip\`을 받아 압축을 푼 뒤, \`Install Local Meeting Support.command\`를 **우클릭 → 열기**로 실행
@@ -152,6 +158,8 @@ jobs:
           자세한 설치·권한·문제 해결 안내는 [설치 가이드](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/INSTALL.ko.md)를 참고하세요.
 
           ---
+
+          **Updating an existing installation?** Use the smaller local-meeting-update ZIP. Run Update Local Meeting Support.command. If incompatible, use the full installer below.
 
           ### Quick Install (English)
           1. Install the plugin via Obsidian Community Plugins or **BRAT** (\`organic4597/obsidian-local-meeting\`).
@@ -179,6 +187,7 @@ jobs:
             "dist/distribution/community/manifest.json"
             "dist/distribution/community/styles.css"
             "dist/distribution/local-meeting-support-${VERSION}-macos-arm64.zip"
+            "dist/distribution/local-meeting-update-${VERSION}-macos-arm64.zip"
             "dist/distribution/asr-diarization-bundle.json"
             "dist/distribution/SHA256SUMS.txt"
             --title "Obsidian Local Meeting ${TAG}"

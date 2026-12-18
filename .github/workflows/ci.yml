@@ -59,4 +59,7 @@ jobs:
         run: npm run package:distribution
 
       - name: Verify companion installer dry-run and checksums
-        run: sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+        run: |
+          bash "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+          bash "dist/distribution/update/Update Local Meeting Support.command" --dry-run
+          (cd dist/distribution && shasum -a 256 -c SHA256SUMS.txt)

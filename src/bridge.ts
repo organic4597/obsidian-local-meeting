@@ -1,3 +1,4 @@
+import {warmAddress} from './warm-asr';
 import {tf as i18nTf} from './i18n';
 import {t as i18nT} from './i18n';
 import {ChildProcessWithoutNullStreams} from 'node:child_process';
@@ -29,7 +30,13 @@ export class WorkerBridge {
       if(!/^\d+$/.test(device)) throw new Error(i18nT('입력 장치 번호는 숫자여야 합니다.'));
       args.push('--device',device.trim());
     }
-    const child=processSupervisor.spawn(python,args,{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'});
+    const env:NodeJS.ProcessEnv={...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'};
+    delete env.LOCAL_MEETING_WARM_ASR;
+    if(captureOnly&&!inputWav){
+      const address=warmAddress(python,script,model,env);
+      if(address)env.LOCAL_MEETING_WARM_ASR=address;
+    }
+    const child=processSupervisor.spawn(python,args,env);
     this.child=child;
     let diagnostic='',lastError='';
     child.stderr.on('data',(data:Buffer)=>{diagnostic=(diagnostic+data.toString()).slice(-4000);});
