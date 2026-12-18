@@ -254,9 +254,9 @@ final class InstallerModel: ObservableObject {
 
     func openObsidian() {
         if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "md.obsidian" }) {
-            app.activate(options: [.activateAllWindows])
+            if app.activate(options: [.activateAllWindows]) { NSApp.terminate(nil) }
         } else {
-            NSWorkspace.shared.open(obsidianURL)
+            if NSWorkspace.shared.open(obsidianURL) { NSApp.terminate(nil) }
         }
     }
 }
@@ -275,7 +275,7 @@ struct ContentView: View {
                         .font(.title2.bold())
                     Text(model.isUpdateOnly
                          ? L("Lightweight Support Update", "로컬 음성 엔진 경량 업데이트")
-                         : L("Unified Local Speech Engine Installer", "로컬 음성 엔진 통합 설치기"))
+                         : L("One-time setup for the Obsidian plugin", "Obsidian 플러그인용 음성 엔진 설치"))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -310,6 +310,14 @@ struct ContentView: View {
                 }
             }
 
+            if model.phase == .ready {
+                Label(L("After setup, return to Local Meeting in Obsidian to record, transcribe and take notes.",
+                        "설치 후 Obsidian의 Local Meeting에서 녹음하고 회의록을 작성하세요."),
+                      systemImage: "arrow.uturn.backward.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Spacer(minLength: 4)
 
             HStack {
@@ -344,7 +352,7 @@ struct ContentView: View {
             badge(ok: model.isAppleSilicon, text: model.isAppleSilicon ? "Apple Silicon" : L("Intel unsupported", "Intel 미지원"))
             badge(ok: model.macOSMajor >= 15, text: "macOS \(model.macOSMajor)")
             let spaceOk = model.isUpdateOnly || model.existing != nil || model.freeGB >= model.mode.requiredGB
-            badge(ok: spaceOk, text: String(format: L("%.1f GB free", "여유 %.1f GB"), model.freeGB))
+            badge(ok: spaceOk, text: spaceOk ? L("Storage ready", "저장 공간 충분") : String(format: L("%.1f GB free", "여유 %.1f GB"), model.freeGB))
             if let ex = model.existing {
                 badge(ok: true, text: ex.mode == "full"
                       ? L("Installed: Full", "설치됨: 화자 포함")

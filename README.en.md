@@ -2,7 +2,7 @@
 
 Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
-**[Website](https://organic4597.github.io/obsidian-local-meeting/?lang=en) · [10-second demo](https://organic4597.github.io/obsidian-local-meeting/?lang=en#demo) · [Download](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [Installation](#install) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)**
+**[Website](https://organic4597.github.io/obsidian-local-meeting/?lang=en) · [10-second demo](https://organic4597.github.io/obsidian-local-meeting/?lang=en#demo) · [Download](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [Installation](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.en.md) · [한국어](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.md)**
 
 [![Open the Local Meeting website](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/home-en.png)](https://organic4597.github.io/obsidian-local-meeting/?lang=en)
 
@@ -16,9 +16,11 @@ Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
 ## Install
 
+**0.23.0 preview** · [Screenshot guide](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.en.md)
+
 ### 1. Enable the plugin
 
-In Obsidian, open **Settings → Community plugins → Browse**, search for **Local Meeting**, then install and enable it.
+In **Settings → Community plugins → Browse**, search for `pyochang`, select **Local Meeting**, then click **Install** and **Enable**.
 
 ### 2. Install the speech engine
 

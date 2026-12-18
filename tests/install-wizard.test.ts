@@ -100,11 +100,13 @@ test('wizard opens direct download without closing, shows HF links only for with
   const {BundleInstallWizardModal}=await import('../src/install-wizard');
   const opened:string[]=[];
   let checks=0;
+  let openedPanel=false;
   let connected=false;
 
   const modal=new BundleInstallWizardModal({} as never,{
     getStatus:()=>({state:connected?'installed':'missing',required:'1.1.0',manifest}),
     getInstalled:()=>null,
+    openMeeting:()=>{openedPanel=true;},
     getMessage:()=>'설치가 필요합니다.',
     openExternal:(u)=>opened.push(u),
     checkAndConnect:async()=>{
@@ -140,7 +142,11 @@ test('wizard opens direct download without closing, shows HF links only for with
   assert.match(modal.contentEl.allText(),/설치 및 연결 완료/);
   assert.match(modal.contentEl.allText(),/화자 구분 사용을 자동으로 껐습니다/);
 
-  modal.close();
+  const panel=modal.contentEl.findAll(e=>e.tag==='button'&&e.textContent==='회의록 패널 열기')[0];
+  assert.ok(panel);
+  panel.dispatch('click');
+  assert.ok(openedPanel);
+  assert.ok(modal.closed);
   assert.equal(focusListeners.size,0);
 });
 

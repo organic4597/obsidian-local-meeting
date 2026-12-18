@@ -2,19 +2,32 @@
 
 [처음으로](../README.md) · [최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [개인정보와 권한](PRIVACY.ko.md)
 
-**플러그인을 이미 설치했다면 2단계부터 시작하세요.** 음성 엔진은 플러그인과 별도로 설치합니다. 설치 프로그램이 Python과 모델을 준비하므로 개발 도구를 따로 설치할 필요가 없습니다.
+[English](INSTALL.en.md) · **0.23.0 개발판** · [현재 공개 버전 설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md)
+
+녹음, 전사, 필기와 검토는 모두 Obsidian에서 합니다. 처음 한 번 설치 도구가 플러그인용 Python과 음성 모델을 준비합니다. 이미 플러그인을 켰다면 2단계부터 진행하세요.
 
 - Apple Silicon Mac, macOS 15 이상, Obsidian 데스크톱 1.13.0 이상이 필요합니다.
 - 메모리는 최소 16GB, 여유 공간은 기본 설치 약 4.5GB 또는 전사 전용 약 3GB가 필요합니다.
 - Intel Mac, Windows, Linux, 모바일은 지원하지 않습니다.
 
-## 1단계. 플러그인 설치
+## 1단계. Obsidian에서 플러그인 켜기
 
-아래 방법 중 하나를 선택하세요. 설치 후 **설정 → 커뮤니티 플러그인**에서 Local Meeting을 켭니다.
+**설정 → 커뮤니티 플러그인 → 탐색**을 누르세요. 제한 모드라면 먼저 커뮤니티 플러그인을 허용하세요.
 
-### 커뮤니티 스토어에서 설치 (권장)
+![커뮤니티 플러그인 설정에서 탐색 열기](images/install/browse.png)
 
-**설정 → 커뮤니티 플러그인 → 탐색**에서 Local Meeting을 검색해 설치합니다.
+검색창에 `pyochang`을 입력하고 **Local Meeting**을 선택하세요. 이름이 비슷하면 저장소가 `organic4597/obsidian-local-meeting`인지 확인한 뒤 **설치**를 누르세요.
+
+![스토어에서 작성자로 검색한 Local Meeting 설치 화면](images/install/store.png)
+
+설치가 끝나면 **활성화**를 누르세요.
+
+![설치 후 활성화 버튼 위치](images/install/enable.png)
+
+> 스토어 화면은 공개판 0.22.0입니다. 아래 0.23.0 화면은 개발 빌드에서 촬영했습니다. 공개판 설치 시에는 위의 공개 버전 안내를 따르세요.
+
+<details>
+<summary>다른 설치 방법 · BRAT 또는 파일 복사</summary>
 
 ### BRAT으로 설치 (선택)
 
@@ -32,28 +45,37 @@ organic4597/obsidian-local-meeting
 2. 사용 중인 보관함에 `.obsidian/plugins/local-meeting/` 폴더를 만들고 세 파일을 넣습니다. 숨김 폴더가 보이지 않으면 Finder에서 **⌘ ⇧ .** 을 누릅니다.
 3. Obsidian을 재시작합니다.
 
+</details>
+
 ## 2단계. 음성 엔진 설치
 
-| 상황 | 받을 파일 | 실행할 파일 |
-| --- | --- | --- |
-| 처음 설치하거나 모델 구성이 달라졌을 때 | `local-meeting-support-…dmg` 또는 ZIP | **`Local Meeting Installer`** (터미널 백업: `Install Local Meeting Support.command`) |
-| 설치한 엔진을 그대로 쓸 때 | `local-meeting-update-…dmg` 또는 ZIP | **`Local Meeting Installer`** (터미널 백업: `Update Local Meeting Support.command`) |
+처음 켜면 설치 안내가 열립니다. 닫았다면 **설정 → Local Meeting → 설치 안내 열기**를 누르세요. 미설치 상태에서는 회의 오버레이와 명령 팔레트에서도 **음성 엔진 설치하기**를 찾을 수 있습니다.
 
-아래는 처음 설치하는 경우입니다. 이미 엔진을 설치했다면 [업데이트 방법](#업데이트와-설치-점검)으로 이동하세요.
+![설정 맨 위의 설치 안내 열기](images/install/plugin-settings.png)
 
-플러그인을 처음 켜면 **3단계 설치 안내 마법사**가 자동으로 열립니다. 마법사에서 설치 범위(**전사 전용** 또는 **전사 + 화자 포함**)를 고르고 **설치 파일 다운로드**를 누르면 브라우저가 설치 파일을 받습니다. 처음 안내를 닫아도 미설치 상태에서는 설정 상단, 회의 오버레이, 명령 팔레트의 **음성 엔진 설치하기**로 돌아올 수 있습니다. 다운로드 폴더 열기는 기본 폴더만 열며 파일을 검색하거나 실행하지 않습니다. 직접 받으려면 [최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 플러그인이 설치 코드를 자동으로 내려받거나 실행하지는 않습니다.
+### 설치 파일 받기
 
-설치기는 플러그인의 로컬 음성 엔진을 준비할 때만 사용합니다. 설치가 끝나면 닫고 DMG를 꺼냅니다. 회의 기능은 Obsidian에서 사용합니다. ZIP을 선택하면 **고급 설치 · 터미널**에서 원본 파일의 SHA-256을 확인한 후 실행하는 명령을 복사할 수 있습니다. 기본 다운로드 폴더에 원본 ZIP이 있어야 합니다.
+처음에는 **전사 전용**으로 시작할 수 있습니다. 화자별 기록이 필요하면 **전사 + 화자 구분 포함**을 선택하세요. **설치 파일 다운로드**를 누르면 브라우저에서 설치 파일을 받습니다. 플러그인이 설치 파일을 자동 실행하지 않습니다.
 
-### 통합 설치기(`Local Meeting Installer`)로 설치 (권장)
+![플러그인의 설치 범위 선택과 다운로드, 연결 확인](images/install/wizard.png)
 
-1. DMG를 연 디스크 또는 ZIP을 푼 폴더에서 **`Local Meeting Installer`** 앱을 실행합니다. *(macOS 15 이상에서 보안 경고가 뜨면 **시스템 설정 → 개인정보 보호 및 보안**에서 공식 릴리스 파일인지 확인한 뒤 **그래도 열기**를 선택하세요.)*
-2. **전사 전용(추천 · 토큰 불필요 · 약 3GB)** 또는 **전사 + 화자 구분 포함(Hugging Face 읽기 토큰 필요 · 약 4.5GB)**을 선택합니다.
-   - 화자 구분을 선택하면 앱 안의 **약관 동의 열기**·**읽기 토큰 발급 열기** 버튼으로 [Community-1 모델 페이지](https://huggingface.co/pyannote/speaker-diarization-community-1) 동의 및 [읽기 토큰](https://huggingface.co/settings/tokens) 발급 후 `hf_…` 토큰을 입력합니다.
-3. **설치 시작**을 누르고 4단계 완료까지 기다립니다.
-4. 완료 후 **Obsidian으로 돌아가기**를 누르면 열려 있는 설치 안내 마법사가 자동으로 감지해 연결합니다. *(전사 전용으로 설치한 경우 **화자 구분 사용** 설정도 자동으로 꺼집니다.)*
+처음에는 `local-meeting-support-`로 시작하는 DMG를 열고 **Local Meeting Installer**를 실행하세요. 설치가 끝날 때까지 디스크를 연결해 두세요. 열리지 않으면 **설치기가 열리지 않나요?**를 펼쳐 보안 설정 안내를 확인하세요.
 
-### 터미널 스크립트로 설치 (대안)
+### 설치 범위 확인
+
+설치기에서도 같은 구성을 선택하세요. 아래는 화자 구분을 선택한 예입니다.
+
+![화자 모델 약관과 토큰 입력란이 표시된 설치기](images/install/installer-final.png)
+
+- **전사 전용**은 약 3GB가 필요합니다. 로그인 없이 설치할 수 있으며 연결 시 화자 구분이 꺼집니다.
+- **전사 + 화자 구분 포함**은 약 4.5GB가 필요합니다. [Community-1 이용 조건](https://huggingface.co/pyannote/speaker-diarization-community-1)에 동의하고 같은 계정에서 [읽기 토큰](https://huggingface.co/settings/tokens)을 발급해 설치기에 입력하세요. 토큰을 노트나 오류 신고에 넣지 마세요.
+
+**설치 시작**을 누르고 완료되면 **Obsidian으로 돌아가기**를 누르세요. Obsidian으로 전환되면 설치기가 종료됩니다. 이제 DMG를 꺼내도 됩니다.
+
+<details>
+<summary>ZIP과 터미널로 설치하기</summary>
+
+**ZIP으로 전환**을 선택하세요. 기본 다운로드 폴더에 원본 ZIP을 보관했다면 **고급 설치 · 터미널**에서 SHA-256이 일치할 때만 설치를 시작하는 명령을 복사할 수 있습니다.
 
 GUI 대신 터미널로 설치하려면 압축을 푼 폴더에서 `Install Local Meeting Support.command`를 실행하고 **1번(화자 포함)** 또는 **2번(전사만)**을 선택하세요.
 
@@ -69,15 +91,22 @@ bash "Install Local Meeting Support.command" --asr-only
 
 설치 위치는 `~/Library/Application Support/obsidian-local-meeting/runtime`입니다. 시스템 Python이나 실행 경로 설정은 변경하지 않습니다.
 
-현재 Cohere Transcribe 2 추론과 마이크 녹음 워커는 별도로 설치되는 전용 Python 3.11 실행 환경이 필요합니다. Swift 네이티브 호스트와 SQLite/정렬 파일 호환성 검증은 실험 단계이며 아직 전사를 Python 없이 실행하지는 않습니다.
+</details>
 
 ## 3단계. 연결과 첫 녹음
 
-1. **Obsidian 설정 → Local Meeting → 자동으로 다시 연결**을 누릅니다.
-2. 회의록을 저장할 폴더를 선택하고 새 회의를 엽니다.
-3. 참석자의 동의를 받은 뒤 녹음을 시작합니다. 마이크를 사용하면 마이크 권한을, 상대방의 앱 소리도 녹음하면 시스템 오디오 녹음 권한을 허용합니다.
-4. 온라인 회의에서는 **녹음할 소리**에서 **마이크 + 앱 선택…**을 골라 소리를 재생 중인 앱을 아이콘·이름·창 정보로 선택합니다. 창을 선택해도 앱 전체 소리가 녹음되며 브라우저 탭 하나만 녹음하는 기능은 없습니다.
-5. 짧게 말하고 하단에 전사가 나타나는지 확인합니다. 녹음을 종료한 뒤 회의록의 시간 구간을 눌러 녹음을 확인하세요.
+Obsidian으로 돌아오면 설치 상태를 확인합니다. 연결이 안 되면 **연결 확인** 또는 **설정 → Local Meeting → 자동으로 다시 연결**을 누르세요.
+
+![설치 및 연결 완료 화면](images/install/connected.png)
+
+**회의록 패널 열기**를 누르면 녹음 대기 상태가 됩니다. 패널을 여는 것만으로 녹음이 시작되지는 않습니다.
+
+![Obsidian 회의록 패널의 준비 상태](images/install/ready.png)
+
+1. 참석자의 동의를 받은 뒤 **새 회의록 만들고 녹음 시작**을 누르세요.
+2. 저장 폴더와 입력을 확인하고 녹음을 시작하세요. 마이크와 시스템 오디오 권한은 선택한 입력에 따라 허용하세요.
+3. 온라인 회의에서는 **녹음할 소리**에서 **마이크 + 앱 선택…**을 골라 소리를 재생 중인 앱을 아이콘·이름·창 정보로 선택합니다. 창을 선택해도 앱 전체 소리가 녹음되며 브라우저 탭 하나만 녹음하는 기능은 없습니다.
+4. 짧게 말하고 하단에 전사가 나타나는지 확인합니다. 녹음을 종료한 뒤 회의록의 시간 구간을 눌러 녹음을 확인하세요.
 
 앱 목록의 창 제목이나 썸네일은 화면 기록 권한이 없으면 표시되지 않을 수 있습니다. 이 경우에도 앱 아이콘과 이름으로 선택할 수 있고 녹음은 그대로 진행됩니다.
 
@@ -123,10 +152,10 @@ bash "Install Local Meeting Support.command" --asr-only
 ## 업데이트와 설치 점검
 
 1. 진행 중인 회의와 후처리를 마친 뒤 Obsidian 커뮤니티 플러그인에서 업데이트를 확인합니다.
-2. 음성 엔진 업데이트 안내가 표시되면 같은 버전의 **local-meeting-update** ZIP을 내려받습니다. 압축을 풀고 **Update Local Meeting Support.command**를 실행합니다.
+2. 음성 엔진 업데이트 안내가 표시되면 같은 버전의 **local-meeting-update** DMG에서 **Local Meeting Installer**를 실행하세요. ZIP을 사용하면 압축을 풀고 **Update Local Meeting Support.command**를 실행하세요.
 3. 설치가 끝나면 Local Meeting 설정에서 **자동으로 다시 연결**을 누릅니다.
 
-경량 업데이트는 기존 Python과 모델을 오프라인에서 검사합니다. 이전 설치 정보가 없거나 의존성, 모델 버전 또는 연결 경로가 달라졌다면 **local-meeting-support** 전체 설치를 사용하세요. 전사 전용 설치에 화자 구분을 추가하려면 전체 설치에서 1번을 선택하세요. 기존 회의와 녹음 파일을 삭제할 필요가 없습니다.
+경량 업데이트는 기존 Python과 모델을 오프라인에서 검사합니다. 이전 설치 정보가 없거나 의존성, 모델 버전 또는 연결 경로가 달라졌다면 **local-meeting-support** 전체 설치를 사용하세요. 전사 전용 설치에 화자 구분을 추가하려면 전체 설치에서 **전사 + 화자 구분 포함**을 선택하세요. 기존 회의와 녹음 파일을 삭제할 필요가 없습니다.
 
 각 릴리스의 `asr-diarization-bundle.json`은 플러그인이 읽는 번들 버전·아카이브 크기·SHA-256·설치 위치·모델 리비전 정보입니다. 플러그인은 이 정보로 업데이트 필요 여부를 확인하며, 파일을 자동으로 내려받지는 않습니다.
 

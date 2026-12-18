@@ -2,7 +2,7 @@
 
 Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간으로 받아쓰는 플러그인입니다.
 
-**[공식 홈페이지](https://organic4597.github.io/obsidian-local-meeting/?lang=ko) · [10초 시연](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#demo) · [다운로드](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [English](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md)**
+**[공식 홈페이지](https://organic4597.github.io/obsidian-local-meeting/?lang=ko) · [10초 시연](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#demo) · [다운로드](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.ko.md) · [English](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md)**
 
 [![Local Meeting 공식 홈페이지 열기](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/home-ko.png)](https://organic4597.github.io/obsidian-local-meeting/?lang=ko)
 
@@ -16,11 +16,11 @@ Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간�
 
 ## 처음 설치하기
 
-플러그인과 음성 엔진을 각각 한 번 설치합니다. Python은 음성 엔진 설치 프로그램이 준비합니다.
+**0.23.0 개발판** · [화면으로 보는 설치 방법](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.ko.md)
 
 ### 1. 플러그인 켜기
 
-Obsidian의 **설정 → 커뮤니티 플러그인 → 탐색**에서 **Local Meeting**을 검색해 설치하고 켭니다.
+Obsidian **설정 → 커뮤니티 플러그인 → 탐색**에서 `pyochang`을 검색하고 **Local Meeting → 설치 → 활성화**를 누르세요.
 
 ### 2. 음성 엔진 설치하기
 
@@ -28,15 +28,15 @@ Obsidian의 **설정 → Local Meeting → 음성 엔진 설치하기**에서 �
 
 1. 안내에 따라 [설치 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)을 받으세요. DMG를 열거나 ZIP을 풉니다.
 2. **Local Meeting Installer**를 한 번 실행해 로컬 엔진을 준비합니다. 전사 전용은 토큰이 필요 없습니다. 화자 구분은 [모델 이용 조건](https://huggingface.co/pyannote/speaker-diarization-community-1)에 동의하고 Hugging Face 읽기 토큰을 준비하세요.
-3. 설치가 끝나면 Obsidian으로 돌아오세요. DMG는 꺼내도 됩니다. 녹음·전사·필기·검토는 모두 플러그인 안에서 사용합니다.
+3. 설치가 끝나면 **Obsidian으로 돌아가기 → 회의록 패널 열기**를 누르세요. DMG는 꺼내도 됩니다. 녹음·전사·필기·검토는 모두 플러그인 안에서 사용합니다.
 
 기존 사용자는 마법사가 추천하는 경량 업데이트를 사용하세요. 호환되지 않으면 전체 설치를 선택합니다.
 
 ### 3. 연결 확인하기
 
-**설정 → Local Meeting → 자동으로 다시 연결**을 누르고 회의록을 저장할 폴더를 선택하세요.
+자동 연결이 되지 않으면 **설정 → Local Meeting → 자동으로 다시 연결**을 누르세요.
 
-[수동 설치와 화자 구분 없이 시작하는 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [연결 문제 해결](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/LOCAL-RUNTIME.ko.md)
+[수동 설치와 화자 구분 없이 시작하는 방법](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.ko.md) · [연결 문제 해결](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/LOCAL-RUNTIME.ko.md)
 
 ## 첫 회의 기록하기
 

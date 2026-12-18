@@ -319,7 +319,15 @@
   overflow-wrap: anywhere;
 }
 
-.lm-install-wizard .modal-content { display: flex; flex-direction: column; gap: 10px; }
+.lm-install-wizard {width: min(620px, 94vw);}
+.lm-install-wizard .modal-content {display: flex; flex-direction: column; gap: 10px; padding-bottom: 0;}
+.lm-install-wizard .modal-content > * {flex-shrink: 0;}
+.lm-install-wizard p {margin: 0; line-height: 1.5;}
+.lm-install-wizard .lm-wizard-step p {margin-block: 4px;}
+.lm-install-wizard .lm-setup-footer {position: sticky; bottom: 0; background: var(--background-primary); border-top: 1px solid var(--background-modifier-border); padding-block: 10px; margin: 0; z-index: 1;}
+body:has(.lm-install-wizard) .lm-overlay {visibility: hidden;}
+.lm-install-wizard .lm-wizard-step-title {color: var(--text-normal);}
+.lm-install-wizard button {white-space: normal; height: auto; min-height: var(--input-height); padding-block: 5px;}
 .lm-wizard-step { padding: 10px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); }
 .lm-wizard-step-title { font-weight: 600; margin-bottom: 6px; }
 .lm-wizard-select { width: 100%; margin-bottom: 6px; }

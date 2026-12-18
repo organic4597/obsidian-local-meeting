@@ -480,6 +480,7 @@ export default class LocalMeeting extends Plugin {
         openExternal:(url)=>{void desktopShell().openExternal(url).catch(()=>new Notice(i18nT('브라우저에서 GitHub 릴리스를 확인하세요.')));},
         openDownloads:async()=>{const error=await desktopShell().openPath(join(homedir(),'Downloads'));if(error)throw new Error(error);},
         openPrivacy:()=>desktopShell().openExternal(PRIVACY_SETTINGS),
+        openMeeting:()=>{void this.openControls();},
         checkAndConnect:async()=>{
           const wasDiarization=this.settings.diarizationEnabled;
           await this.connectLocalRuntime();
