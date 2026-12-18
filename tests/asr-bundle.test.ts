@@ -118,3 +118,11 @@ test('recommend the small patch only for compatible existing environments',()=>{
   assert.deepEqual(suggestedAsset(status,{...existing,recipeId:'other'}),manifest.asset);
   assert.equal(parseBundleManifest({...manifest,updateAsset:{...asset,url:'https://example.org/update'}})?.updateAsset,undefined);
 });
+
+test('bundle install guidance explains transcription-only vs speaker choice and current versions',async()=>{
+ const {bundleChoiceGuidance,bundleVersionSummary}=await import('../src/asr-bundle');
+ assert.match(bundleChoiceGuidance('transcription-only'),/화자 분석 없이/);
+ assert.match(bundleChoiceGuidance('with-speakers'),/Community-1/);
+ assert.match(bundleVersionSummary({state:'outdated',required:'1.1.0',installed:'1.0.0'}),/1\.0\.0.*1\.1\.0/);
+ assert.match(bundleVersionSummary({state:'missing',required:'1.1.0'}),/1\.1\.0/);
+});

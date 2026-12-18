@@ -148,6 +148,15 @@ export function formatBytes(bytes:number):string{
   return `${value>=10?Math.round(value):value.toFixed(1)} ${units[index]}`;
 }
 
+export type BundleInstallMode='transcription-only'|'with-speakers';
+export function bundleChoiceGuidance(mode:BundleInstallMode){
+  return mode==='transcription-only'
+    ?t('전사 전용으로 설치: 화자 분석 없이 전사만 설치합니다. 설치 도구에서 전사 전용을 선택하세요.')
+    :t('화자 포함으로 설치: 전사와 Community-1 화자 분석을 함께 설치합니다. 설치 도구에서 전사 + 화자를 선택하세요.');
+}
+export function bundleVersionSummary(status:BundleStatus){
+  return t('설치된 번들: {installed} · 필요한 버전: {required}',{installed:status.installed||'—',required:status.required});
+}
 export function suggestedAsset(status:BundleStatus, installed:InstalledBundle|null){
   const release=status.manifest;
   if(status.state==='outdated' && installed?.recipeId && installed.recipeId===release?.recipeId && release.updateAsset)

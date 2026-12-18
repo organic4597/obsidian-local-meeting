@@ -5,7 +5,7 @@ import {desktopShell} from './desktop-shell';
 import {jsonObject} from './json-value';
 import {AudioOption,normalizeAudioOptions} from './audio-apps';
 import {supportFile,supportStatus} from './support-files';
-import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus,suggestedAsset} from './asr-bundle';
+import {BUNDLE_RELEASES_URL,BundleInstallMode,BundleManifest,BundleStatus,bundleChoiceGuidance,bundleMessage,bundleVersionSummary,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus,suggestedAsset} from './asr-bundle';
 import {discoverRuntime,rememberRuntime,missingRuntime,runtimeLabels,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
 import {AIPresetMode,DEFAULT_AI_PRESETS,PresetSelectionMeta,SummaryPreset,localizeBuiltInPresets,normalizeAIPresets,presetContentHash,presetProfile,resetBuiltInPreset as resetBuiltInPresetList,resolveEffectivePreset} from './ai-presets';
@@ -439,13 +439,20 @@ export default class LocalMeeting extends Plugin {
       const modal=new Modal(this.app);
       modal.setTitle(status.state==='outdated'?i18nT('ASR·화자 분석 번들 업데이트'):i18nT('ASR·화자 분석 번들 설치'));
       modal.contentEl.createEl('p',{text:this.localBundleMessage});
+      modal.contentEl.createEl('p',{text:bundleVersionSummary(status),cls:'lm-hint'});
       const asset=suggestedAsset(status,readInstalledBundle(homedir()));
       if(asset)modal.contentEl.createEl('p',{text:i18nT('추천 파일 · {file} ({size})',{file:asset.name,size:formatBytes(asset.size)}),cls:'lm-hint'});
-      modal.contentEl.createEl('p',{text:asset&&asset===status.manifest?.updateAsset
+      const modeSelect=modal.contentEl.createEl('select',{attr:{'aria-label':i18nT('설치 범위')}});
+      modeSelect.createEl('option',{value:'with-speakers',text:i18nT('전사 + 화자 포함')});
+      modeSelect.createEl('option',{value:'transcription-only',text:i18nT('전사 전용')});
+      const guidance=modal.contentEl.createEl('p',{cls:'lm-hint'}),steps=modal.contentEl.createEl('p',{cls:'lm-hint'});
+      const refreshGuidance=()=>{guidance.textContent=bundleChoiceGuidance(modeSelect.value as BundleInstallMode);steps.textContent=asset&&asset===status.manifest?.updateAsset
         ?i18nT('경량 업데이트 ZIP을 풀고 Update Local Meeting Support.command를 실행하세요. 호환되지 않으면 전체 설치 파일을 사용하세요.')
-        :i18nT('전체 설치 ZIP(local-meeting-support)을 풀고 Install Local Meeting Support.command를 실행하세요. 설치 후 설정에서 다시 연결하세요.'),cls:'lm-hint'});
+        :i18nT('전체 설치 ZIP(local-meeting-support)을 풀고 Install Local Meeting Support.command를 실행하세요. 설치 후 설정에서 다시 연결하세요.');};
+      modeSelect.addEventListener('change',refreshGuidance);refreshGuidance();
       const actions=modal.contentEl.createDiv({cls:'lm-form-actions'});
       actions.createEl('button',{text:i18nT('다운로드 페이지 열기')}).addEventListener('click',()=>{this.openBundleInstall();modal.close();});
+      actions.createEl('button',{text:i18nT('연결 확인')}).addEventListener('click',()=>{void this.guard(async()=>{await this.connectLocalRuntime();this.refresh(true);new Notice(this.localBundleMessage||i18nT('로컬 엔진을 자동으로 연결했습니다.'));modal.close();});});
       actions.createEl('button',{text:i18nT('나중에')}).addEventListener('click',()=>{this.app.saveLocalStorage(storageKey,key);modal.close();});
       modal.open();
     }catch{/* A notice must never block startup or recording. */}

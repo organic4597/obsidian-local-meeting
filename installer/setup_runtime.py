@@ -66,6 +66,28 @@ def digest(path):
             result.update(block)
     return result.hexdigest()
 
+def validate_compatibility(recipe, plugin_version, *, os_name='macos-arm64', contract_version=1, table_path=None):
+    """Check plugin, engine contract, model revisions and OS against the local table."""
+    path = Path(table_path) if table_path else HERE / 'compatibility.json'
+    table = json.loads(path.read_text())
+    if not isinstance(table, dict) or table.get('schemaVersion') != 1 or os_name not in table.get('supportedOS', []):
+        raise ValueError(t('지원하지 않는 운영체제 또는 호환성 표 형식입니다.'))
+    entries = table.get('entries', [])
+    entry = next((item for item in entries if isinstance(item, dict) and item.get('pluginVersion') == plugin_version), None)
+    if entry is None:
+        raise ValueError(t('현재 플러그인 버전과 호환되는 로컬 엔진 정보가 없습니다: {version}', version=plugin_version))
+    if entry.get('engineContract') != contract_version:
+        raise ValueError(t('엔진 계약 버전이 호환되지 않습니다.'))
+    if entry.get('recipeId') != recipe.get('id'):
+        raise ValueError(t('설치 엔진 구성이 플러그인 호환성 표와 다릅니다.'))
+    models = recipe.get('models', {})
+    for key, table_key in (('asr', 'asr'), ('community', 'diarization')):
+        expected = entry.get(table_key) or {}
+        actual = models.get(key) or {}
+        if actual.get('repo') != expected.get('repo') or actual.get('revision') != expected.get('revision'):
+            raise ValueError(t('모델 저장소 또는 리비전이 호환성 표와 다릅니다: {model}', model=key))
+    return entry
+
 def verify_tree(root, manifest):
     root = Path(root).resolve()
     for line in Path(manifest).read_text().splitlines():
@@ -216,6 +238,7 @@ def update_existing(root, version, recipe):
             raise ValueError('Environment changed: ' + role)
     if tuple(map(int,installed['version'].split('.'))) > tuple(map(int,version.split('.'))):
         raise ValueError('A newer engine is installed')
+    validate_compatibility(recipe, version)
     model_health(runtime)
     install_support(root, version)
     atomic_json(root / 'installation.json', bundle_receipt(version,active,runtime))
@@ -237,6 +260,7 @@ def main():
     os.environ.update(HF_HUB_DISABLE_TELEMETRY='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true', UV_CACHE_DIR=str(root / 'cache/uv'))
     recipe = json.loads((HERE / 'recipe.json').read_text())
     version = json.loads((BUNDLE / 'support/support-version.json').read_text())['version']
+    validate_compatibility(recipe, version)
     with (root / '.setup.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

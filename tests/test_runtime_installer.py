@@ -62,6 +62,21 @@ class RuntimeInstallerTests(unittest.TestCase):
                 self.assertEqual(current['version'],'0.23.0')
                 self.assertNotIn('community',current['recipe']['models'])
 
+    def test_compatibility_table_checks_plugin_contract_models_and_os(self):
+        recipe = json.loads((installer.HERE / 'recipe.json').read_text())
+        entry = installer.validate_compatibility(recipe, '0.23.0')
+        self.assertEqual(entry['recipeId'], recipe['id'])
+        with self.assertRaises(ValueError): installer.validate_compatibility(recipe, '0.23.0', os_name='windows-x64')
+        with self.assertRaises(ValueError): installer.validate_compatibility(recipe, '0.22.0')
+        with self.assertRaises(ValueError): installer.validate_compatibility(recipe, '0.23.0', contract_version=2)
+        with self.assertRaises(ValueError): installer.validate_compatibility(dict(recipe, id='other'), '0.23.0')
+        wrong = json.loads(json.dumps(recipe))
+        wrong['models']['asr']['revision'] = '0' * 40
+        with self.assertRaises(ValueError): installer.validate_compatibility(wrong, '0.23.0')
+        wrong = json.loads(json.dumps(recipe))
+        wrong['models']['community']['revision'] = '0' * 40
+        with self.assertRaises(ValueError): installer.validate_compatibility(wrong, '0.23.0')
+
     def test_failed_health_preserves_active_config_and_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
