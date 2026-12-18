@@ -171,21 +171,16 @@ def run(args,emit):
                                 cursor=max(consumed,b);revisions.set('cursor',cursor);did_work=True;continue
                             native_words=[]
                             if streaming:
-                                from streaming_phrase import GrowingPhrase,StreamingPhrase
+                                from streaming_phrase import GrowingPhrase
                                 if phrase is None:
-                                    phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode,language=language,scheduler=config.get('previewScheduler','p1')) if session.model_type=='cohere_asr_v2' else StreamingPhrase(session.session,a,context,language=language)
+                                    phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode,language=language,scheduler=config.get('previewScheduler','p1'))
                                 a=phrase.start
-                                if isinstance(phrase,GrowingPhrase):
-                                    target=phrase.target(b,closed)
-                                    if target is None:break
-                                else:
-                                    step=phrase.step_seconds()
-                                    target=max(phrase.until,b if closed else min(b,phrase.until+step))
-                                    if not closed and target-phrase.until<step-1e-5:break
+                                target=phrase.target(b,closed)
+                                if target is None:break
                                 with contextlib.redirect_stdout(sys.stderr):
                                     if target>phrase.until+1e-5:
                                         part=slice_recording(root,rows,phrase.until,target)
-                                        if closed and isinstance(phrase,GrowingPhrase):
+                                        if closed:
                                             phrase.append(part,target)
                                         else:
                                             raw=phrase.feed(part,target)

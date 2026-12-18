@@ -137,7 +137,9 @@ def environment(root, role, recipe):
             for wheel in sorted((HERE / 'wheels').glob('*.whl')):
                 run([HERE / 'uv', 'pip', 'install', '--python', python, '--no-deps', '--no-index', wheel])
     run([HERE / 'uv', 'pip', 'check', '--python', python])
-    asr_imports = 'import mlx.core, mlx_audio.stt, sounddevice, scipy, soynlp, soundfile' if recipe.get('asrBackend') == 'cohere_asr_v2' else 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp'
+    if recipe.get('asrBackend') != 'cohere_asr_v2':
+        raise ValueError(t('지원하지 않는 전사 엔진입니다.'))
+    asr_imports = 'import mlx.core, mlx_audio.stt, sounddevice, scipy, soynlp, soundfile'
     modules = asr_imports if role == 'asr' else 'import torch, torchaudio, pyannote.audio; assert torch.backends.mps.is_available(), "MPS unavailable"'
     run([python, '-c', modules])
     atomic_json(receipt, expected)
@@ -173,7 +175,7 @@ def download_models(recipe, interactive):
     from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
     result = {}
     # Check gated-model access before downloading the much larger public ASR model.
-    for kind in [k for k in ('community', 'asr', 'aligner') if k in recipe['models']]:
+    for kind in [k for k in ('community', 'asr') if k in recipe['models']]:
         spec = recipe['models'][kind]
         print(t('모델 준비: {repo}', repo=spec['repo']), flush=True)
         def download():
@@ -199,8 +201,6 @@ def model_health(runtime):
     """Serial offline model loads; a generated silent tensor is never played aloud."""
     offline = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true')
     run([runtime['python'], HERE / 'verify_models.py', 'asr', runtime['model']], env=offline)
-    if runtime.get('alignerModel'):
-        run([runtime['python'], HERE / 'verify_models.py', 'aligner', runtime['alignerModel']], env=offline)
     if runtime.get('communityPython') and runtime.get('communityModel'):
         run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
 
@@ -291,24 +291,10 @@ def main():
         # Hugging Face runs in the isolated ASR environment, which owns its dependencies.
         run([python, HERE / 'setup_runtime.py', '--download-models', recipe_file, models_file, '0' if args.non_interactive else '1'])
         models = json.loads(models_file.read_text())
-        if active_recipe['models']['asr'].get('prequantized'):
-            model_path = models['asr']
-        else:
-            output = root / 'models' / ('asr-' + active_recipe['models']['asr']['revision'][:12] + '-q8')
-            expected = {'sourceRevision': active_recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
-            conversion = output / 'installer-conversion.json'
-            if not conversion.exists():
-                if output.exists():
-                    saved = json.loads((output / 'conversion.json').read_text())
-                    if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
-                        raise RuntimeError(t('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: {path}', path=str(output)))
-                else:
-                    run([python, support / 'tools/prepare_model.py', '--source', models['asr'], '--output', output, '--bits', '8'])
-                atomic_json(conversion, expected)
-            elif json.loads(conversion.read_text()) != expected:
-                raise RuntimeError(t('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.'))
-            model_path = str(output)
-        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', ''), 'alignerModel': models.get('aligner', '')}
+        if not active_recipe['models']['asr'].get('prequantized'):
+            raise ValueError(t('사전 양자화된 Cohere Transcribe 2 모델이 필요합니다.'))
+        model_path = models['asr']
+        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', '')}
         print(t('[4/4] 네트워크 없이 모델 검사 및 연결 정보 저장'), flush=True)
         finish(root, runtime, bundle_receipt(version, active_recipe, runtime))
         print('\n============================================================', flush=True)
@@ -317,6 +303,7 @@ def main():
         print(t('다음 단계:'), flush=True)
         print(t('1. Obsidian 실행 → 설정(⌘,) → 커뮤니티 플러그인 → Local Meeting'), flush=True)
         print(t('2. [자동으로 다시 연결] 버튼 클릭'), flush=True)
+        print(t('참고: Cohere Transcribe 2 추론과 마이크 녹음 워커는 현재 Python 실행 환경이 필요하며, Swift 네이티브 호스트는 실험 단계입니다.'), flush=True)
         print(t('(회의록·녹음·기존 설정은 변경하지 않았습니다.)'), flush=True)
 
 if __name__ == '__main__':

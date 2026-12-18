@@ -31,10 +31,14 @@ class FakeCohereModel:
 
 
 class AsrBackendTests(unittest.TestCase):
-    def test_detect_model_type_distinguishes_cohere_and_qwen(self):
+    def test_detect_model_type_requires_cohere_and_rejects_other_models(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            self.assertEqual(asr_backend.detect_model_type(root), '')
+            (root / 'config.json').write_text(json.dumps({'model_type': 'qwen3_asr'}))
             self.assertEqual(asr_backend.detect_model_type(root), 'qwen3_asr')
+            with self.assertRaises(ValueError):
+                asr_backend.load_asr_backend(root)
             (root / 'config.json').write_text(json.dumps({'model_type': 'cohere_asr_v2'}))
             self.assertEqual(asr_backend.detect_model_type(root), 'cohere_asr_v2')
 

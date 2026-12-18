@@ -62,9 +62,9 @@ import {scanIncompleteSessions} from './recovery-scan';
 import {ErrorLogStore} from './error-log';
 import {DEFAULT_LOCALE,Locale,configureLocales,getLocale,intlLocale,isGeneratedSpeakerName,isLocale,setLocale as applyLocale,tLocale} from './i18n';
 
-interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;alignerModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
+interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
 const SUPPORT_REQUIRED=['worker/main.py','worker/dictionary.py','worker/recording.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json'] as const;
-const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',alignerModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
+const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
 export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS)};
   meeting?:Meeting;
@@ -97,7 +97,7 @@ export default class LocalMeeting extends Plugin {
   async onload(){
     const saved=await this.loadData() as Record<string,unknown>|null;
     if(saved&&typeof saved==='object'){
-      const stale=['diarModel','diarLibrary','finalizeSpeakers'];
+      const stale=['diarModel','diarLibrary','finalizeSpeakers','alignerModel'];
       if(stale.some(key=>key in saved)){for(const key of stale)delete saved[key];await this.saveData(saved);}
     }
     configureLocales(this.localeDirectories());this.settings=Object.assign({},DEFAULT,saved);this.settings.locale=isLocale(saved?.locale)?saved.locale:DEFAULT_LOCALE;applyLocale(this.settings.locale);this.settings.aiSkills=normalizeAISkills(saved?.aiSkills);this.settings.aiPresets=normalizeAIPresets(saved?.aiPresets,this.settings.locale);const rawPresetMode=typeof saved?.aiPresetMode==='string'?saved.aiPresetMode.trim():'';this.settings.aiPresetMode=rawPresetMode==='auto'||this.settings.aiPresets.some(p=>p.id===rawPresetMode)?rawPresetMode:'auto';if(!validSession(this.settings.vaultId))this.settings.vaultId=randomUUID();if(!this.settings.qualityStorage&&isAbsolute(this.settings.storage))this.settings.qualityStorage=this.settings.storage;await this.saveData(this.settings);
@@ -496,7 +496,7 @@ export default class LocalMeeting extends Plugin {
   openRuntimeDiagnostics(){
     const modal=new Modal(this.app);modal.setTitle(i18nT('고급 문제 해결'));
     modal.contentEl.createEl('p',{text:i18nT('설치된 로컬 엔진은 자동 연결합니다. 아래 값은 별도 환경을 사용하거나 연결 문제를 해결할 때만 변경하세요. 기존 회의와 녹음은 이동하지 않습니다.'),cls:'lm-hint'});
-    const fields:([keyof LocalRuntime|'testAudio'|'device'|'voiceAutoThreshold'|'voiceAutoMargin',string,string])[]=[['python',i18nT('음성 인식 Python'),i18nT('로컬 실행 파일의 절대 경로')],['model',i18nT('음성 인식 모델'),i18nT('Cohere Transcribe 2 (또는 기존 Qwen3-ASR) MLX 모델 폴더')],['communityPython',i18nT('화자 분석 Python'),i18nT('pyannote.audio 전용 로컬 실행 파일')],['communityModel',i18nT('화자 분석 모델'),i18nT('내려받은 Community-1 모델 폴더')],['alignerModel',i18nT('대사 정렬 모델 (구형 전용)'),i18nT('기존 Qwen3-ASR 사용 시에만 필요 · Cohere Transcribe 2는 비워 두어도 됩니다')],['testAudio',i18nT('테스트 WAV 파일'),i18nT('16kHz mono PCM16 WAV 절대 경로')],['device',i18nT('입력 장치 번호'),i18nT('비우면 기본 마이크. 시스템 오디오 사용 시 비워 두세요.')],['voiceAutoThreshold',i18nT('자동 배정 최소 유사도'),i18nT('검증한 -1~1 값. 비우면 자동 배정 안 함')],['voiceAutoMargin',i18nT('자동 배정 후보 간 최소 차이'),i18nT('검증한 0~2 값. 비우면 자동 배정 안 함')]];
+    const fields:([keyof LocalRuntime|'testAudio'|'device'|'voiceAutoThreshold'|'voiceAutoMargin',string,string])[]=[['python',i18nT('음성 인식 Python'),i18nT('로컬 실행 파일의 절대 경로')],['model',i18nT('음성 인식 모델'),i18nT('Cohere Transcribe 2 MLX 모델 폴더')],['communityPython',i18nT('화자 분석 Python'),i18nT('pyannote.audio 전용 로컬 실행 파일')],['communityModel',i18nT('화자 분석 모델'),i18nT('내려받은 Community-1 모델 폴더')],['testAudio',i18nT('테스트 WAV 파일'),i18nT('16kHz mono PCM16 WAV 절대 경로')],['device',i18nT('입력 장치 번호'),i18nT('비우면 기본 마이크. 시스템 오디오 사용 시 비워 두세요.')],['voiceAutoThreshold',i18nT('자동 배정 최소 유사도'),i18nT('검증한 -1~1 값. 비우면 자동 배정 안 함')],['voiceAutoMargin',i18nT('자동 배정 후보 간 최소 차이'),i18nT('검증한 0~2 값. 비우면 자동 배정 안 함')]];
     for(const [key,name,desc] of fields)new Setting(modal.contentEl).setName(name).setDesc(desc).addText(t=>t.setValue(this.settings[key]).setDisabled(!!this.bridge||this.summaryBusy||this.transitioning).onChange(async value=>{this.settings[key]=value.trim();await this.saveData(this.settings);}));
     modal.open();
   }
@@ -628,7 +628,7 @@ export default class LocalMeeting extends Plugin {
     if(retryStage==='rescan')this.setWorkerStage(meeting.id,'rescan','running');
     else if(refineOnly)this.setWorkerStage(meeting.id,'diarization','running');
     else if(!resume&&!retryStage)this.setWorkerStage(meeting.id,'asr','running');
-    const communityConfig=refineOnly||(meeting.diarizationEnabled!==false&&this.settings.communityPython&&this.settings.communityModel)?{python:this.settings.communityPython,model:this.settings.communityModel,aligner:this.settings.alignerModel,...(refineOnly?{count:meeting.speakerCount??this.settings.expectedSpeakers,mode:meeting.speakerCountMode??this.settings.speakerCountMode}:{})}:undefined;
+    const communityConfig=refineOnly||(meeting.diarizationEnabled!==false&&this.settings.communityPython&&this.settings.communityModel)?{python:this.settings.communityPython,model:this.settings.communityModel,...(refineOnly?{count:meeting.speakerCount??this.settings.expectedSpeakers,mode:meeting.speakerCountMode??this.settings.speakerCountMode}:{})}:undefined;
     try {bridge.start(this.settings.python,script,this.settings.model,meeting.directory,resume,this.settings.device,inputWav,resume&&!refineOnly&&(meeting.pipelineVersion??0)<3,refineOnly,communityConfig,resume||inputWav?undefined:this.sessionAudio,retryStage,captureOnly,this.sessionLanguage(meeting),this.localeDirectories());}
     catch(error){this.bridge=undefined;this.clearWorkerStages(meeting.id);if(captureOnly)this.postprocessQueue.setCaptureActive(false);this.state=i18nT('오류');throw error;}
     this.refresh();
@@ -667,7 +667,7 @@ export default class LocalMeeting extends Plugin {
       signal.addEventListener('abort',onAbort,{once:true});
       try{
         this.clearWorkerStages(job.sessionId);this.setWorkerStage(job.sessionId,'diarization','running');
-        bg.start(this.settings.python,script,this.settings.model,job.directory,true,'',undefined,false,true,{python:this.settings.communityPython,model:this.settings.communityModel,aligner:this.settings.alignerModel,count:job.speakerCount??this.settings.expectedSpeakers,mode:job.speakerCountMode??this.settings.speakerCountMode},undefined,undefined,false,this.sessionLanguage(job),this.localeDirectories());
+        bg.start(this.settings.python,script,this.settings.model,job.directory,true,'',undefined,false,true,{python:this.settings.communityPython,model:this.settings.communityModel,count:job.speakerCount??this.settings.expectedSpeakers,mode:job.speakerCountMode??this.settings.speakerCountMode},undefined,undefined,false,this.sessionLanguage(job),this.localeDirectories());
       }catch(error){
         signal.removeEventListener('abort',onAbort);
         this.clearWorkerStages(job.sessionId);
@@ -711,7 +711,7 @@ export default class LocalMeeting extends Plugin {
       signal.addEventListener('abort',onAbort,{once:true});
       try{
         this.clearWorkerStages(job.sessionId);this.setWorkerStage(job.sessionId,'rescan','running');
-        bg.start(this.settings.python,script,this.settings.model,job.directory,true,'',undefined,false,false,{python:this.settings.communityPython,model:this.settings.communityModel,aligner:this.settings.alignerModel},undefined,'rescan',false,this.sessionLanguage(job),this.localeDirectories());
+        bg.start(this.settings.python,script,this.settings.model,job.directory,true,'',undefined,false,false,{python:this.settings.communityPython,model:this.settings.communityModel},undefined,'rescan',false,this.sessionLanguage(job),this.localeDirectories());
       }catch(error){
         signal.removeEventListener('abort',onAbort);
         this.clearWorkerStages(job.sessionId);

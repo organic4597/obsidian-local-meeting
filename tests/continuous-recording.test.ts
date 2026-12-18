@@ -25,7 +25,6 @@ p.add_argument('--refine-only', action='store_true')
 p.add_argument('--retry-stage')
 p.add_argument('--community-python')
 p.add_argument('--community-model')
-p.add_argument('--aligner-model')
 p.add_argument('--speaker-count', type=int)
 p.add_argument('--speaker-count-mode')
 args, _ = p.parse_known_args()
@@ -82,7 +81,7 @@ function runCapture(script:string,sessionDir:string):Promise<WorkerEvent[]>{
       if(code!==0)reject(new Error(`capture exited ${String(code)}`));
       else resolve(events);
     });
-    bridge.start('python3',script,'/tmp/model',sessionDir,false,'',undefined,false,false,{python:'python3',model:'/tmp/community',aligner:''},undefined,undefined,true);
+    bridge.start('python3',script,'/tmp/model',sessionDir,false,'',undefined,false,false,{python:'python3',model:'/tmp/community'},undefined,undefined,true);
   });
 }
 
@@ -114,7 +113,7 @@ describe('Continuous recording with detached PostProcessQueue (mock worker)',()=
             });
             const onAbort=()=>bg.abort();
             signal.addEventListener('abort',onAbort,{once:true});
-            bg.start('python3',script,'/tmp/model',job.directory,true,'',undefined,false,true,{python:'python3',model:'/tmp/community',aligner:''},undefined,undefined,false);
+            bg.start('python3',script,'/tmp/model',job.directory,true,'',undefined,false,true,{python:'python3',model:'/tmp/community'},undefined,undefined,false);
           });
           timeline.push(`refine:end:${job.sessionId}`);
         },
@@ -131,7 +130,7 @@ describe('Continuous recording with detached PostProcessQueue (mock worker)',()=
             });
             const onAbort=()=>bg.abort();
             signal.addEventListener('abort',onAbort,{once:true});
-            bg.start('python3',script,'/tmp/model',job.directory,true,'',undefined,false,false,{python:'python3',model:'/tmp/community',aligner:''},undefined,'rescan',false);
+            bg.start('python3',script,'/tmp/model',job.directory,true,'',undefined,false,false,{python:'python3',model:'/tmp/community'},undefined,'rescan',false);
           });
           timeline.push(`rescan:end:${job.sessionId}`);
         }

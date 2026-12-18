@@ -79,17 +79,6 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 
 > **중요**: 플러그인(`src/`)은 절대로 Python/패키지/모델을 자동 다운로드하거나 동반 설치기를 직접 실행해서는 안 됩니다 (Obsidian Community Developer Policy 준수).
 
-## 구형 Qwen3-ASR 수동 양자화 (레거시 참고)
-
-기본 엔진인 `mlx-community/cohere-transcribe-2.0-8bit`는 사전 양자화된 MLX 가중치를 직접 사용하므로 별도 변환이 필요 없습니다. 구형 `TeamUNIVA/qwen3_asr_1.7b_ko` 체크포인트를 수동 변환해야 할 때만 아래 명령을 사용합니다.
-
-```sh
-.venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-q8 --bits 8
-.venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-mixed4 --bits 4
-```
-
-혼합 4비트는 인코더 8비트·디코더 4비트 구성입니다. M4 실측 수치는 [docs/BENCHMARKS.ko.md](BENCHMARKS.ko.md)를 참고하세요.
-
 ## 전사·화자 정확도 평가
 
 검토 화면에서 내보낸 정답 양식의 `referenceText`와 `referenceSpeakers`를 원음으로 확인해 채운 뒤 평가 스크립트를 실행합니다.

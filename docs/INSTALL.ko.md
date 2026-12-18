@@ -68,6 +68,8 @@ bash "Install Local Meeting Support.command" --asr-only
 
 설치 위치는 `~/Library/Application Support/obsidian-local-meeting/runtime`입니다. 시스템 Python이나 실행 경로 설정은 변경하지 않습니다.
 
+현재 Cohere Transcribe 2 추론과 마이크 녹음 워커는 별도로 설치되는 전용 Python 3.11 실행 환경이 필요합니다. Swift 네이티브 호스트와 SQLite/정렬 파일 호환성 검증은 실험 단계이며 아직 전사를 Python 없이 실행하지는 않습니다.
+
 ## 3단계. 연결과 첫 녹음
 
 1. **Obsidian 설정 → Local Meeting → 자동으로 다시 연결**을 누릅니다.

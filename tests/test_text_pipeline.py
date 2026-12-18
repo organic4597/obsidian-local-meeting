@@ -49,17 +49,15 @@ class TextPipelineTests(unittest.TestCase):
     w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000)
     samples=(np.sin(np.linspace(0,200,16000))*12000).astype('<i2').tobytes()
     w.writeframes(samples)
-   fake_asr=types.ModuleType('mlx_qwen3_asr')
-   class FakeSession:
-    def __init__(self,model):self.model=model
-    def transcribe(self,*a,**kw):return SimpleNamespace(text='테스트 발언입니다')
-   fake_asr.Session=FakeSession
+   class FakeBackend:
+    model_type='cohere_asr_v2';supports_streaming=True;supports_native_word_timestamps=False
+    def transcribe(self,audio,**kw):return SimpleNamespace(text='테스트 발언입니다',words=[])
    cleared=[]
    fake_mlx_core=types.ModuleType('mlx.core');fake_mlx_core.clear_cache=lambda:cleared.append(True)
    fake_mlx=types.ModuleType('mlx');fake_mlx.core=fake_mlx_core
    events=[]
    args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=True)
-   with patch.dict(sys.modules,{'mlx_qwen3_asr':fake_asr,'mlx':fake_mlx,'mlx.core':fake_mlx_core}),patch('community_pipeline.finalize') as mock_finalize,patch('postprocess_rescan.run') as mock_rescan:
+   with patch('asr_backend.load_asr_backend',return_value=FakeBackend()),patch.dict(sys.modules,{'mlx':fake_mlx,'mlx.core':fake_mlx_core}),patch('community_pipeline.finalize') as mock_finalize,patch('postprocess_rescan.run') as mock_rescan:
     code=text_worker.run(args,events.append)
    self.assertEqual(code,0)
    self.assertEqual(cleared,[True])
@@ -85,7 +83,7 @@ class TextPipelineTests(unittest.TestCase):
     w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes((np.sin(np.linspace(0,200,16000))*12000).astype('<i2').tobytes())
    calls=[]
    class FakeBackend:
-    model_type='qwen3_asr';supports_streaming=False;supports_native_word_timestamps=False
+    model_type='cohere_asr_v2';supports_streaming=True;supports_native_word_timestamps=False
     def transcribe(self,audio,**kw):calls.append(kw);return SimpleNamespace(text='hello',words=[])
    args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=True)
    with patch('asr_backend.load_asr_backend',return_value=FakeBackend()):code=text_worker.run(args,lambda event:None)
@@ -114,7 +112,7 @@ class TextPipelineTests(unittest.TestCase):
    with wave.open(str(wav_path),'wb') as w:
     w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(bytes(32000))
    class FakeBackend:
-    model_type='qwen3_asr';supports_streaming=False;supports_native_word_timestamps=False
+    model_type='cohere_asr_v2';supports_streaming=True;supports_native_word_timestamps=False
     def transcribe(self,audio,**kw):return SimpleNamespace(text='',words=[])
    args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=True)
    with patch('asr_backend.load_asr_backend',return_value=FakeBackend()),patch('postprocess_rescan.run') as mock_rescan,patch('community_pipeline.finalize') as mock_finalize:code=text_worker.run(args,lambda event:None)

@@ -1,4 +1,4 @@
-"""Unified MLX ASR backend supporting Cohere Transcribe 2 (default) and legacy Qwen3-ASR."""
+"""Cohere Transcribe 2 MLX ASR backend."""
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -38,7 +38,7 @@ def detect_model_type(model_path):
             return model_type
     except (OSError, ValueError, TypeError):
         pass
-    return 'qwen3_asr'
+    return ''
 
 
 def _normalize_audio(audio):
@@ -98,35 +98,16 @@ class CohereTranscribe2Backend:
         return AsrResult(text=text, words=words)
 
 
-class Qwen3AsrBackend:
-    model_type = 'qwen3_asr'
-    supports_native_word_timestamps = False
-
-    def __init__(self, model_path):
-        from mlx_qwen3_asr import Session
-        self.model_path = str(Path(model_path).resolve())
-        self.session = Session(model=self.model_path)
-        self.supports_streaming = all(
-            hasattr(self.session, name) for name in ('init_streaming', 'feed_audio', 'finish_streaming')
-        )
-
-    def transcribe(self, audio, *, language='Korean', context='', max_new_tokens=512, word_timestamps=False, transcript_mode=None):
-        del word_timestamps, transcript_mode
-        lang = 'Korean' if str(language).lower() in ('ko', 'korean') else str(language)
-        raw = self.session.transcribe(audio, language=lang, context=context, max_new_tokens=int(max_new_tokens))
-        return AsrResult(text=str(getattr(raw, 'text', '') or '').strip(), words=[])
-
-
 def load_asr_backend(model_path, *, transcript_mode='clean'):
     model_type = detect_model_type(model_path)
-    if model_type == 'cohere_asr_v2':
-        import os
-        address = os.environ.get('LOCAL_MEETING_WARM_ASR')
-        if address:
-            from warm_asr import connect
-            try:
-                return connect(address, model_path, transcript_mode)
-            except OSError:
-                pass
-        return CohereTranscribe2Backend(model_path, transcript_mode=transcript_mode)
-    return Qwen3AsrBackend(model_path)
+    if model_type != 'cohere_asr_v2':
+        raise ValueError(f'Cohere Transcribe 2 model required (cohere_asr_v2): {model_path}')
+    import os
+    address = os.environ.get('LOCAL_MEETING_WARM_ASR')
+    if address:
+        from warm_asr import connect
+        try:
+            return connect(address, model_path, transcript_mode=transcript_mode)
+        except OSError:
+            pass
+    return CohereTranscribe2Backend(model_path, transcript_mode=transcript_mode)

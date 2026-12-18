@@ -170,7 +170,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             root = Path(tmp)
             lock = root / 'requirements-asr.lock'
             lock.write_text('locked')
-            recipe = {'id': 'test', 'python': '3.11.14'}
+            recipe = {'id': 'test', 'python': '3.11.14', 'asrBackend': 'cohere_asr_v2'}
             target = root / 'environments' / ('test-' + installer.digest(lock)[:12]) / 'asr'
             (target / 'bin').mkdir(parents=True)
             (target / 'bin/python').touch()

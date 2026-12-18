@@ -4,46 +4,9 @@ from statistics import median
 import numpy as np
 
 try:
-    from .i18n import language_code,language_name
+    from .i18n import language_code
 except ImportError:
-    from i18n import language_code,language_name
-
-
-class StreamingPhrase:
-    """Legacy stateful streaming wrapper for mlx_qwen3_asr.Session."""
-
-    def __init__(self, session, start, context, language='ko'):
-        self.session = session
-        self.start = start
-        self.until = start
-        self.rewrites = 0
-        self.last_text = ''
-        self.last_words = []
-        self.state = session.init_streaming(
-            context='', language=language_name(language), chunk_size_sec=1., max_context_sec=24., reuse_window_prefix=True
-        )
-
-    def step_seconds(self):
-        return 1.0
-
-    def feed(self, pcm, end):
-        if end < self.until - 1e-5:
-            raise ValueError('Streaming audio cannot move backwards')
-        if abs(len(pcm) / 16000 - (end - self.until)) > .002:
-            raise ValueError('Streaming PCM range is incomplete')
-        self.session.feed_audio(pcm, self.state)
-        self.until = end
-        text = self.state.text.strip()
-        if self.last_text and not text.startswith(self.last_text) and len(self.last_text) > 5:
-            self.rewrites += 1
-        self.last_text = text
-        return text
-
-    def finish(self):
-        self.session.finish_streaming(self.state)
-        self.last_text = self.state.text.strip()
-        self.last_words = []
-        return self.last_text
+    from i18n import language_code
 
 
 class PreviewSchedule:

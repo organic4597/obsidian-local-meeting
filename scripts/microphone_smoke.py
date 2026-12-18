@@ -12,7 +12,7 @@ import sounddevice as sd
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description='마이크 로컬 STT와 Community-1 확인')
-parser.add_argument('--community-python',required=True);parser.add_argument('--community-model',required=True);parser.add_argument('--aligner-model',default='')
+parser.add_argument('--community-python',required=True);parser.add_argument('--community-model',required=True)
 args=parser.parse_args()
 sys.path.insert(0,str(root/'worker'))
 from dictionary import snapshot
@@ -24,7 +24,7 @@ print('Using built-in microphone and speaker',flush=True)
 session=root/'recordings'/('microphone-smoke-'+uuid.uuid4().hex[:8])
 session.mkdir(parents=True)
 (session/'pipeline.json').write_text(json.dumps({'schemaVersion':3,'workflow':'text-then-community','dictionary':snapshot([]),'speakerCount':0,'speakerCountMode':'maximum'}))
-proc=subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'worker/main.py'),'--model',str(root/'models/qwen3-asr-1.7b-ko-8bit'),'--session',str(session),'--device',str(input_device),'--community-python',args.community_python,'--community-model',args.community_model,'--aligner-model',args.aligner_model],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+proc=subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'worker/main.py'),'--model',str(root/'models/cohere-transcribe-2.0-8bit'),'--session',str(session),'--device',str(input_device),'--community-python',args.community_python,'--community-model',args.community_model],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
 ready=threading.Event()
 def reader():
     for line in proc.stdout:

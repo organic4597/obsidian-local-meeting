@@ -39,7 +39,6 @@ def package(output):
     if (ROOT/'dist'/'support'/'locales').is_dir():shutil.copytree(ROOT/'dist'/'support'/'locales',support/'locales')
     if (ROOT/'dist'/'locales').is_dir():shutil.copytree(ROOT/'dist'/'locales',stage/'locales')
     shutil.copy2(ROOT/'LICENSE',support/'LICENSE')
-    (support/'tools').mkdir();shutil.copy2(ROOT/'scripts/prepare_model.py',support/'tools/prepare_model.py')
     (support/'support-version.json').write_text(json.dumps({'version':version})+'\n')
     sums=''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(support).as_posix()+'\n' for p in sorted(support.rglob('*')) if p.is_file())
     (stage/'SUPPORT-SHA256SUMS.txt').write_text(sums)

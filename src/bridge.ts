@@ -9,7 +9,7 @@ export class WorkerBridge {
   private child?:ChildProcessWithoutNullStreams;
   private aborted=false;
   constructor(private event:(event:WorkerEvent)=>void,private exit:(code?:number|null)=>void) {}
-  start(python:string,script:string,model:string,directory:string,resume:boolean,device:string,inputWav?:string,legacyResume=false,refineOnly=false,community?:{python:string;model:string;aligner:string;count?:number;mode?:string},systemAudio?:{helper:string;pids?:number[];pid?:number;watchAppPid?:number},retryStage?:string,captureOnly=false,language='ko',localeDirs:string[]=[]) {
+  start(python:string,script:string,model:string,directory:string,resume:boolean,device:string,inputWav?:string,legacyResume=false,refineOnly=false,community?:{python:string;model:string;count?:number;mode?:string},systemAudio?:{helper:string;pids?:number[];pid?:number;watchAppPid?:number},retryStage?:string,captureOnly=false,language='ko',localeDirs:string[]=[]) {
     if(this.child) throw new Error(i18nT('이미 실행 중입니다.'));
     this.aborted=false;
     const args=['-u',script,'--model',model,'--session',directory,'--language',language];
@@ -18,7 +18,7 @@ export class WorkerBridge {
     if(legacyResume)args.push('--legacy-resume');
     if(captureOnly)args.push('--capture-only');
     if(refineOnly)args.push('--refine-only');if(retryStage)args.push('--retry-stage',retryStage);
-    if(community){args.push('--community-python',community.python,'--community-model',community.model);if(community.aligner)args.push('--aligner-model',community.aligner);if(community.count!==undefined)args.push('--speaker-count',String(community.count),'--speaker-count-mode',community.mode??'maximum');}
+    if(community){args.push('--community-python',community.python,'--community-model',community.model);if(community.count!==undefined)args.push('--speaker-count',String(community.count),'--speaker-count-mode',community.mode??'maximum');}
     if(inputWav) args.push('--input-wav',inputWav);
     if(systemAudio){
       args.push('--system-audio-helper',systemAudio.helper);

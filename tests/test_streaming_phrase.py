@@ -2,18 +2,10 @@ import unittest,sys,types
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worker'))
-from streaming_phrase import StreamingPhrase,GrowingPhrase,relabel_recent
+from streaming_phrase import GrowingPhrase,relabel_recent
 from text_worker import committed_cursor
-class FakeSession:
- def init_streaming(self,**kw):self.options=kw;return types.SimpleNamespace(text='')
- def feed_audio(self,pcm,state):state.text+='음성 ';return state
- def finish_streaming(self,state):state.text+='확정';return state
 class StreamingTests(unittest.TestCase):
- def test_partial_before_endpoint_reuses_context_and_rejects_audio_gaps(self):
-  session=FakeSession();p=StreamingPhrase(session,2.,'회의 용어');self.assertEqual(p.feed(np.zeros(16000),3.),'음성');self.assertEqual(p.feed(np.zeros(16000),4.),'음성 음성');self.assertEqual(session.options['context'],'');self.assertEqual(p.finish(),'음성 음성 확정')
-  with self.assertRaises(ValueError):p.feed(np.zeros(10),6.)
- def test_language_is_forwarded_to_streaming_and_growing_asr(self):
-  session=FakeSession();StreamingPhrase(session,0.,'',language='en');self.assertEqual(session.options['language'],'English')
+ def test_language_is_forwarded_to_growing_asr(self):
   class Backend:
    def __init__(self):self.calls=[]
    def transcribe(self,audio,**kw):self.calls.append(kw);return types.SimpleNamespace(text='',words=[])

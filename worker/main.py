@@ -90,7 +90,7 @@ if __name__=='__main__':
     p.add_argument('--system-audio-pids');p.add_argument('--system-audio-watch-app-pid',type=int)
     p.add_argument('--resume',action='store_true');p.add_argument('--legacy-resume',action='store_true');p.add_argument('--input-wav')
     p.add_argument('--capture-only',action='store_true')
-    p.add_argument('--refine-only',action='store_true');p.add_argument('--community-python');p.add_argument('--community-model');p.add_argument('--aligner-model')
+    p.add_argument('--refine-only',action='store_true');p.add_argument('--community-python');p.add_argument('--community-model')
     p.add_argument('--speaker-count',type=int);p.add_argument('--speaker-count-mode',choices=['maximum','exact'])
     p.add_argument('--retry-stage',choices=['rescan']);p.add_argument('--realtime-input',action='store_true',help='Test WAV replay at capture speed')
     p.add_argument('--language',default='ko')
