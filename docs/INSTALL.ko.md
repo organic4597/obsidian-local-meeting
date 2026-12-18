@@ -36,25 +36,24 @@ organic4597/obsidian-local-meeting
 
 | 상황 | 받을 파일 | 실행할 파일 |
 | --- | --- | --- |
-| 처음 설치하거나 모델 구성이 달라졌을 때 | `local-meeting-support-…zip` | `Install Local Meeting Support.command` |
-| 설치한 엔진을 그대로 쓸 때 | `local-meeting-update-…zip` | `Update Local Meeting Support.command` |
+| 처음 설치하거나 모델 구성이 달라졌을 때 | `local-meeting-support-…zip` | **`Local Meeting Installer`** (터미널 백업: `Install Local Meeting Support.command`) |
+| 설치한 엔진을 그대로 쓸 때 | `local-meeting-update-…zip` | **`Local Meeting Installer`** (터미널 백업: `Update Local Meeting Support.command`) |
 
 아래는 처음 설치하는 경우입니다. 이미 엔진을 설치했다면 [업데이트 방법](#업데이트와-설치-점검)으로 이동하세요.
 
-[최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 목록 아래쪽의 소스 코드 압축 파일은 설치에 사용하지 않습니다.
+플러그인을 처음 켜면 **3단계 설치 안내 마법사**가 자동으로 열립니다. 마법사에서 설치 범위(**전사 전용** 또는 **전사 + 화자 포함**)를 고르고 **설치 파일 다운로드**를 누르면 브라우저가 해당 ZIP 파일을 바로 내려받습니다. 직접 받으려면 [최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 플러그인이 설치 코드를 자동으로 내려받거나 실행하지는 않습니다.
 
-플러그인은 ASR·화자 분석 번들의 설치 상태를 자동으로 감지합니다. 번들이 없거나 이전 버전이면 시작할 때 설치/업데이트 안내 팝업과 다운로드 링크를 표시합니다. 팝업을 닫아도 **설정 → Local Meeting → 음성 처리 엔진**에서 같은 안내를 열 수 있습니다. 플러그인이 설치 코드를 내려받거나 실행하지는 않습니다.
+### 통합 설치기(`Local Meeting Installer`)로 설치 (권장)
 
-### 화자별로 발언을 나누려면
+1. 압축을 푼 폴더에서 **`Local Meeting Installer`** 앱을 실행합니다. *(macOS 15 이상에서 보안 경고가 뜨면 **시스템 설정 → 개인정보 보호 및 보안**에서 공식 릴리스 파일인지 확인한 뒤 **그래도 열기**를 선택하세요.)*
+2. **전사 전용(추천 · 토큰 불필요 · 약 3GB)** 또는 **전사 + 화자 구분 포함(Hugging Face 읽기 토큰 필요 · 약 4.5GB)**을 선택합니다.
+   - 화자 구분을 선택하면 앱 안의 **약관 동의 열기**·**읽기 토큰 발급 열기** 버튼으로 [Community-1 모델 페이지](https://huggingface.co/pyannote/speaker-diarization-community-1) 동의 및 [읽기 토큰](https://huggingface.co/settings/tokens) 발급 후 `hf_…` 토큰을 입력합니다.
+3. **설치 시작**을 누르고 4단계 완료까지 기다립니다.
+4. 완료 후 **Obsidian으로 돌아가기**를 누르면 열려 있는 설치 안내 마법사가 자동으로 감지해 연결합니다. *(전사 전용으로 설치한 경우 **화자 구분 사용** 설정도 자동으로 꺼집니다.)*
 
-1. Hugging Face에 로그인하고 [Community-1 모델 페이지](https://huggingface.co/pyannote/speaker-diarization-community-1)에서 이용 조건을 확인한 뒤 **Agree and access repository**를 선택합니다.
-2. [토큰 관리](https://huggingface.co/settings/tokens)에서 **Create new token → Read**를 선택해 읽기 토큰을 발급합니다.
-3. 압축을 푼 폴더에서 `Install Local Meeting Support.command`를 우클릭하고 **열기**를 선택합니다.
-4. 설치 방식에서 **1번**을 선택합니다. 설치 프로그램이 토큰을 요청하면 터미널에 붙여넣고 Enter를 누릅니다. 입력한 문자는 화면에 나타나지 않습니다. 토큰을 회의록이나 문제 신고에 넣지 마세요.
+### 터미널 스크립트로 설치 (대안)
 
-### 화자 구분 없이 전사만 하려면
-
-전체 설치 프로그램을 열고 **2번**을 선택하면 토큰이 필요 없습니다. 터미널에서는 아래 명령으로도 설치할 수 있습니다.
+GUI 대신 터미널로 설치하려면 압축을 푼 폴더에서 `Install Local Meeting Support.command`를 실행하고 **1번(화자 포함)** 또는 **2번(전사만)**을 선택하세요.
 
 ```sh
 bash "Install Local Meeting Support.command" --asr-only

@@ -1,0 +1,209 @@
+import {App,Modal,Notice} from 'obsidian';
+import {
+  BUNDLE_COMMUNITY_MODEL_URL,
+  BUNDLE_HF_TOKENS_URL,
+  BUNDLE_RELEASES_URL,
+  BundleInstallMode,
+  BundleStatus,
+  bundleChoiceGuidance,
+  bundleVersionSummary,
+  formatBytes,
+  InstalledBundle,
+  suggestedAsset,
+} from './asr-bundle';
+import {t} from './i18n';
+
+export interface InstallWizardCallbacks {
+  getStatus:()=>BundleStatus;
+  getInstalled:()=>InstalledBundle|null;
+  getMessage:()=>string;
+  openExternal:(url:string)=>void;
+  checkAndConnect:()=>Promise<{connected:boolean;autoDisabledDiarization:boolean;message:string}>;
+  onDismiss:()=>void;
+}
+
+/**
+ * 3-step guided setup wizard aligned with Local Meeting Installer.app.
+ * Stays compliant with Obsidian community plugin policy: the plugin never
+ * downloads or executes binaries itself; it opens validated external URLs
+ * in the user's browser and detects the completed installation receipt.
+ */
+export class BundleInstallWizardModal extends Modal {
+  private readonly cb:InstallWizardCallbacks;
+  private mode:BundleInstallMode='transcription-only';
+  private downloaded=false;
+  private checking=false;
+  private connected=false;
+  private statusNote='';
+  private focusHandler:(()=>void)|null=null;
+
+  constructor(app:App, cb:InstallWizardCallbacks, initialMode:BundleInstallMode='transcription-only'){
+    super(app);
+    this.cb=cb;
+    this.mode=initialMode;
+  }
+
+  onOpen(){
+    this.modalEl.addClass('lm-install-wizard');
+    this.render();
+    this.focusHandler=()=>{
+      if(this.downloaded&&!this.connected&&!this.checking){
+        void this.runCheck(true);
+      }
+    };
+    window.addEventListener('focus',this.focusHandler);
+  }
+
+  onClose(){
+    if(this.focusHandler){
+      window.removeEventListener('focus',this.focusHandler);
+      this.focusHandler=null;
+    }
+    this.contentEl.empty();
+  }
+
+  private async runCheck(silentIfMissing:boolean){
+    if(this.checking)return;
+    this.checking=true;
+    this.render();
+    try{
+      const result=await this.cb.checkAndConnect();
+      if(result.connected){
+        this.connected=true;
+        this.statusNote=result.autoDisabledDiarization
+          ?t('로컬 엔진을 연결했습니다. 전사 전용 설치에 맞춰 화자 구분 사용을 자동으로 껐습니다.')
+          :t('로컬 엔진을 자동으로 연결했습니다. 이제 바로 녹음을 시작할 수 있습니다.');
+        new Notice(this.statusNote);
+      }else if(!silentIfMissing){
+        this.statusNote=result.message||t('아직 설치가 감지되지 않았습니다. 설치기 완료 후 다시 눌러 주세요.');
+      }
+    }catch(error){
+      if(!silentIfMissing)this.statusNote=String(error);
+    }finally{
+      this.checking=false;
+      this.render();
+    }
+  }
+
+  private render(){
+    const {contentEl}=this;
+    contentEl.empty();
+    const status=this.cb.getStatus();
+    const installed=this.cb.getInstalled();
+    const asset=suggestedAsset(status,installed);
+    const isUpdate=Boolean(asset&&asset===status.manifest?.updateAsset);
+
+    this.setTitle(
+      isUpdate||status.state==='outdated'
+        ?t('로컬 음성 엔진 업데이트 안내')
+        :t('로컬 음성 엔진 설치 안내'),
+    );
+
+    if(this.connected){
+      const done=contentEl.createDiv({cls:'lm-wizard-done'});
+      done.createEl('h3',{text:t('설치 및 연결 완료')});
+      done.createEl('p',{text:this.statusNote});
+      const actions=contentEl.createDiv({cls:'lm-form-actions'});
+      actions.createEl('button',{text:t('완료'),cls:'mod-cta'}).addEventListener('click',()=>this.close());
+      return;
+    }
+
+    contentEl.createEl('p',{text:this.cb.getMessage()});
+    contentEl.createEl('p',{text:bundleVersionSummary(status),cls:'lm-hint'});
+
+    // Step 1: Download
+    const s1=contentEl.createDiv({cls:'lm-wizard-step'});
+    s1.createDiv({cls:'lm-wizard-step-title',text:this.downloaded?t('1단계 · 설치 파일 받기 (열림)'):t('1단계 · 설치 파일 받기')});
+    if(!isUpdate){
+      const select=s1.createEl('select',{cls:'lm-wizard-select',attr:{'aria-label':t('설치 범위')}});
+      select.createEl('option',{value:'transcription-only',text:t('전사 전용 (추천 · 토큰 불필요 · 약 3 GB)')});
+      select.createEl('option',{value:'with-speakers',text:t('전사 + 화자 포함 (Hugging Face 토큰 필요 · 약 4.5 GB)')});
+      select.value=this.mode;
+      select.addEventListener('change',()=>{
+        this.mode=select.value as BundleInstallMode;
+        this.render();
+      });
+      s1.createEl('p',{text:bundleChoiceGuidance(this.mode),cls:'lm-hint'});
+    }
+    if(asset){
+      s1.createEl('p',{
+        text:t('추천 파일 · {file} ({size})',{file:asset.name,size:formatBytes(asset.size)}),
+        cls:'lm-hint',
+      });
+    }
+    const s1Actions=s1.createDiv({cls:'lm-wizard-actions'});
+    const downloadUrl=asset?.url??BUNDLE_RELEASES_URL;
+    const dlBtn=s1Actions.createEl('button',{
+      text:asset
+        ?(isUpdate?t('업데이트 파일 다운로드'):t('설치 파일 다운로드'))
+        :t('릴리스 페이지 열기'),
+      cls:'mod-cta',
+    });
+    dlBtn.addEventListener('click',()=>{
+      this.downloaded=true;
+      this.cb.openExternal(downloadUrl);
+      this.render();
+    });
+    if(asset){
+      s1Actions.createEl('button',{text:t('SHA-256 복사')}).addEventListener('click',()=>{
+        void navigator.clipboard?.writeText(asset.sha256).then(()=>new Notice(t('SHA-256 해시를 복사했습니다.')));
+      });
+      s1Actions.createEl('button',{text:t('릴리스 페이지')}).addEventListener('click',()=>{
+        this.cb.openExternal(BUNDLE_RELEASES_URL);
+      });
+    }
+
+    // Step 2: Run installer
+    const s2=contentEl.createDiv({cls:'lm-wizard-step'});
+    s2.createDiv({cls:'lm-wizard-step-title',text:t('2단계 · 통합 설치기 실행')});
+    const list=s2.createEl('ol',{cls:'lm-wizard-list'});
+    list.createEl('li',{text:t('내려받은 ZIP 파일의 압축을 풉니다.')});
+    list.createEl('li',{text:t('폴더 안의 Local Meeting Installer 앱을 실행하고 화면 안내를 따릅니다.')});
+    if(!isUpdate&&this.mode==='with-speakers'){
+      list.createEl('li',{text:t('화자 구분용 Community-1 약관 동의 후 Hugging Face 읽기 토큰(hf_…)을 입력합니다.')});
+      const hfRow=s2.createDiv({cls:'lm-wizard-actions'});
+      hfRow.createEl('button',{text:t('약관 페이지 열기')}).addEventListener('click',()=>this.cb.openExternal(BUNDLE_COMMUNITY_MODEL_URL));
+      hfRow.createEl('button',{text:t('토큰 발급 열기')}).addEventListener('click',()=>this.cb.openExternal(BUNDLE_HF_TOKENS_URL));
+    }
+    list.createEl('li',{
+      text:t('터미널 방식을 원하면 {cmd}를 실행할 수 있습니다.',{
+        cmd:isUpdate?'Update Local Meeting Support.command':'Install Local Meeting Support.command',
+      }),
+    });
+    s2.createEl('p',{
+      text:t('macOS 보안 경고가 뜨면 시스템 설정 → 개인정보 보호 및 보안에서 이 공식 릴리스 파일인지 확인한 뒤 열기를 선택하세요. 플러그인이 파일을 자동으로 내려받거나 실행하지는 않습니다.'),
+      cls:'lm-hint',
+    });
+
+    // Step 3: Verify & connect
+    const s3=contentEl.createDiv({cls:'lm-wizard-step'});
+    s3.createDiv({cls:'lm-wizard-step-title',text:t('3단계 · 자동 연결 확인')});
+    s3.createEl('p',{
+      text:t('설치가 끝나고 Obsidian으로 돌아오면 자동으로 감지해 연결합니다. 아래 버튼으로 바로 확인할 수도 있습니다.'),
+      cls:'lm-hint',
+    });
+    if(this.statusNote){
+      s3.createEl('p',{text:this.statusNote,cls:'lm-wizard-status'});
+    }
+
+    const footer=contentEl.createDiv({cls:'lm-form-actions'});
+    const checkBtn=footer.createEl('button',{
+      text:this.checking?t('확인 중…'):t('연결 확인'),
+      cls:this.downloaded?'mod-cta':'',
+    });
+    checkBtn.disabled=this.checking;
+    checkBtn.addEventListener('click',()=>{void this.runCheck(false);});
+    footer.createEl('button',{text:t('나중에')}).addEventListener('click',()=>{
+      this.cb.onDismiss();
+      this.close();
+    });
+  }
+}
+
+export function openInstallWizard(
+  app:App,
+  cb:InstallWizardCallbacks,
+  initialMode:BundleInstallMode='transcription-only',
+){
+  new BundleInstallWizardModal(app,cb,initialMode).open();
+}

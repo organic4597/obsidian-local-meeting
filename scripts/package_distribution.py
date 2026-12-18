@@ -58,6 +58,9 @@ def package(output):
     wheels_dir=installer_dir/'wheels';wheels_dir.mkdir(exist_ok=True)
     wheel=wheel_fetcher.fetch();shutil.copy2(wheel,wheels_dir/wheel.name)
     script=stage/'Install Local Meeting Support.command';shutil.copy2(ROOT/'installer'/script.name,script);script.chmod(0o755)
+    installer_app=ROOT/'dist'/'installer'/'Local Meeting Installer.app'
+    if installer_app.is_dir():
+        shutil.copytree(installer_app,stage/'Local Meeting Installer.app')
     shutil.copy2(ROOT/'docs/INSTALL.ko.md',stage/'SETUP.ko.md')
     all_sums=''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(stage).as_posix()+'\n' for p in sorted(stage.rglob('*')) if p.is_file())
     (stage/'BUNDLE-SHA256SUMS.txt').write_text(all_sums)
@@ -69,6 +72,8 @@ def package(output):
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
         assert (z.getinfo(script.name).external_attr>>16)&0o111
+        if installer_app.is_dir():
+            assert (z.getinfo('Local Meeting Installer.app/Contents/MacOS/LocalMeetingInstaller').external_attr>>16)&0o111
         assert not any(Path(n).suffix in ['.wav','.sqlite','.safetensors','.gguf','.map'] or Path(n).name in ['data.json','local-runtime.json','token'] for n in z.namelist())
     # Shared support files, separate checksums. No uv or wheels in the offline patch.
     patch=output/'update'

@@ -6,6 +6,8 @@ import {SupportStatus} from './support-files';
 
 export const BUNDLE_MANIFEST_URL='https://github.com/organic4597/obsidian-local-meeting/releases/latest/download/asr-diarization-bundle.json';
 export const BUNDLE_RELEASES_URL='https://github.com/organic4597/obsidian-local-meeting/releases/latest';
+export const BUNDLE_COMMUNITY_MODEL_URL='https://huggingface.co/pyannote/speaker-diarization-community-1';
+export const BUNDLE_HF_TOKENS_URL='https://huggingface.co/settings/tokens';
 export const BUNDLE_INSTALL_LOCATION='~/Library/Application Support/obsidian-local-meeting/runtime';
 const SEMVER=/^(\d+)\.(\d+)\.(\d+)$/;
 const SHA256=/^[a-f0-9]{64}$/;
@@ -24,7 +26,8 @@ export interface BundleManifest {
   installLocation:string;
   models:{asr:BundleModel;diarization:BundleModel};
 }
-export interface InstalledBundle {version:string;pluginVersion?:string;recipeId?:string;}
+export type InstalledBundleMode='asr-only'|'full';
+export interface InstalledBundle {version:string;pluginVersion?:string;recipeId?:string;mode?:InstalledBundleMode;}
 export type BundleState='missing'|'outdated'|'incompatible'|'installed'|'unknown';
 export interface BundleStatus {state:BundleState;required:string;installed?:string;manifest?:BundleManifest;}
 export type BundleTransport=(url:string)=>Promise<{status:number;text:string}>;
@@ -83,8 +86,13 @@ export function readInstalledBundle(home:string):InstalledBundle|null{
     const recipe=isObject(raw.recipe)?raw.recipe:{};
     const version=text(raw.bundleVersion)||text(recipe.bundleVersion);
     const pluginVersion=text(raw.version),recipeId=text(recipe.id);
-    if(!version&&!pluginVersion&&!recipeId)return null;
-    return {version,...(pluginVersion?{pluginVersion}:{}),...(recipeId?{recipeId}:{})};
+    const rawMode=text(raw.mode);
+    const runtime=isObject(raw.runtime)?raw.runtime:{};
+    const mode:InstalledBundleMode|undefined=rawMode==='asr-only'||rawMode==='full'
+      ?rawMode
+      :(text(runtime.communityPython)?'full':(text(runtime.python)?'asr-only':undefined));
+    if(!version&&!pluginVersion&&!recipeId&&!mode)return null;
+    return {version,...(pluginVersion?{pluginVersion}:{}),...(recipeId?{recipeId}:{}),...(mode?{mode}:{})};
   }catch{return null;}
 }
 

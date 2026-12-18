@@ -126,3 +126,20 @@ test('bundle install guidance explains transcription-only vs speaker choice and 
  assert.match(bundleVersionSummary({state:'outdated',required:'1.1.0',installed:'1.0.0'}),/1\.0\.0.*1\.1\.0/);
  assert.match(bundleVersionSummary({state:'missing',required:'1.1.0'}),/1\.1\.0/);
 });
+
+test('readInstalledBundle reads explicit mode and infers legacy mode from runtime',async()=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const home=mkdtempSync(join(tmpdir(),'lm-receipt-'));
+ try{
+  const dir=join(home,'Library','Application Support','obsidian-local-meeting','runtime');
+  mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'installation.json'),JSON.stringify({version:'0.23.0',mode:'asr-only',recipe:{bundleVersion:'1.1.0',id:'r1'},runtime:{python:'/p'}}));
+  assert.equal(readInstalledBundle(home)?.mode,'asr-only');
+  writeFileSync(join(dir,'installation.json'),JSON.stringify({version:'0.23.0',recipe:{bundleVersion:'1.1.0',id:'r1'},runtime:{python:'/p',communityPython:'/c'}}));
+  assert.equal(readInstalledBundle(home)?.mode,'full');
+  writeFileSync(join(dir,'installation.json'),JSON.stringify({version:'0.23.0',recipe:{bundleVersion:'1.1.0',id:'r1'},runtime:{python:'/p',communityPython:''}}));
+  assert.equal(readInstalledBundle(home)?.mode,'asr-only');
+ }finally{rmSync(home,{recursive:true,force:true});}
+});

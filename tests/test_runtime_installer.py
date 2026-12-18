@@ -95,9 +95,11 @@ class RuntimeInstallerTests(unittest.TestCase):
             'schemaVersion': 1,
             'version': '0.22.0',
             'bundleVersion': '1.0.0',
+            'mode': 'asr-only',
             'recipe': recipe,
             'runtime': runtime,
         })
+        self.assertEqual(installer.bundle_receipt('0.22.0', recipe, {**runtime, 'communityPython': '/verified/c'})['mode'], 'full')
         self.assertEqual(installer.bundle_receipt('0.22.0', {}, runtime)['bundleVersion'], '')
 
     def test_only_successful_full_health_publishes_discoverable_paths(self):

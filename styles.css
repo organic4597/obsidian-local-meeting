@@ -318,3 +318,14 @@
   font-size: .9em;
   overflow-wrap: anywhere;
 }
+
+.lm-install-wizard .modal-content { display: flex; flex-direction: column; gap: 10px; }
+.lm-wizard-step { padding: 10px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); }
+.lm-wizard-step-title { font-weight: 600; margin-bottom: 6px; }
+.lm-wizard-select { width: 100%; margin-bottom: 6px; }
+.lm-wizard-list { margin: 4px 0 6px 18px; padding: 0; font-size: var(--font-ui-small); }
+.lm-wizard-list li { margin-bottom: 3px; }
+.lm-wizard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lm-wizard-status { font-size: var(--font-ui-small); color: var(--text-warning); margin-top: 6px; }
+.lm-wizard-done { padding: 14px; border-radius: 8px; background: var(--background-secondary); text-align: center; }
+.lm-wizard-done h3 { margin: 0 0 6px; color: var(--text-success); }

@@ -205,7 +205,8 @@ def model_health(runtime):
         run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
 
 def bundle_receipt(version, recipe, runtime):
-    return {'schemaVersion': 1, 'version': version, 'bundleVersion': recipe.get('bundleVersion', ''), 'recipe': recipe, 'runtime': runtime}
+    mode = 'full' if runtime.get('communityPython') else 'asr-only'
+    return {'schemaVersion': 1, 'version': version, 'bundleVersion': recipe.get('bundleVersion', ''), 'mode': mode, 'recipe': recipe, 'runtime': runtime}
 
 def finish(root, runtime, receipt):
     # Only a healthy full installation becomes discoverable by Obsidian.

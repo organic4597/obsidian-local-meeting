@@ -89,6 +89,8 @@ print('ok')
      'support/locales/ko.json',
      'locales/en.json',
      'locales/ko.json',
+     'Local Meeting Installer.app/Contents/Info.plist',
+     'Local Meeting Installer.app/Contents/MacOS/LocalMeetingInstaller',
     ]:self.assertIn(expected,names)
 import hashlib
 

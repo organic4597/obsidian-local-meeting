@@ -9,3 +9,4 @@ cp native/AudioInfo.plist 'dist/native/Local Meeting Audio.app/Contents/Info.pli
 cp -R native/en.lproj native/ko.lproj 'dist/native/Local Meeting Audio.app/Contents/Resources/'
 swiftc -target "$(uname -m)-apple-macosx14.2" native/SystemAudioBridge.swift -o 'dist/native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio' -framework CoreAudio -framework AppKit -framework ScreenCaptureKit
 codesign --force --deep --sign - 'dist/native/Local Meeting Audio.app'
+sh "$(dirname "$0")/build_installer_app.sh"
