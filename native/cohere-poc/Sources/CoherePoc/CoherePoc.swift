@@ -1,8 +1,7 @@
+import CohereTranscribe2
 import Darwin
 import Foundation
 import MLX
-import MLXAudioCore
-import MLXAudioSTT
 
 // Experimental D1 feasibility PoC for Cohere Transcribe 2 (cohere_asr_v2) on MLX Swift.
 // Uses CohereTranscribe2Model.fromModelDirectory for strictly local loading (no Hub/network).
@@ -96,6 +95,73 @@ private func intValue(_ message: [String: Any], _ key: String) -> Int? {
     return value.intValue
 }
 
+private func loadWAV(_ url: URL) throws -> (Int, MLXArray) {
+    let data = try Data(contentsOf: url)
+    guard data.count >= 44,
+          String(data: data[0..<4], encoding: .ascii) == "RIFF",
+          String(data: data[8..<12], encoding: .ascii) == "WAVE" else {
+        throw STTError.invalidInput("Unsupported WAV header: \(url.lastPathComponent)")
+    }
+    func u16(_ o: Int) -> UInt16 { data.subdata(in: o..<(o + 2)).withUnsafeBytes { $0.load(as: UInt16.self).littleEndian } }
+    func u32(_ o: Int) -> UInt32 { data.subdata(in: o..<(o + 4)).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian } }
+    var offset = 12
+    var audioFormat: UInt16 = 0
+    var channels: UInt16 = 0
+    var rate: UInt32 = 0
+    var bitsPerSample: UInt16 = 0
+    var pcmRange: Range<Int>? = nil
+    while offset + 8 <= data.count {
+        let id = String(data: data[offset..<(offset + 4)], encoding: .ascii) ?? ""
+        let size = Int(u32(offset + 4))
+        let bodyStart = offset + 8
+        let bodyEnd = min(data.count, bodyStart + size)
+        if id == "fmt ", size >= 16 {
+            audioFormat = u16(bodyStart)
+            channels = u16(bodyStart + 2)
+            rate = u32(bodyStart + 4)
+            bitsPerSample = u16(bodyStart + 14)
+        } else if id == "data" {
+            pcmRange = bodyStart..<bodyEnd
+        }
+        offset = bodyStart + size + (size & 1)
+    }
+    guard let range = pcmRange, channels >= 1, rate > 0 else {
+        throw STTError.invalidInput("WAV missing fmt/data chunk")
+    }
+    let ch = Int(channels)
+    var mono: [Float] = []
+    if audioFormat == 1, bitsPerSample == 16 {
+        let count = range.count / 2
+        mono.reserveCapacity(count / ch)
+        data[range].withUnsafeBytes { raw in
+            let ptr = raw.bindMemory(to: Int16.self)
+            var i = 0
+            while i + ch <= count {
+                var sum: Float = 0
+                for c in 0..<ch { sum += Float(Int16(littleEndian: ptr[i + c])) / 32768.0 }
+                mono.append(sum / Float(ch))
+                i += ch
+            }
+        }
+    } else if audioFormat == 3, bitsPerSample == 32 {
+        let count = range.count / 4
+        mono.reserveCapacity(count / ch)
+        data[range].withUnsafeBytes { raw in
+            let ptr = raw.bindMemory(to: Float.self)
+            var i = 0
+            while i + ch <= count {
+                var sum: Float = 0
+                for c in 0..<ch { sum += ptr[i + c] }
+                mono.append(sum / Float(ch))
+                i += ch
+            }
+        }
+    } else {
+        throw STTError.invalidInput("WAV must be 16-bit PCM or 32-bit float (got fmt=\(audioFormat) bits=\(bitsPerSample))")
+    }
+    return (Int(rate), MLXArray(mono))
+}
+
 private func argValue(_ args: [String], _ flag: String) -> String? {
     guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
     return args[idx + 1]
@@ -143,7 +209,7 @@ struct CoherePoc {
         let loadedRate: Int
         let audio: MLXArray
         do {
-            (loadedRate, audio) = try loadAudioArray(from: wavURL, sampleRate: sampleRate)
+            (loadedRate, audio) = try loadWAV(wavURL)
         } catch {
             fail("Failed to load WAV: \(error)")
         }
@@ -255,6 +321,7 @@ struct CoherePoc {
                 lastFinal = nil
                 confirmedFrame = 0
                 pcmBuffer.removeAll(keepingCapacity: true)
+                // NOTE: D1/D2 PoC placeholder partial; not true incremental streaming output.
                 writeControl([
                     "type": "ready",
                     "protocol": protocolVersion,
@@ -288,6 +355,7 @@ struct CoherePoc {
                 nextSequence += 1
                 nextFrame = end
                 partialRevision += 1
+                // NOTE: D1/D2 PoC placeholder partial; not true incremental streaming output.
                 writeControl([
                     "type": "partial",
                     "utteranceId": "u_\(utteranceStart)",
@@ -338,6 +406,7 @@ struct CoherePoc {
             case "close":
                 started = false
                 pcmBuffer.removeAll()
+                // NOTE: D1/D2 PoC placeholder partial; not true incremental streaming output.
                 writeControl(["type": "closed"])
                 exit(0)
             default:

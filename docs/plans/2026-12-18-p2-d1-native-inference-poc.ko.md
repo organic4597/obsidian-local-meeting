@@ -35,7 +35,7 @@
 - `native/cohere-poc/Sources/CoherePoc/CoherePoc.swift`:
   - `CohereTranscribe2Model.fromModelDirectory(_:)`만 호출해 오프라인 로컬 로드(`fromPretrained`·`URLSession`·소켓 미사용).
   - 벤치마크 모드(`--model`, `--wav`, `--language`, `--mode`, `--word-timestamps`, `--runs`, `--json`).
-  - 호스트 계약 모드(`--host --model <dir> --pcm-fd <n>`): `TranscribeHost.swift`와 동일한 프레이밍 JSON + PCM 파이프 계약으로 `flush` 시 실제 추론 및 `words` 반환.
+  - 호스트 계약 모드(`--host --model <dir> --pcm-fd <n>`): `TranscribeHost.swift`와 동일한 프레이밍 JSON + PCM 파이프 계약으로 `flush` 시 실제 추론 및 `words` 반환. *(참고: `append` 시 응답하는 `partial`은 계약 확인용 자리표시자 `"…"`이며 실제 스트리밍 증분 출력이 아니다.)*
 - `native/cohere-poc/benchmark_compare.py`: Python `worker/asr_backend.py`와 Swift PoC의 동일 WAV 3회 반복 비교(텍스트 일치, 편집 거리, CER, 단어 경계 오차, 속도, 메모리) 및 `--host` 실추론 검증 스크립트.
 - `scripts/build_cohere_poc.sh`: `xcodebuild` + `MLX.xcconfig`로 `dist-experimental/native/cohere-poc/`에 빌드하는 스크립트.
 
@@ -104,3 +104,20 @@
 2. **정밀 Metal 빌드 및 macOS 14.2 검증 (D5):** CI/로컬에서 `xcodebuild -xcconfig Config/MLX.xcconfig` 빌드를 고정하고, macOS 14.2 환경에서 `@rpath/libswiftCompatibilitySpan.dylib` 및 `default.metallib` 로드를 확인한다.
 3. **추가 정확도·성능 표본 (C/D2):** 35초 초과 청크 분할, `language="auto"`, 0.2~1초 짧은 맞장구, 실제 회의 사본(별도 로컬), M1 16 GB 실기기 반복 측정과 `Memory.cacheLimit` 튜닝.
 4. **제품 경로 연결 (D2~D5):** `src/bridge.ts` 협상·PCM 파이프·2회 연속 실패 시 Python 폴백(D2), Swift 마이크 캡처·WAV 저장·트랜잭션 복구(D3), Python 없는 Mac E2E 및 `dictionary.request`/구형 WAV 경계 확인(D4), Developer ID 서명·공증·`spctl` 검증(D5).
+
+## 9. D2 슬림화 실측 (2026-12-18)
+
+`Neywa-Labs/mlx-audio-swift` 패키지 전체 대신 `CohereTranscribe2` 6개 파일과 최소 지원 파일(`Tokenizer.swift`, `ModelConfiguration.swift`, `Sampling.swift`, `KaiserResampling.swift`, `Support.swift`)만 `native/cohere-poc/Sources/CohereTranscribe2/`에 분리·벤더링하고 `fromPretrained`·`HuggingFace`·`MLXAudioCore` import를 제거했다(`native/cohere-poc/THIRD-PARTY-NOTICES.md`, `LICENSE-mlx-audio-swift.txt` 추가). WAV 읽기는 순수 Foundation 구현으로 대체했다.
+
+- **제거된 의존성:** `mlx-audio-swift`(미사용 29개 STT 모델·`MLXAudioCodecs`·`MLXAudioVAD`), `facebook/zstd`, 및 동적 링크 12개(`AVFAudio`, `CoreML`, `Combine`, `libz.1`, `libswiftAVFoundation`, `libswiftCoreAudio`, `libswiftCoreImage`, `libswiftCoreMIDI`, `libswiftCoreMedia`, `libswiftQuartzCore`, `libswiftsimd`, `libswiftCoreML` — 총 38개 → 26개).
+- **남은 전이 의존성 (한계):** `swift-transformers 1.4.0`의 `Tokenizers` 타깃이 `Hub`(`swift-huggingface` → `EventSource`)에 의존하므로 `otool -L`에 `Network.framework` 링크가 여전히 남는다(코드에서 네트워크/다운로드 API는 호출하지 않으며 `LanguageModelConfigurationFromHub(modelFolder:)` 로컬 경로만 사용). `Network.framework` 링크까지 완전히 제거하려면 `Tokenizers`와 `Hub`가 분리된 `swift-transformers` 버전이나 `Precompiled` charsmap을 포함한 자체 BPE 토크나이저가 필요하다.
+- **크기 변화 (모델 2.4G 제외):**
+  - 미스트립 바이너리: `52.7 MiB` (55,256,584 B) → **`39.6 MiB`** (41,510,792 B, -24.9%)
+  - `strip -x` 바이너리: `30.0 MiB` (31,481,408 B) → **`22.4 MiB`** (23,481,504 B, -25.4%)
+  - `mlx.metallib` 포함 비압축: `176.0 MiB` → **`168.4 MiB`** (P1 858M 대비 **-80.4%**, `.venv` 557M 대비 **-69.8%**)
+  - 통합 ZIP: `46.4 MiB` (48,673,265 B) → **`43.5 MiB`** (45,634,345 B)
+- **정확도·속도 재측정 (동일 WAV 3종 × 3회, `clean`, `word_timestamps=True`):**
+  - 텍스트 3/3 완전 일치(편집 거리 0), 단어 경계 85/85 완전 일치(평균·최대 **0.00 ms**).
+  - 추론 중앙값(Py / Slim Sw): `ko_short` 313.0 / **275.0 ms**, `ko_long` 1,039.8 / **1,015.5 ms** (27.7x RT), `en_short` 291.4 / **246.0 ms** — 3개 모두 Python보다 빠름.
+  - `--host` 실추론 테스트 통과(`finalWords=14`, `cursorFrame=112717`, `closed=true`, 종료 코드 0).
+

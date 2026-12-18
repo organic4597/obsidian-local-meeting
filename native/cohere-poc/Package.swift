@@ -7,20 +7,32 @@ let package = Package(
         .macOS(.v14),
     ],
     products: [
+        .library(name: "CohereTranscribe2", targets: ["CohereTranscribe2"]),
         .executable(name: "local-meeting-cohere-poc", targets: ["CoherePoc"]),
     ],
     dependencies: [
-        .package(
-            url: "https://github.com/Neywa-Labs/mlx-audio-swift.git",
-            revision: "ea001a1087a813abd1d73d7267fb9f807bddb319"
-        ),
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.33.1"),
+        .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "1.4.0"),
     ],
     targets: [
+        .target(
+            name: "CohereTranscribe2",
+            dependencies: [
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXFast", package: "mlx-swift"),
+                .product(name: "MLXFFT", package: "mlx-swift"),
+                .product(name: "MLXNN", package: "mlx-swift"),
+                .product(name: "MLXRandom", package: "mlx-swift"),
+                .product(name: "Hub", package: "swift-transformers"),
+                .product(name: "Tokenizers", package: "swift-transformers"),
+            ],
+            path: "Sources/CohereTranscribe2"
+        ),
         .executableTarget(
             name: "CoherePoc",
             dependencies: [
-                .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
-                .product(name: "MLXAudioSTT", package: "mlx-audio-swift"),
+                "CohereTranscribe2",
+                .product(name: "MLX", package: "mlx-swift"),
             ],
             path: "Sources/CoherePoc"
         ),
