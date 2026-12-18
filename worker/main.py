@@ -66,19 +66,23 @@ def main(args):
                 recovery.recover();recovery.retry()
         finally:recovery.close()
         if complete:
-            from community_pipeline import finalize
             from stage_artifacts import digest_file
             session=Path(args.session).name
             emit({'type':'hello','session':session,'protocol':2,'features':['revisions','postprocess']})
             for s in saved:emit({'type':'segment','session':session,'segment':s})
             emit({'type':'postprocess_stage','session':session,'stage':'asr','inputKey':digest_file(Path(args.session)/'transcript.json'),'status':'succeeded','cached':True})
             config=Path(args.session)/'pipeline.json'
-            if config.exists() and json.loads(config.read_text()).get('retranscribeAfterStop'):
+            pipeline=json.loads(config.read_text()) if config.exists() else {}
+            if pipeline.get('diarizationEnabled',True) is not False:
+                from community_pipeline import finalize
+                finalize(args.session,args,emit)
+            if pipeline.get('retranscribeAfterStop'):
                 try:
                     from postprocess_rescan import run
                     run(args.session,args,emit)
-                except Exception:pass # Optional candidate failures are reported by the stage, not a loss of accepted text.
-            finalize(args.session,args,emit);emit({'type':'stopped','session':session});return 0
+                except Exception as e:
+                    emit({'type':'status','pending':0,'lag':0,'state':t('재전사 후보 보류 · 처리 단계에서 다시 시도 가능'),'diagnostics':{'retranscriptionError':str(e)}})
+            emit({'type':'stopped','session':session});return 0
     from text_worker import run
     return run(args,emit)
 

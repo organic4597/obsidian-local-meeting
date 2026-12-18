@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'worker'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 from timing import percentile
+from p2_schema import SCHEMA_VERSION
 
 
 def _read(path):
@@ -77,29 +78,56 @@ def _diarization(root):
     }
 
 
+def _number(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def build_report(root, reference=None):
     root = Path(root)
     metrics = _read(root / 'metrics.json') or {}
     diagnostics = _read(root / 'diagnostics.json') or {}
-    report = {
-        'schemaVersion': 1,
-        'audio': _audio(root),
-        'inference': summarize_inference(metrics.get('inference')),
-        'timings': metrics.get('timings') if isinstance(metrics.get('timings'), dict) else None,
-        'previewTiming': (diagnostics.get('previewTiming') or {}).get('summary') if isinstance(diagnostics.get('previewTiming'), dict) else None,
-        'diarization': _diarization(root),
-        'failed': bool(metrics.get('failed', False)),
-        'peakRssBytes': metrics.get('peak_rss_bytes'),
-        'accuracy': None,
-    }
+    preview = (diagnostics.get('previewTiming') or {}).get('summary') if isinstance(diagnostics.get('previewTiming'), dict) else None
+    inference = summarize_inference(metrics.get('inference'))
+    accuracy = None
     if reference:
         from evaluate_quality import evaluate
         transcript = _read(root / 'transcript.json')
         if transcript is not None:
             try:
-                report['accuracy'] = evaluate(reference, transcript)
+                accuracy = evaluate(reference, transcript)
             except (ValueError, KeyError) as error:
-                report['accuracy'] = {'error': str(error)}
+                accuracy = {'error': str(error)}
+    integrity_raw = metrics.get('integrity') if isinstance(metrics.get('integrity'), dict) else {}
+    integrity = {key: _number(integrity_raw.get(key)) for key in ('wavLost', 'duplicateFinals', 'editLoss', 'autoApplied')}
+    quality = {
+        'cer': accuracy.get('CER') if isinstance(accuracy, dict) and 'error' not in accuracy else None,
+        'recognitionCer': accuracy.get('recognitionCER') if isinstance(accuracy, dict) and 'error' not in accuracy else None,
+        'silenceFalseFinals': _number(metrics.get('silenceFalseFinals')),
+    }
+    for key in ('missedSpeechRate', 'falseCandidatesPer10Min'):
+        value = _number(metrics.get(key))
+        if value is not None:
+            quality[key] = value
+    display = {
+        'firstLatencyMs': preview.get('firstDisplayLatencyMs') if isinstance(preview, dict) else None,
+        'updateIntervalMs': preview.get('updateIntervalMs') if isinstance(preview, dict) else None,
+    }
+    report = {
+        'schemaVersion': SCHEMA_VERSION,
+        'audio': _audio(root),
+        'inference': inference,
+        'display': display,
+        'quality': quality,
+        'integrity': integrity,
+        'memory': {'combinedPeakRssBytes': _number(metrics.get('combinedPeakRssBytes'))},
+        'recovery': metrics.get('recovery') if isinstance(metrics.get('recovery'), dict) else None,
+        'timings': metrics.get('timings') if isinstance(metrics.get('timings'), dict) else None,
+        'previewTiming': preview,
+        'diarization': _diarization(root),
+        'failed': bool(metrics.get('failed', False)),
+        'peakRssBytes': metrics.get('peak_rss_bytes'),
+        'accuracy': accuracy,
+    }
     return report
 
 

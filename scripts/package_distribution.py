@@ -35,6 +35,11 @@ def package(output):
     stage=output/'companion'
     if stage.exists():shutil.rmtree(stage)
     support=stage/'support';support.mkdir(parents=True)
+    native_release=ROOT/'dist'/'native'
+    allowed_native={'calendar-bridge','calendar-bridge-en','Local Meeting Audio.app'}
+    actual_native={item.name for item in native_release.iterdir()} if native_release.is_dir() else set()
+    if not actual_native or actual_native-allowed_native:
+        raise RuntimeError('Unexpected native release files: '+', '.join(sorted(actual_native-allowed_native)))
     for name in ['worker','native','skills','third-party']:shutil.copytree(ROOT/'dist'/name,support/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc','.DS_Store'))
     if (ROOT/'dist'/'support'/'locales').is_dir():shutil.copytree(ROOT/'dist'/'support'/'locales',support/'locales')
     if (ROOT/'dist'/'locales').is_dir():shutil.copytree(ROOT/'dist'/'locales',stage/'locales')

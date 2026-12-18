@@ -245,7 +245,7 @@ def run(args,emit):
                 revisions.export()
                 from stage_artifacts import digest_file
                 emit({'type':'postprocess_stage','session':root.name,'stage':'asr','inputKey':digest_file(root/'transcript.json'),'status':'succeeded'})
-            if not failed and session and config.get('retranscribeAfterStop') and (not getattr(args,'capture_only',False) or config.get('diarizationEnabled',True) is False):
+            if not failed and session and config.get('retranscribeAfterStop') and config.get('diarizationEnabled',True) is False:
                 try:
                     emit({'type':'status',**store.status(),'state':t('의심 구간 재전사 후보 생성 중')})
                     from postprocess_rescan import run as post_rescan
@@ -283,4 +283,11 @@ def run(args,emit):
             from community_pipeline import finalize
             finalize(root,args,emit)
         except Exception as e:failed=True;emit({'type':'error','message':str(e)})
+    if not failed and config.get('retranscribeAfterStop') and diarization_enabled and not getattr(args,'capture_only',False):
+        try:
+            emit({'type':'status','pending':0,'lag':0,'state':t('의심 구간 재전사 후보 생성 중')})
+            from postprocess_rescan import run as post_rescan
+            post_rescan(root,args,emit)
+        except Exception as e:
+            emit({'type':'status','pending':0,'lag':0,'state':t('재전사 후보 보류 · 처리 단계에서 다시 시도 가능'),'diagnostics':{'retranscriptionError':str(e)}})
     emit({'type':'stopped','session':root.name});return 1 if failed else 0

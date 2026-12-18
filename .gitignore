@@ -6,6 +6,7 @@ venv/
 
 # Build outputs & test caches
 dist/
+dist-experimental/
 coverage/
 .eslintcache
 *.tsbuildinfo

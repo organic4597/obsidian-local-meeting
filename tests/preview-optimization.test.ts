@@ -41,25 +41,54 @@ test('playback padding is separate from frames and never overlaps the next speak
  assert.throws(()=>segmentPlaybackRange(segments[0]!,segments,[],{tailMs:10001}));
 });
 
-test('display timing deduplicates unchanged text and separates background updates without exporting text',async()=>{
+test('actual rendered display timing separates requests, typing frames, background, manual scroll and sessions',async()=>{
  const {PreviewDisplayTrace}=await import('../src/preview-timing');
  const trace=new PreviewDisplayTrace();
- trace.markIpc(100);
- assert.equal(trace.record('m','첫 발화',{at:110,audioMs:1000,recordingMs:1800}),true);
- assert.equal(trace.record('m','첫 발화',{at:150,audioMs:1000,recordingMs:1900}),false);
- assert.equal(trace.record('m','',{at:160}),false);
- assert.equal(trace.record('m','첫 발화와 추가',{at:1200,audioMs:2000,recordingMs:3000}),true);
- assert.equal(trace.record('m','숨김 갱신',{at:1400,audioMs:2000,recordingMs:5000,hidden:true}),true);
- assert.equal(trace.record('m','다음 갱신',{at:2200,audioMs:4000,recordingMs:4500}),true);
+ trace.markFirstVoiced('m',50);
+ assert.equal(trace.request('m','첫 발화',{at:100,audioMs:1000,recordingMs:1800}),true);
+ assert.equal(trace.rendered('m','',{at:105}),false);
+ assert.equal(trace.rendered('m','첫 발화',{at:110}),true); // first valid visible letter
+ assert.equal(trace.request('m','첫 발화',{at:115}),false); // unchanged model request
+ assert.equal(trace.rendered('m','첫 발화',{at:130}),false); // no screen change after token recorded
+ assert.equal(trace.request('m','첫 발화와 추가',{at:1100,audioMs:2000,recordingMs:3000}),true);
+ assert.equal(trace.rendered('m','첫 발화',{at:1105}),false); // prefix unchanged: not a new visible update yet
+ assert.equal(trace.rendered('m','첫 발화와',{at:1200}),true); // first visible content change for new request
+ assert.equal(trace.rendered('m','첫 발화와 추가',{at:1230}),false); // typing frames for same request are ignored
+ assert.equal(trace.request('m','숨김 갱신',{at:1300,audioMs:3000,recordingMs:4000}),true);
+ assert.equal(trace.rendered('m','숨김 갱신',{at:1400,hidden:true}),true);
+ assert.equal(trace.request('m','스크롤 갱신',{at:1500,audioMs:3500,recordingMs:4500}),true);
+ assert.equal(trace.rendered('m','스크롤 갱신',{at:1600,manualScroll:true}),true);
+ assert.equal(trace.request('m','다음 갱신',{at:2100,audioMs:4000,recordingMs:4500}),true);
+ assert.equal(trace.rendered('m','다음 갱신',{at:2200}),true);
  const summary=trace.summary();
  assert.equal(summary.firstDisplayCount,1);
  assert.equal(summary.foregroundUpdates,2);
- assert.equal(summary.backgroundUpdates,1);
- assert.equal(summary.updateIntervalMs.count,1);
+ assert.equal(summary.hiddenUpdates,1);
+ assert.equal(summary.manualScrollUpdates,1);
+ assert.equal(summary.firstDisplayLatencyMs.p95,60); // 110 - first voiced 50
+ assert.equal(summary.firstUpdateIntervalMs.p95,1090); // first display -> first visible model update
+ assert.equal(summary.updateIntervalMs.count,1); // 1200->2200; hidden/manual excluded
  assert.equal(summary.updateIntervalMs.max,1000);
  assert.equal(summary.displayLagMs.count,3);
  const exported=JSON.stringify(trace.export());
- assert.doesNotMatch(exported,/첫 발화|추가|숨김|다음/);
- assert.doesNotMatch(exported,/m"/);
- assert.equal(trace.export().events[0]!.ipcToDisplayMs,10);
+ assert.doesNotMatch(exported,/첫 발화|추가|숨김|스크롤|다음/);
+ assert.doesNotMatch(exported,/"m"/);
+ assert.equal(trace.export().events[0]!.requestedToVisibleMs,10);
+
+ const sessions=new PreviewDisplayTrace();
+ for(const [at,text] of [[100,'A1'],[200,'A2'],[300,'A3']] as const){sessions.request('A',text,{at:at-10});sessions.rendered('A',text,{at});}
+ for(const [at,text] of [[1000,'B1'],[1100,'B2'],[1200,'B3']] as const){sessions.request('B',text,{at:at-10});sessions.rendered('B',text,{at});}
+ const separate=sessions.summary();
+ assert.equal(separate.firstDisplayCount,2);
+ assert.equal(separate.updateIntervalMs.count,2);
+ assert.equal(separate.updateIntervalMs.max,100);
+ const finished=sessions.end('A');
+ assert.equal(finished?.firstDisplayCount,1);
+ assert.doesNotMatch(JSON.stringify(sessions.export()),/A1|A2|B1|B2/);
+
+ const gaps=new PreviewDisplayTrace();
+ gaps.request('g','초기',{at:10});gaps.rendered('g','초기',{at:20});
+ gaps.request('g','확정',{at:900,final:true});gaps.rendered('g','확정',{at:910});
+ gaps.request('g','다음 발화',{at:5000});gaps.rendered('g','다음 발화',{at:5010});
+ assert.equal(gaps.summary().updateIntervalMs.count,0); // final output and silence gap are not continuous updates
 });

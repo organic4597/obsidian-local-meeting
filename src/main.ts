@@ -31,7 +31,7 @@ import {VoiceProfiles,VoiceFeatures,validateFeatures,autoMatch} from './voice-pr
 import {VoiceProfilesModal} from './voice-profile-ui';
 import {SummaryAudio} from './summary-audio-ui';
 import {Meeting,Retranscription,SpeakerRefinement,WorkerEvent,rebaseAnchors,migrateMeeting,timestamp} from './model';
-import {gapCandidates,buildMissedSegment,insertMissedSegment,missedSpeakerLabel} from './missed-candidates';
+import {gapCandidates,applyMissedSegment,missedSpeakerLabel} from './missed-candidates';
 import {PreviewDisplayTrace} from './preview-timing';
 import {audioRange} from './audio-review';
 import {segmentPlaybackRange} from './segment-playback';
@@ -136,7 +136,7 @@ export default class LocalMeeting extends Plugin {
           if(this.meeting===m)this.writes=this.writes.then(()=>this.saveMeeting(m)).catch(e=>this.showError(String(e)));
         },3000);
       }
-    });
+    },sample=>this.previewRendered(sample));
     this.registerEditorExtension(this.editors.extension);
     this.registerEditorExtension(writingExtension(view=>{
       const m=this.meeting;
@@ -598,7 +598,7 @@ export default class LocalMeeting extends Plugin {
       const noteExists=this.app.vault.getAbstractFileByPath(meeting.note) instanceof TFile;
       const shouldEnqueue=captureOnly&&this.captureAsrSucceeded&&!this.captureWorkerFailed&&noteExists&&meeting.diarizationEnabled!==false;
       const shouldCommitDirectly=captureOnly&&this.captureAsrSucceeded&&!this.captureWorkerFailed&&noteExists&&meeting.diarizationEnabled===false;
-      this.bridge=undefined;this.closing=false;this.silenceMonitor=undefined;this.silenceWarning='';this.clearWorkerStages(meeting.id);
+      this.bridge=undefined;this.closing=false;this.silenceMonitor=undefined;this.silenceWarning='';this.clearWorkerStages(meeting.id);this.displayTrace.end(meeting.id);
       if(captureOnly)this.postprocessQueue.setCaptureActive(false);
       this.state=!noteExists?i18nT('원본 노트 삭제됨 · 복원 가능'):shouldEnqueue?i18nT('녹음 종료 · 백그라운드 화자 분석 대기'):shouldCommitDirectly?i18nT('전사 확정 중'):i18nT('종료');
       this.refresh(true);
@@ -780,7 +780,7 @@ export default class LocalMeeting extends Plugin {
     if(event.type==='capture_clock'){this.diagnostics={...this.diagnostics,samples:event.samples,sampleRate:event.rate,captureWallTimeMs:event.wallTimeMs};}
     if(event.type==='hello'){this.protocol=event.protocol;}
     if(event.type==='config_applied'){this.meeting.dictionaryRevision=event.revision;this.writes=this.writes.then(()=>this.saveMeeting()).catch(e=>this.showError(String(e)));}
-    if(event.type==='status'){if((event.state.includes(tLocale('ko','종료 후 화자'))||event.state.includes(tLocale('en','종료 후 화자'))))this.closing=true;this.state=event.state;this.pending=event.pending;this.lag=event.pendingAudioSeconds??event.lag;if(event.diagnostics){const old=Number(this.diagnostics.captureWallTimeMs??0);this.diagnostics={...this.diagnostics,...event.diagnostics,...(old>Number(event.diagnostics.captureWallTimeMs??0)?{samples:this.diagnostics.samples,sampleRate:this.diagnostics.sampleRate,captureWallTimeMs:old}:{})};if(this.silenceMonitor&&!this.closing){const verdict=this.silenceMonitor.observe(this.diagnostics);if(verdict==='silent'){this.silenceWarning=this.silenceMonitor.warningMessage();new Notice(this.silenceWarning,12000);}else if(verdict==='recovered'){this.silenceWarning='';}}}}
+    if(event.type==='status'){if((event.state.includes(tLocale('ko','종료 후 화자'))||event.state.includes(tLocale('en','종료 후 화자'))))this.closing=true;this.state=event.state;this.pending=event.pending;this.lag=event.pendingAudioSeconds??event.lag;if(event.diagnostics){const old=Number(this.diagnostics.captureWallTimeMs??0);this.diagnostics={...this.diagnostics,...event.diagnostics,...(old>Number(event.diagnostics.captureWallTimeMs??0)?{samples:this.diagnostics.samples,sampleRate:this.diagnostics.sampleRate,captureWallTimeMs:old}:{})};const rms=Number(this.diagnostics.rmsDbfs);if(Number.isFinite(rms)&&rms>-50)this.displayTrace.markFirstVoiced(expectedSession);if(this.silenceMonitor&&!this.closing){const verdict=this.silenceMonitor.observe(this.diagnostics);if(verdict==='silent'){this.silenceWarning=this.silenceMonitor.warningMessage();new Notice(this.silenceWarning,12000);}else if(verdict==='recovered'){this.silenceWarning='';}}}}
     if(event.type==='ready'){if((this.meeting.pipelineVersion??0)>=2&&this.protocol!==2){this.showError(i18nT('워커 버전이 맞지 않습니다. 녹음을 중지합니다.'));this.stop();return;}this.state=i18nT('전사 준비 완료');}
     if(event.type==='speaker_refinement'){
       this.writes=this.writes.then(async()=>{
@@ -789,7 +789,6 @@ export default class LocalMeeting extends Plugin {
       }).catch(error=>this.showError(String(error)));
     }
     if(event.type==='segment'){
-      this.displayTrace.markIpc();
       this.writes=this.writes.then(async()=>{
         const meeting=this.meeting;if(!meeting||meeting.id!==expectedSession)return;
         const view=this.editors.find(meeting.note);if(view&&meeting.noteSnapshot!==undefined)rebaseAnchors(meeting,meeting.noteSnapshot,view.state.doc.toString());
@@ -837,13 +836,12 @@ export default class LocalMeeting extends Plugin {
     }catch(error){if(!committed){meeting.rendered=old;meeting.anchors=oldAnchors;meeting.noteSnapshot=oldSnapshot;}throw Object.assign(error instanceof Error?error:new Error(String(error)),{noteCommitted:committed});}
     this.refresh();
   }
+  private previewRendered(sample:{key:string;visibleText:string;at:number;hidden:boolean;manualScroll:boolean}){this.displayTrace.rendered(sample.key,sample.visibleText,{at:sample.at,hidden:sample.hidden,manualScroll:sample.manualScroll});}
   private showPreview(m=this.meeting,trace=true){
     if(!m||!m.presentation||m.presentation==='document')return;
     const text=previewText(m,this.settings.showTime),final=m.presentation==='committing';
+    if(trace){const clock=noteClock(this.diagnostics,Date.now());this.displayTrace.request(m.id,text,{audioMs:m.segments.length?m.segments.at(-1)!.end:undefined,recordingMs:clock?.audioMs,final});}
     this.editors.preview(m.note,m.id,text,final);
-    if(!trace)return;
-    const clock=noteClock(this.diagnostics,Date.now());
-    this.displayTrace.record(m.id,text,{audioMs:m.segments.length?m.segments.at(-1)!.end:undefined,recordingMs:clock?.audioMs,hidden:typeof activeDocument!=='undefined'&&activeDocument.hidden,final});
   }
   private async finishPreview(m=this.meeting){if(!m?.presentation||m.presentation==='document')return;const ledger=this.ledgerFor(m.directory);await ledger.lock(()=>ledger.track('commit',[m.id,m.refinementApplicationId,m.segments.map(s=>[s.id,s.revision,s.userRevision])],()=>this.finishPreviewBody(m)));}
   private async finishPreviewBody(m=this.meeting){
@@ -919,8 +917,8 @@ export default class LocalMeeting extends Plugin {
     await this.reviewWrite(async()=>{
       const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));
       const candidate=m.missedCandidates?.find(item=>item.id===id);if(!candidate)throw new Error(i18nT('누락 후보를 찾을 수 없습니다.'));
-      const backup=structuredClone(m),segment=buildMissedSegment(m,candidate);
-      try{insertMissedSegment(m,segment);m.retranscriptionDecisions={...(m.retranscriptionDecisions??{}),[segment.id]:'applied'};m.missedCandidates=m.missedCandidates?.filter(item=>item.id!==id);await this.renderSegments([segment.id],'normal');}
+      const backup=structuredClone(m),segment=applyMissedSegment(m,candidate);
+      try{m.retranscriptionDecisions={...(m.retranscriptionDecisions??{}),[segment.id]:'applied'};m.missedCandidates=m.missedCandidates?.filter(item=>item.id!==id);await this.renderSegments([segment.id],'normal');}
       catch(e){if(!(e as {noteCommitted?:boolean}).noteCommitted)this.meeting=backup;throw e;}
       this.refresh(true);new Notice(i18nT('누락 후보를 회의록에 반영했습니다.'));
     });

@@ -1583,7 +1583,8 @@
     "전사 + 화자 포함": "Transcription + speakers",
     "전사 전용": "Transcription only",
     "연결 확인": "Check connection",
-    "Cohere Transcribe 2 MLX 모델 폴더": "Cohere Transcribe 2 MLX model folder"
+    "Cohere Transcribe 2 MLX 모델 폴더": "Cohere Transcribe 2 MLX model folder",
+    "누락 발언을 넣을 안전한 위치를 찾지 못했습니다. 노트에서 직접 확인해 주세요.": "Could not find a safe position for the missed speech. Check the note manually."
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",

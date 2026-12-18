@@ -2,6 +2,9 @@ import {t as i18nT} from './i18n';
 import {StateEffect,StateField} from '@codemirror/state';
 import {EditorView,Panel,showPanel,ViewUpdate} from '@codemirror/view';
 import {previewChunks} from './preview-text';
+type ScrollObserver=(key:string,following:boolean)=>void;
+let scrollObserver:ScrollObserver|undefined;
+export function observePreviewScroll(observer?:ScrollObserver){scrollObserver=observer;}
 export interface PreviewFrame {key:string;text:string;final:boolean;typing:boolean;}
 export const setPreview=StateEffect.define<PreviewFrame|null>();
 export const previewExtension=StateField.define<PreviewFrame|null>({
@@ -17,8 +20,8 @@ function previewPanel(view:EditorView):Panel{
  const label=header.createSpan();
  let following=true,previousText='',previousClass='',previousLabel='';
  const chunks:Text[]=[];
- const scroll=()=>{following=body.scrollHeight-body.scrollTop-body.clientHeight<36;follow.hidden=following;};body.addEventListener('scroll',scroll);
- follow.addEventListener('click',()=>{following=true;body.scrollTop=body.scrollHeight;follow.hidden=true;});
+ const scroll=()=>{following=body.scrollHeight-body.scrollTop-body.clientHeight<36;follow.hidden=following;const frame=view.state.field(previewExtension);if(frame)scrollObserver?.(frame.key,following);};body.addEventListener('scroll',scroll);
+ follow.addEventListener('click',()=>{following=true;body.scrollTop=body.scrollHeight;follow.hidden=true;const frame=view.state.field(previewExtension);if(frame)scrollObserver?.(frame.key,true);});
  function paintText(text:string){
   const patch=previewChunks(previousText,text);
   while(chunks.length>patch.from)chunks.pop()!.remove();

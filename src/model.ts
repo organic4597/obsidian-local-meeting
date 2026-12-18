@@ -73,6 +73,23 @@ export function patchSegment(note:string,meeting:Meeting,segment:Segment,showTim
  if(!anchor){
   // Join only the exact untouched separator produced by this plugin. User notes stay separate.
   if(canLink&&!previousAnchor.locked&&note.slice(previousAnchor.to)==='\n\n')return replace(previousAnchor.to,previousAnchor.to,' ',body(),true);
+  let nextAnchor:{segment:Segment;anchor:Anchor}|undefined;
+  for(let j=index+1;j<meeting.segments.length;j++){
+   const later=meeting.segments[j]!, laterAnchor=meeting.anchors?.[later.id];
+   if(meeting.rendered[later.id]===undefined)continue;
+   if(laterAnchor?.deleted)continue;
+   if(!laterAnchor||!Number.isSafeInteger(laterAnchor.from)||!Number.isSafeInteger(laterAnchor.to)||laterAnchor.from<0||laterAnchor.to<laterAnchor.from||laterAnchor.to>note.length)throw new Error(t('누락 발언을 넣을 안전한 위치를 찾지 못했습니다. 노트에서 직접 확인해 주세요.'));
+   nextAnchor={segment:later,anchor:laterAnchor};break;
+  }
+  if(nextAnchor){
+   const at=nextAnchor.anchor.from;
+   if(canLink&&!previousAnchor.locked&&note.slice(previousAnchor.to,at)==='\n\n')return replace(previousAnchor.to,previousAnchor.to,' ',body(),true);
+   const before=note.slice(0,at),prefix=before===''?'':before.endsWith('\n\n')?'':before.endsWith('\n')?'\n':'\n\n',content=segmentText(segment,meeting.speakers,showTime,showSpeaker),insert=prefix+content+'\n\n',delta=insert.length;
+   for(const [id,other] of Object.entries(meeting.anchors))if(id!==segment.id&&!other.deleted&&other.from>=at){other.from+=delta;other.to+=delta;}
+   anchor={from:at+prefix.length,to:at+prefix.length+content.length,continuation:false,speakerShown:showSpeaker};
+   meeting.anchors[segment.id]=anchor;meeting.rendered[segment.id]=content;
+   const result=before+insert+note.slice(at);meeting.noteSnapshot=result;return result;
+  }
   const prefix=note.length?(note.endsWith('\n\n')?'':note.endsWith('\n')?'\n':'\n\n'):'';
   const result=replace(note.length,note.length,prefix,segmentText(segment,meeting.speakers,showTime,showSpeaker),false)+'\n\n';meeting.noteSnapshot=result;return result;
  }

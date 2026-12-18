@@ -8,6 +8,7 @@ final decode and a combined memory measurement inside the limit.
 import argparse
 import json
 from pathlib import Path
+from p2_schema import REQUIRED_MEASUREMENTS, SCHEMA_VERSION, valid_report
 
 
 def _number(report, *path):
@@ -34,22 +35,18 @@ def _gate(checks, name, passed, detail):
 def evaluate_candidate(baseline, candidate, options=None):
     options = options or {}
     checks = []
-    required = [
-        ('display', 'firstLatencyMs', 'p95'),
-        ('display', 'updateIntervalMs', 'p95'),
-        ('display', 'updateIntervalMs', 'max'),
-        ('inference', 'cumulativeSeconds'),
-    ]
-    missing = ['.'.join(path) for path in required if _number(candidate, *path) is None]
-    for path in [('display', 'firstLatencyMs', 'p95'), ('display', 'updateIntervalMs', 'p95'), ('display', 'updateIntervalMs', 'max'), ('inference', 'cumulativeSeconds')]:
+    if not valid_report(baseline) or not valid_report(candidate):
+        return {'decision': 'hold', 'adopted': False, 'reasons': [f'schemaVersion must be {SCHEMA_VERSION} for baseline and candidate reports'], 'checks': checks}
+    missing = ['.'.join(path) for path in REQUIRED_MEASUREMENTS if _number(candidate, *path) is None]
+    for path in REQUIRED_MEASUREMENTS:
         if _number(baseline, *path) is None and '.'.join(path) not in missing:
             missing.append('baseline.' + '.'.join(path))
     if missing:
         return {'decision': 'hold', 'adopted': False, 'reasons': ['missing measurements: ' + ', '.join(missing)], 'checks': checks}
 
     integrity = candidate.get('integrity', {})
-    failures = {key: integrity.get(key) for key in ('wavLost', 'duplicateFinals', 'editLoss', 'autoApplied') if isinstance(integrity.get(key), (int, float)) and integrity[key] > 0}
-    _gate(checks, 'integrity', not failures, 'zero loss, duplicate finals and unapproved changes' if not failures else f'failures: {failures}')
+    failures = {key: integrity.get(key) for key in ('wavLost', 'duplicateFinals', 'editLoss', 'autoApplied') if _number(integrity, key) != 0}
+    _gate(checks, 'integrity', not failures, 'explicit zero loss, duplicate finals and unapproved changes' if not failures else f'failures: {failures}')
 
     first = _number(candidate, 'display', 'firstLatencyMs', 'p95')
     base_first = _number(baseline, 'display', 'firstLatencyMs', 'p95')

@@ -118,4 +118,23 @@ class TextPipelineTests(unittest.TestCase):
    with patch('asr_backend.load_asr_backend',return_value=FakeBackend()),patch('postprocess_rescan.run') as mock_rescan,patch('community_pipeline.finalize') as mock_finalize:code=text_worker.run(args,lambda event:None)
    self.assertEqual(code,0);mock_rescan.assert_called_once();mock_finalize.assert_not_called()
 
+ def test_legacy_rescan_runs_after_diarization_in_same_worker(self):
+  import json,types,wave
+  from unittest.mock import patch
+  import text_worker
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)/'session';root.mkdir()
+   (root/'pipeline.json').write_text(json.dumps({'schemaVersion':3,'workflow':'text-then-community','diarizationEnabled':True,'streamingSTT':False,'retranscribeAfterStop':True,'dictionary':{'terms':[]}}))
+   wav_path=Path(tmp)/'input.wav'
+   with wave.open(str(wav_path),'wb') as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(bytes(32000))
+   class FakeBackend:
+    model_type='cohere_asr_v2';supports_streaming=True;supports_native_word_timestamps=False
+    def transcribe(self,audio,**kw):return SimpleNamespace(text='',words=[])
+   order=[]
+   args=SimpleNamespace(session=str(root),model=str(root),resume=False,input_wav=str(wav_path),device=None,chunk_seconds=2,realtime_input=False,capture_only=False)
+   with patch('asr_backend.load_asr_backend',return_value=FakeBackend()),patch('community_pipeline.finalize',side_effect=lambda *a,**k:order.append('finalize')),patch('postprocess_rescan.run',side_effect=lambda *a,**k:order.append('rescan')):
+    code=text_worker.run(args,lambda e:None)
+   self.assertEqual(code,0);self.assertEqual(order,['finalize','rescan'])
+
 if __name__=='__main__':unittest.main()
