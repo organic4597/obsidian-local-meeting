@@ -24,11 +24,13 @@ Obsidian의 **설정 → 커뮤니티 플러그인 → 탐색**에서 **Local Me
 
 ### 2. 음성 엔진 설치하기
 
-[최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 이름이 `local-meeting-support-`로 시작하는 Mac용 ZIP 파일을 받으세요. 압축을 풀고 `Install Local Meeting Support.command`를 실행합니다.
+Obsidian의 **설정 → Local Meeting → 음성 엔진 설치하기**에서 안내를 엽니다. 처음 안내를 닫았다면 회의 오버레이나 명령 팔레트에서도 다시 열 수 있습니다.
 
-화자 구분을 쓰려면 [모델 이용 조건](https://huggingface.co/pyannote/speaker-diarization-community-1)에 동의하고 Hugging Face 읽기 토큰을 준비하세요.
+1. 안내에 따라 [설치 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)을 받으세요. DMG를 열거나 ZIP을 풉니다.
+2. **Local Meeting Installer**를 한 번 실행해 로컬 엔진을 준비합니다. 전사 전용은 토큰이 필요 없습니다. 화자 구분은 [모델 이용 조건](https://huggingface.co/pyannote/speaker-diarization-community-1)에 동의하고 Hugging Face 읽기 토큰을 준비하세요.
+3. 설치가 끝나면 Obsidian으로 돌아오세요. DMG는 꺼내도 됩니다. 녹음·전사·필기·검토는 모두 플러그인 안에서 사용합니다.
 
-처음 설치할 때 **1번**은 화자 구분 포함, **2번**은 토큰 없이 전사만 설치합니다. 기존 사용자는 `local-meeting-update-`로 시작하는 경량 ZIP을 풀고 `Update Local Meeting Support.command`를 실행하세요. 호환되지 않으면 전체 설치 파일을 사용합니다.
+기존 사용자는 마법사가 추천하는 경량 업데이트를 사용하세요. 호환되지 않으면 전체 설치를 선택합니다.
 
 ### 3. 연결 확인하기
 

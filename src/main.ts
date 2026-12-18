@@ -1,3 +1,4 @@
+import {showInstall,PRIVACY_SETTINGS} from './installer-actions';
 import {writingExtension} from './editor-note-widgets';
 import {tf as i18nTf} from './i18n';
 import {t as i18nT} from './i18n';
@@ -86,6 +87,9 @@ export default class LocalMeeting extends Plugin {
   private transitioning=false;
   private sessionAudio?:{helper:string;pids?:number[];pid?:number;watchAppPid?:number};
   private voiceStore?:VoiceProfiles;private voiceRoot='';
+  private setupMissing=false;
+  private checkingSetup=false;
+  private settingsTab?:MeetingSettings;
   private overlay!:HTMLElement;
   private overlayButton!:HTMLButtonElement;
   private overlayState!:HTMLElement;
@@ -174,7 +178,9 @@ export default class LocalMeeting extends Plugin {
         }
       });
     });
-    this.addSettingTab(new MeetingSettings(this.app,this));
+    this.settingsTab=new MeetingSettings(this.app,this);
+    this.addSettingTab(this.settingsTab);
+    this.setupMissing=this.localBundleStatus.state==='missing';
     this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.refresh();this.activeSyncChain=this.activeSyncChain.then(()=>this.syncMeetingToActiveFile()).catch(e=>this.logError('active-sync',e,undefined,'warn'));}));
     this.registerEvent(this.app.workspace.on('layout-change',()=>this.refresh()));
     this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();}).catch(error=>this.showError(String(error)));void this.checkBundleNotice();});
@@ -275,8 +281,10 @@ export default class LocalMeeting extends Plugin {
     if(this.overlay)this.overlay.hidden=this.app.workspace.getLeavesOfType(VIEW).some(leaf=>leaf.view.containerEl.offsetWidth>0);
     this.overlay?.toggleClass('is-running',!!this.bridge&&!this.closing);this.overlay?.toggleClass('is-processing',!!this.bridge&&this.closing||this.summaryBusy);this.overlay?.toggleClass('has-error',!!this.error);
     if(this.overlayReview)this.overlayReview.hidden=true;
-    this.overlayState?.setText(label);
-    this.overlayButton?.setAttribute('aria-label',i18nTf`로컬 회의록: ${label}. 클릭하면 제어 메뉴를 엽니다.`);
+    const setup=this.installActionVisible;
+    this.overlay?.toggleClass('needs-setup',setup);
+    this.overlayState?.setText(setup?i18nT('음성 엔진 설치하기'):label);
+    this.overlayButton?.setAttribute('aria-label',setup?i18nT('음성 엔진 설치하기'):i18nTf`로컬 회의록: ${label}. 클릭하면 제어 메뉴를 엽니다.`);
     this.overlayButton?.setAttribute('title',i18nTf`${this.state}\n드래그하여 이동`);
     for(const leaf of this.app.workspace.getLeavesOfType(VIEW)) if(leaf.view instanceof MeetingView) leaf.view.render(force);
     this.postprocessModalRefresh?.();
@@ -296,7 +304,7 @@ export default class LocalMeeting extends Plugin {
     action(i18nT('버튼 위치 초기화'),()=>{this.settings.overlayPosition=null;this.overlayDrag?.refreshPosition();void this.guard(()=>this.saveData(this.settings));});
     action(i18nT('임시 전사를 본문으로 확정'),()=>{void this.reviewWrite(async()=>{if(this.bridge)throw new Error(i18nT('녹음과 후처리가 끝난 뒤 확정하세요.'));await this.finishPreview();});});
     action(i18nT('회의 사전'),()=>new DictionaryModal(this.app,this).open());action(i18nT('확인 필요한 발언 검토'),()=>new ReviewModal(this.app,this).open());
-    this.overlayButton.addEventListener('click',()=>{this.popup.hidden=!this.popup.hidden;this.overlayButton.setAttribute('aria-expanded',String(!this.popup.hidden));this.overlayDrag?.layoutMenu();});
+    this.overlayButton.addEventListener('click',()=>{if(this.installActionVisible){this.openBundleInstall();return;}this.popup.hidden=!this.popup.hidden;this.overlayButton.setAttribute('aria-expanded',String(!this.popup.hidden));this.overlayDrag?.layoutMenu();});
     this.registerDomEvent(this.overlay.ownerDocument,'keydown',event=>{if(event.key==='Escape'&&!this.popup.hidden){this.popup.hidden=true;this.overlayButton.setAttribute('aria-expanded','false');this.overlayButton.focus();}});
     this.registerDomEvent(this.overlay.ownerDocument,'click',event=>{if(!this.overlay.contains(event.target as Node)){this.popup.hidden=true;this.overlayButton.setAttribute('aria-expanded','false');}});
   }
@@ -448,13 +456,16 @@ export default class LocalMeeting extends Plugin {
   get localBundleStatus():BundleStatus{return resolveBundleStatus({pluginVersion:this.manifest.version,support:this.localSupportStatus,runtimeMissing:this.localRuntimeMissing,installed:readInstalledBundle(homedir()),latest:this.bundleManifest});}
   get localBundleNeedsInstall(){const state=this.localBundleStatus.state;return state==='missing'||state==='outdated'||state==='incompatible';}
   get localBundleMessage(){const support=this.localSupportStatus;if(support.state==='missing')return bundleMessage({state:'missing',required:support.required});if(this.localSupportMissing)return this.localSupportMessage;const missing=this.localRuntimeMissing;if(missing.length)return i18nT('ASR·화자 분석 실행 환경이 완료되지 않았습니다. 필요한 항목: {items}. 번들 설치 도구를 실행한 뒤 다시 연결하세요.',{items:missing.map(key=>runtimeLabels(this.settings.locale)[key]).join(' · ')});return bundleMessage(this.localBundleStatus);}
+  get installActionVisible(){return showInstall(this.setupMissing?'missing':'installed',!!this.bridge||this.summaryBusy||this.transitioning);}
   openBundleInstall(){void this.checkBundleNotice(true);}
   async checkBundleNotice(force=false){
+    if(this.checkingSetup)return;
+    this.checkingSetup=true;
     try{
       let status=this.localBundleStatus;
       if(!this.bundleManifest||status.state==='installed'||status.state==='unknown'||status.state==='outdated'||status.state==='missing'){
         const fetched=await fetchBundleManifest(async url=>{const response=await requestUrl({url,method:'GET',throw:false});return {status:response.status,text:response.text};});
-        if(fetched)this.bundleManifest=fetched;
+        if(fetched?.pluginVersion===this.manifest.version)this.bundleManifest=fetched;
         status=this.localBundleStatus;
       }
       if(!force&&(status.state==='installed'||status.state==='unknown'))return;
@@ -466,7 +477,9 @@ export default class LocalMeeting extends Plugin {
         getStatus:()=>this.localBundleStatus,
         getInstalled:()=>readInstalledBundle(homedir()),
         getMessage:()=>this.localBundleMessage,
-        openExternal:(url)=>{void desktopShell().openExternal(url);},
+        openExternal:(url)=>{void desktopShell().openExternal(url).catch(()=>new Notice(i18nT('브라우저에서 GitHub 릴리스를 확인하세요.')));},
+        openDownloads:async()=>{const error=await desktopShell().openPath(join(homedir(),'Downloads'));if(error)throw new Error(error);},
+        openPrivacy:()=>desktopShell().openExternal(PRIVACY_SETTINGS),
         checkAndConnect:async()=>{
           const wasDiarization=this.settings.diarizationEnabled;
           await this.connectLocalRuntime();
@@ -479,7 +492,8 @@ export default class LocalMeeting extends Plugin {
         },
         onDismiss:()=>{this.app.saveLocalStorage(storageKey,key);},
       },initialMode);
-    }catch{/* A notice must never block startup or recording. */}
+    }catch{if(force)new Notice(i18nT('설치 안내를 열지 못했습니다. 다시 시도해 주세요.'));}
+    finally{this.checkingSetup=false;}
   }
   get localRuntimeMissing(){return missingRuntime(this.settings,{diarizationEnabled:this.settings.diarizationEnabled});}
   async connectLocalRuntime(){
@@ -496,6 +510,9 @@ export default class LocalMeeting extends Plugin {
     if(!this.settings.qualityStorage)this.settings.qualityStorage=this.settings.storage;
     await this.saveData(this.settings);
     if(!found.missing.length)await rememberRuntime(found.sharedFile,this.settings,opts).catch(()=>new Notice(i18nT('실행환경은 연결됐지만 공용 연결 정보를 저장하지 못했습니다. 현재 Vault에서는 사용할 수 있습니다.')));
+    this.setupMissing=this.localBundleStatus.state==='missing';
+    if(this.overlay)this.refresh(true);
+    this.settingsTab?.refreshSetup();
     return found.missing;
   }
   openRuntimeDiagnostics(){
@@ -971,7 +988,7 @@ export default class LocalMeeting extends Plugin {
   });}
   async reviewKeep(id:string,revision:number){await this.reviewWrite(async()=>{const s=this.meeting?.segments.find(x=>x.id===id);if(!s||(s.revision??0)!==revision)throw new Error(i18nT('발언이 변경되었습니다. 새로고침해 주세요.'));s.reviewedRevision=revision;if(s.retranscription)s.retranscription.state='dismissed';await this.saveMeeting();this.refresh(true);});}
   async reviewUndo(id:string){await this.reviewWrite(async()=>{const m=this.meeting,s=m?.segments.find(x=>x.id===id);if(!m||!s)throw new Error(i18nT('발언이 없습니다.'));await this.editors.ready(m.note);const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))throw new Error(i18nT('회의 노트가 없습니다.'));const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file);if(m.noteSnapshot!==undefined)rebaseAnchors(m,m.noteSnapshot,doc);if(m.anchors?.[id]?.locked||m.anchors?.[id]?.deleted)throw new Error(i18nT('본문 수정이 있어 자동으로 되돌릴 수 없습니다.'));const backup=structuredClone(s),removedName=s.history?.at(-1)?.speakerNameBefore;try{undoReview(s);if(removedName&&!m.speakers[s.speaker])m.speakers[s.speaker]=removedName;await this.renderSegments([id]);await this.correctionCandidates().observe(m.id,s).catch(e=>new Notice(i18nT('교정 후보 수집 보류: ')+String(e)));}catch(e){if(!(e as {noteCommitted?:boolean}).noteCommitted)m.segments[m.segments.indexOf(s)]=backup;throw e;}this.refresh(true);});}
-  async exportDiagnostics(){const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const target=join(m.directory,'diagnostics.json');await writeFile(target,JSON.stringify({schemaVersion:1,pluginVersion:this.manifest.version,pipelineVersion:m.pipelineVersion??1,session:m.id,diagnostics:this.diagnostics,previewTiming:this.displayTrace.export(),segments:m.segments.length,review:m.segments.filter(needsReview).length,speakerCounts:m.segments.reduce<Record<string,number>>((counts,s)=>{counts[s.speaker]=(counts[s.speaker]??0)+1;return counts;},{})},null,2));desktopShell().showItemInFolder(target);}
+  async exportDiagnostics(){const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const target=join(m.directory,'diagnostics.json');await writeFile(target,JSON.stringify({schemaVersion:1,pluginVersion:this.manifest.version,pipelineVersion:m.pipelineVersion??1,session:m.id,diagnostics:this.diagnostics,previewTiming:this.displayTrace.export(m.id),segments:m.segments.length,review:m.segments.filter(needsReview).length,speakerCounts:m.segments.reduce<Record<string,number>>((counts,s)=>{counts[s.speaker]=(counts[s.speaker]??0)+1;return counts;},{})},null,2));desktopShell().showItemInFolder(target);}
   async exportEvaluation(){const m=this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));const target=join(m.directory,'reference-template.json');if(existsSync(target))throw new Error(i18nT('기존 정답 양식을 덮어쓰지 않습니다. 파일명을 바꾼 뒤 다시 내보내세요.'));await writeFile(target,JSON.stringify({schemaVersion:1,instructions:i18nT('원음을 듣고 referenceText와 referenceSpeakers를 채우세요. 비어 있는 양식은 정확도 점수를 계산하지 않습니다.'),segments:m.segments.map(s=>({id:s.id,start:s.start,end:s.end,hypothesis:s.rawText??s.text,referenceText:null,referenceSpeakers:null}))},null,2),{flag:'wx'});desktopShell().showItemInFolder(target);}
   aiStatus(){return this.auth.status();}
   aiModels(){return this.settings.aiProvider==='local'?fetchLocalLlmModels(this.settings.localLlmUrl):this.auth.models();}
@@ -982,6 +999,12 @@ export default class LocalMeeting extends Plugin {
   async saveAISettings(){await this.saveData(this.settings);}
   private registerLocalizedCommands(){
     if(typeof this.addCommand!=='function')return;
+    this.removeCommand?.('install-voice-engine');
+    this.addCommand({id:'install-voice-engine',name:i18nT('음성 엔진 설치하기'),checkCallback:checking=>{
+      if(!this.installActionVisible)return false;
+      if(!checking)this.openBundleInstall();
+      return true;
+    }});
     this.removeCommand?.('postprocess');this.addCommand({id:'postprocess',name:i18nT('회의 처리 단계와 이어서 처리'),callback:()=>{void this.guard(()=>this.openPostprocess());}});
     this.removeCommand?.('session-locations');this.addCommand({id:'session-locations',name:i18nT('회의 저장 위치 연결'),callback:()=>{void this.guard(()=>this.openSessionLocations());}});
     this.removeCommand?.('pending-note-start');this.addCommand({id:'pending-note-start',name:i18nT('미완료 회의록 준비 확인'),callback:()=>{void this.guard(()=>this.openPendingStart());}});

@@ -172,3 +172,40 @@ test('wizard shows retry message on failed check and selects lightweight update 
   assert.match(modal.contentEl.allText(),/아직 감지 안 됨/);
   modal.close();
 });
+
+test('plugin setup uses the disk image when present and keeps verified ZIP tools optional',async()=>{
+  const {BundleInstallWizardModal}=await import('../src/install-wizard');
+  const image={...fullAsset,name:fullAsset.name.replace('.zip','.dmg'),url:fullAsset.url.replace('.zip','.dmg')};
+  const opened:string[]=[];
+  const modal=new BundleInstallWizardModal({} as never,{
+    getStatus:()=>({state:'missing',required:'1.1.0',manifest:{...manifest,diskImage:image}}),
+    getInstalled:()=>null,getMessage:()=>'',
+    openExternal:u=>opened.push(u),
+    openDownloads:async()=>{opened.push('downloads');},
+    openPrivacy:async()=>{opened.push('privacy');},
+    checkAndConnect:async()=>({connected:false,autoDisabledDiarization:false,message:''}),
+    onDismiss:()=>{},
+  }) as unknown as FakeModal;
+  modal.open();
+  const click=(name:string)=>{const button=modal.contentEl.findAll(el=>el.tag==='button'&&el.textContent===name)[0];assert.ok(button,name);button.dispatch('click');};
+  assert.doesNotMatch(modal.contentEl.allText(),/다운로드 폴더 열기|shasum/);
+  click('설치 파일 다운로드');click('다운로드 폴더 열기');click('개인정보 보호 및 보안 열기');
+  assert.deepEqual(opened,[image.url,'downloads','privacy']);
+  click('ZIP으로 전환');
+  assert.match(modal.contentEl.allText(),/shasum -a 256 -c/);
+  click('설치 파일 다운로드');
+  assert.equal(opened.at(-1),fullAsset.url);
+  modal.close();
+});
+
+test('setup actions disappear once connected and reject unsafe command arguments',async()=>{
+ const {showInstall,verifiedZipCommand}=await import('../src/installer-actions');
+ assert.equal(showInstall('missing',false),true);
+ assert.equal(showInstall('missing',true),false);
+ for(const state of ['installed','unknown','outdated','incompatible'] as const)assert.equal(showInstall(state,false),false);
+ assert.match(verifiedZipCommand(updateAsset,true)!,/Update Local Meeting Support\.command/);
+ assert.equal(verifiedZipCommand(updateAsset,false),null);
+ for(const asset of [{...fullAsset,name:'$(echo bad).zip'},{...fullAsset,sha256:'x'.repeat(64)},{...fullAsset,url:'https://example.org/download'}]){
+   assert.equal(verifiedZipCommand(asset,false),null);
+ }
+});

@@ -82,7 +82,12 @@ test('actual rendered display timing separates requests, typing frames, backgrou
  assert.equal(separate.firstDisplayCount,2);
  assert.equal(separate.updateIntervalMs.count,2);
  assert.equal(separate.updateIntervalMs.max,100);
+ assert.equal(sessions.export('B').events.length,3);
+ assert.equal(sessions.export('B').summary.firstDisplayCount,1);
  const finished=sessions.end('A');
+ assert.equal(sessions.export('A').events.length,0);
+ assert.equal(sessions.export('A').summary.firstDisplayCount,1);
+ assert.equal(sessions.export('other').summary.firstDisplayCount,0);
  assert.equal(finished?.firstDisplayCount,1);
  assert.doesNotMatch(JSON.stringify(sessions.export()),/A1|A2|B1|B2/);
 

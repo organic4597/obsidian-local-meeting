@@ -36,16 +36,18 @@ organic4597/obsidian-local-meeting
 
 | 상황 | 받을 파일 | 실행할 파일 |
 | --- | --- | --- |
-| 처음 설치하거나 모델 구성이 달라졌을 때 | `local-meeting-support-…zip` | **`Local Meeting Installer`** (터미널 백업: `Install Local Meeting Support.command`) |
-| 설치한 엔진을 그대로 쓸 때 | `local-meeting-update-…zip` | **`Local Meeting Installer`** (터미널 백업: `Update Local Meeting Support.command`) |
+| 처음 설치하거나 모델 구성이 달라졌을 때 | `local-meeting-support-…dmg` 또는 ZIP | **`Local Meeting Installer`** (터미널 백업: `Install Local Meeting Support.command`) |
+| 설치한 엔진을 그대로 쓸 때 | `local-meeting-update-…dmg` 또는 ZIP | **`Local Meeting Installer`** (터미널 백업: `Update Local Meeting Support.command`) |
 
 아래는 처음 설치하는 경우입니다. 이미 엔진을 설치했다면 [업데이트 방법](#업데이트와-설치-점검)으로 이동하세요.
 
-플러그인을 처음 켜면 **3단계 설치 안내 마법사**가 자동으로 열립니다. 마법사에서 설치 범위(**전사 전용** 또는 **전사 + 화자 포함**)를 고르고 **설치 파일 다운로드**를 누르면 브라우저가 해당 ZIP 파일을 바로 내려받습니다. 직접 받으려면 [최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 플러그인이 설치 코드를 자동으로 내려받거나 실행하지는 않습니다.
+플러그인을 처음 켜면 **3단계 설치 안내 마법사**가 자동으로 열립니다. 마법사에서 설치 범위(**전사 전용** 또는 **전사 + 화자 포함**)를 고르고 **설치 파일 다운로드**를 누르면 브라우저가 설치 파일을 받습니다. 처음 안내를 닫아도 미설치 상태에서는 설정 상단, 회의 오버레이, 명령 팔레트의 **음성 엔진 설치하기**로 돌아올 수 있습니다. 다운로드 폴더 열기는 기본 폴더만 열며 파일을 검색하거나 실행하지 않습니다. 직접 받으려면 [최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 플러그인이 설치 코드를 자동으로 내려받거나 실행하지는 않습니다.
+
+설치기는 플러그인의 로컬 음성 엔진을 준비할 때만 사용합니다. 설치가 끝나면 닫고 DMG를 꺼냅니다. 회의 기능은 Obsidian에서 사용합니다. ZIP을 선택하면 **고급 설치 · 터미널**에서 원본 파일의 SHA-256을 확인한 후 실행하는 명령을 복사할 수 있습니다. 기본 다운로드 폴더에 원본 ZIP이 있어야 합니다.
 
 ### 통합 설치기(`Local Meeting Installer`)로 설치 (권장)
 
-1. 압축을 푼 폴더에서 **`Local Meeting Installer`** 앱을 실행합니다. *(macOS 15 이상에서 보안 경고가 뜨면 **시스템 설정 → 개인정보 보호 및 보안**에서 공식 릴리스 파일인지 확인한 뒤 **그래도 열기**를 선택하세요.)*
+1. DMG를 연 디스크 또는 ZIP을 푼 폴더에서 **`Local Meeting Installer`** 앱을 실행합니다. *(macOS 15 이상에서 보안 경고가 뜨면 **시스템 설정 → 개인정보 보호 및 보안**에서 공식 릴리스 파일인지 확인한 뒤 **그래도 열기**를 선택하세요.)*
 2. **전사 전용(추천 · 토큰 불필요 · 약 3GB)** 또는 **전사 + 화자 구분 포함(Hugging Face 읽기 토큰 필요 · 약 4.5GB)**을 선택합니다.
    - 화자 구분을 선택하면 앱 안의 **약관 동의 열기**·**읽기 토큰 발급 열기** 버튼으로 [Community-1 모델 페이지](https://huggingface.co/pyannote/speaker-diarization-community-1) 동의 및 [읽기 토큰](https://huggingface.co/settings/tokens) 발급 후 `hf_…` 토큰을 입력합니다.
 3. **설치 시작**을 누르고 4단계 완료까지 기다립니다.

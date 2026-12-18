@@ -329,3 +329,12 @@
 .lm-wizard-status { font-size: var(--font-ui-small); color: var(--text-warning); margin-top: 6px; }
 .lm-wizard-done { padding: 14px; border-radius: 8px; background: var(--background-secondary); text-align: center; }
 .lm-wizard-done h3 { margin: 0 0 6px; color: var(--text-success); }
+
+.lm-overlay.needs-setup .lm-overlay-state {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  white-space: nowrap;
+}
+.lm-install-wizard details {margin-block: .7em;}
+.lm-install-wizard summary {cursor: pointer; color: var(--text-muted);}
+.lm-install-wizard pre {white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;}

@@ -8,7 +8,7 @@ function percentile(values:number[],p:number){if(!values.length)return null;cons
 function stats(values:number[]){return {count:values.length,p50:percentile(values,.5),p95:percentile(values,.95),max:values.length?Math.max(...values):null};}
 function emptySummary():DisplayTimingSummary{return {firstDisplayCount:0,foregroundUpdates:0,backgroundUpdates:0,hiddenUpdates:0,manualScrollUpdates:0,firstDisplayLatencyMs:stats([]),firstUpdateIntervalMs:stats([]),updateIntervalMs:{count:0,p50:null,p95:null,max:null},displayLagMs:stats([])};}
 export class PreviewDisplayTrace {
- private states=new Map<string,SessionState>();private completed:DisplayTimingSummary[]=[];
+ private states=new Map<string,SessionState>();private completed=new Map<string,DisplayTimingSummary>();
  private state(key:string){let state=this.states.get(key);if(!state){state={targetText:'',token:0,recordedToken:0,lastPainted:'',firstRecorded:false,events:[]};this.states.set(key,state);}return state;}
  /** Register a changed model preview text. Call from the preview request path, not from animation ticks. */
  request(key:string,text:string,options:{at?:number;audioMs?:number;recordingMs?:number;final?:boolean}={}){
@@ -35,7 +35,7 @@ export class PreviewDisplayTrace {
  }
  markFirstVoiced(key:string,at=nowMs()){const state=this.state(key);if(state.firstVoicedAt===undefined)state.firstVoicedAt=at;}
  /** Release the session's text and events while preserving only its numeric summary. */
- end(key:string){const state=this.states.get(key);if(!state)return null;const summary=this.summarizeState(state);this.states.delete(key);this.completed.push(summary);return summary;}
+ end(key:string){const state=this.states.get(key);if(!state)return null;const summary=this.summarizeState(state);this.states.delete(key);this.completed.set(key,summary);if(this.completed.size>16)this.completed.delete(this.completed.keys().next().value!);return summary;}
  private summarizeState(state:SessionState):DisplayTimingSummary{
   const events=state.events;
   const hidden=events.filter(event=>event.hidden),manual=events.filter(event=>!event.hidden&&event.manualScroll),foreground=events.filter(event=>!event.hidden&&!event.manualScroll);
@@ -55,7 +55,7 @@ export class PreviewDisplayTrace {
   };
  }
  private aggregate():DisplayTimingSummary{
-  const summaries=[...this.states.values()].map(state=>this.summarizeState(state)).concat(this.completed);
+  const summaries=[...this.states.values()].map(state=>this.summarizeState(state)).concat([...this.completed.values()]);
   if(!summaries.length)return emptySummary();
   if(summaries.length===1)return summaries[0]!;
   const pick=(key:'firstDisplayCount'|'foregroundUpdates'|'backgroundUpdates'|'hiddenUpdates'|'manualScrollUpdates')=>summaries.reduce((sum,item)=>sum+item[key],0);
@@ -66,5 +66,9 @@ export class PreviewDisplayTrace {
    displayLagMs:{count:summaries.reduce((sum,item)=>sum+item.displayLagMs.count,0),p50:percentile(summaries.map(item=>item.displayLagMs.p50).filter((v):v is number=>v!==null),.5),p95:Math.max(...summaries.map(item=>item.displayLagMs.p95??0))||null,max:Math.max(...summaries.map(item=>item.displayLagMs.max??0))||null}};
  }
  summary(offsetMs=0){void offsetMs;return this.aggregate();}
- export(){return {schemaVersion:2,activeSessions:this.states.size,events:[...this.states.values()].flatMap(state=>state.events.map(({kind,at,audioMs,recordingMs,hidden,manualScroll,final,requestedToVisibleMs})=>({kind,at,audioMs,recordingMs,hidden,manualScroll,final,requestedToVisibleMs}))),summary:this.aggregate()};}
+ export(key?:string){
+  const active=key===undefined?undefined:this.states.get(key);
+  const states=key===undefined?[...this.states.values()]:active?[active]:[];
+  const summary=key===undefined?this.aggregate():active?this.summarizeState(active):this.completed.get(key)??emptySummary();
+  return {schemaVersion:2,activeSessions:states.length,events:states.flatMap(state=>state.events.map(({kind,at,audioMs,recordingMs,hidden,manualScroll,final,requestedToVisibleMs})=>({kind,at,audioMs,recordingMs,hidden,manualScroll,final,requestedToVisibleMs}))),summary};}
 }

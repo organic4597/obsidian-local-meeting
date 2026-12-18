@@ -16,6 +16,7 @@ export interface MeetingSettingsHost extends Plugin, AIHost {
   isAIProcessing:boolean;
   localSupportMissing:boolean;
   localSupportMessage:string;
+  installActionVisible:boolean;
   localBundleNeedsInstall:boolean;
   localBundleMessage:string;
   localRuntimeMissing:string[];
@@ -43,6 +44,7 @@ export interface MeetingSettingsHost extends Plugin, AIHost {
 export class MeetingSettings extends PluginSettingTab {
   private folderSuggestions:VaultFolderSuggest[]=[];
   constructor(app:App,private plugin:MeetingSettingsHost){super(app,plugin);}
+  refreshSetup(){if(this.containerEl.isConnected)this.update();}
   hide(){for(const suggest of this.folderSuggestions)suggest.close();this.folderSuggestions=[];}
   getSettingDefinitions():SettingDefinitionItem[]{
     const p=this.plugin;
@@ -54,9 +56,16 @@ export class MeetingSettings extends PluginSettingTab {
       this.folderSuggestions.push(suggest);
       return ()=>{suggest.close();this.folderSuggestions=this.folderSuggestions.filter(item=>item!==suggest);};
     };
+    const banner:SettingDefinitionItem[] = p.installActionVisible?[{
+      type:'group',heading:t('시작하기'),items:[{
+        name:t('음성 엔진 설치하기'),desc:t('한 번 연결하면 이 노트에서 바로 녹음하고 전사할 수 있습니다.'),
+        render:setting=>{setting.addButton(button=>button.setCta().setButtonText(t('설치 안내 열기')).onClick(()=>p.openBundleInstall()));},
+      }],
+    }]:[];
     return [
+      ...banner,
       {type:'group',heading:t('언어 / Language'),items:[{name:t('언어'),desc:t('설정·회의 화면·음성 인식·AI 정리·노트에 적용합니다.'),render:setting=>{setting.addDropdown(d=>{for(const locale of availableLocales())d.addOption(locale.id,locale.label);d.setValue(p.settings.locale).onChange(async value=>{if(!isLocale(value))return;await p.setLocale(value);this.update();});});}}]},
-      {type:'group',heading:i18nT('설치 및 연결'),items:[{name:i18nT('음성 처리 엔진'),aliases:['Python',i18nT('모델'),i18nT('설치')],desc:p.localBundleNeedsInstall?p.localBundleMessage:p.localRuntimeMissing.length?i18nTf`준비 필요: ${p.localRuntimeMissing.map(k=>runtimeLabels(p.settings.locale)[k as keyof LocalRuntime]??k).join(' · ')}. 별도 설치 도구를 실행한 뒤 다시 연결하세요.`:i18nT('설치된 로컬 엔진을 자동으로 연결했습니다.'),render:setting=>{if(p.localBundleNeedsInstall)setting.addButton(button=>button.setButtonText(i18nT('설치·업데이트 안내')).onClick(()=>p.openBundleInstall()));setting.addButton(button=>button.setButtonText(i18nT('자동으로 다시 연결')).setDisabled(!!p.bridge||p.isAIProcessing).onClick(async()=>{button.setDisabled(true);try{await p.connectLocalRuntime();this.update();new Notice(p.localBundleMessage||i18nT('로컬 엔진을 자동으로 연결했습니다.'));}catch(error){new Notice(String(error));button.setDisabled(false);}}));}}]},
+      {type:'group',heading:i18nT('설치 및 연결'),items:[{name:i18nT('음성 처리 엔진'),aliases:['Python',i18nT('모델'),i18nT('설치')],desc:p.localBundleNeedsInstall?p.localBundleMessage:p.localRuntimeMissing.length?i18nTf`준비 필요: ${p.localRuntimeMissing.map(k=>runtimeLabels(p.settings.locale)[k as keyof LocalRuntime]??k).join(' · ')}. 별도 설치 도구를 실행한 뒤 다시 연결하세요.`:i18nT('설치된 로컬 엔진을 자동으로 연결했습니다.'),render:setting=>{if(p.localBundleNeedsInstall&&!p.installActionVisible)setting.addButton(button=>button.setButtonText(i18nT('설치·업데이트 안내')).onClick(()=>p.openBundleInstall()));setting.addButton(button=>button.setButtonText(i18nT('자동으로 다시 연결')).setDisabled(!!p.bridge||p.isAIProcessing).onClick(async()=>{button.setDisabled(true);try{await p.connectLocalRuntime();this.update();new Notice(p.localBundleMessage||i18nT('로컬 엔진을 자동으로 연결했습니다.'));}catch(error){new Notice(String(error));button.setDisabled(false);}}));}}]},
       {type:'group',heading:i18nT('저장 위치'),items:[
         {name:i18nT('회의록 기본 폴더'),desc:i18nT('폴더를 단계별로 선택하거나 Tab으로 완성하세요. 새 회의 원문과 AI 정리는 YYYY-MM-DD 폴더에 저장합니다.'),render:folder('meetingFolder')},
         {name:i18nT('회의 오디오 저장 폴더'),desc:i18nT('새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.'),render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}}

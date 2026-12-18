@@ -143,3 +143,10 @@ test('readInstalledBundle reads explicit mode and infers legacy mode from runtim
   assert.equal(readInstalledBundle(home)?.mode,'asr-only');
  }finally{rmSync(home,{recursive:true,force:true});}
 });
+
+test('disk images are version-pinned optional assets and invalid ones leave the ZIP usable',()=>{
+ const diskImage={...manifest.asset,name:manifest.asset.name.replace('.zip','.dmg'),url:manifest.asset.url.replace('.zip','.dmg')};
+ assert.deepEqual(parseBundleManifest({...manifest,diskImage})?.diskImage,diskImage);
+ assert.equal(parseBundleManifest({...manifest,diskImage:{...diskImage,url:'https://example.org/a.dmg'}})?.diskImage,undefined);
+ assert.deepEqual(parseBundleManifest({...manifest,diskImage:{...diskImage,sha256:'bad'}})?.asset,manifest.asset);
+});

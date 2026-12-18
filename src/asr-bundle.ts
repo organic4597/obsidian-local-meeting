@@ -23,6 +23,8 @@ export interface BundleManifest {
   recipeId:string;
   asset:BundleAsset;
   updateAsset?:BundleAsset;
+  diskImage?:BundleAsset;
+  updateDiskImage?:BundleAsset;
   installLocation:string;
   models:{asr:BundleModel;diarization:BundleModel};
 }
@@ -75,7 +77,16 @@ export function parseBundleManifest(value:unknown):BundleManifest|null{
     typeof update.size==='number'&&Number.isSafeInteger(update.size)&&update.size>0&&
     typeof update.sha256==='string'&&SHA256.test(update.sha256)
     ?{name:updateName,url:updateUrl,size:update.size,sha256:update.sha256}:null;
-  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,...(updateAsset?{updateAsset}:{}),asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
+  const diskImage=(item:unknown,kind:'support'|'update'):BundleAsset|undefined=>{
+    const file='local-meeting-'+kind+'-'+pluginVersion+'-macos-arm64.dmg';
+    const link='https://github.com/organic4597/obsidian-local-meeting/releases/download/'+pluginVersion+'/'+file;
+    if(isObject(item)&&item.name===file&&item.url===link&&typeof item.sha256==='string'&&SHA256.test(item.sha256)
+      &&typeof item.size==='number'&&Number.isSafeInteger(item.size)&&item.size>0)
+      return {name:file,url:link,size:item.size,sha256:item.sha256};
+    return undefined;
+  };
+  const fullImage=diskImage(value.diskImage,'support'),updateImage=diskImage(value.updateDiskImage,'update');
+  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,...(fullImage?{diskImage:fullImage}:{}),...(updateImage?{updateDiskImage:updateImage}:{}),...(updateAsset?{updateAsset}:{}),asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
 }
 
 /** Read the receipt written only after a complete, healthy installer run. */
