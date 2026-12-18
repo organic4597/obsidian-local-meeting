@@ -32,3 +32,12 @@ test('stale overlapping candidate is rejected and unknown speaker is not invente
  m.retranscriptionDecisions={x:'dismissed'};m.missedCandidates=[candidate({id:'x',state:'dismissed'})];
  assert.throws(()=>buildMissedSegment(m,m.missedCandidates![0]!),/찾을 수 없습니다/);
 });
+
+test('candidate speaker label resolves refined meeting mapping for display',async()=>{
+ const {missedSpeakerLabel}=await import('../src/missed-candidates');
+ const m=meeting();
+ assert.equal(missedSpeakerLabel(candidate(),m),'민수');
+ m.speakers={auto_community_abc:'영희'};m.speakerClusters={community_1:'auto_community_abc'};
+ assert.equal(missedSpeakerLabel(candidate(),m),'영희');
+ assert.equal(missedSpeakerLabel(candidate({speaker:'unknown'}),m),'');
+});

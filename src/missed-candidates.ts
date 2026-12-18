@@ -1,5 +1,12 @@
 import {t as i18nT} from './i18n';
-import {Meeting,Retranscription,Segment} from './model';
+import {Meeting,Retranscription,Segment,speakerName} from './model';
+
+/** Resolve a worker cluster label through the meeting's refined speaker mapping for display. */
+export function missedSpeakerLabel(candidate:Retranscription,meeting:Meeting){
+ if(!candidate.speaker||['unknown','overlap','pending'].includes(candidate.speaker))return '';
+ const mapped=meeting.speakerClusters?.[candidate.speaker]??candidate.speaker;
+ return speakerName({id:candidate.id??'',start:candidate.start,end:candidate.end,text:candidate.text,speaker:mapped},meeting.speakers);
+}
 
 /** Derive uncovered-speech candidates from immutable worker artifacts, preserving user decisions. */
 export function gapCandidates(items:Record<string,Retranscription>,meeting:Meeting):Retranscription[]{

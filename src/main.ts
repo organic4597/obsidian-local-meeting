@@ -31,7 +31,7 @@ import {VoiceProfiles,VoiceFeatures,validateFeatures,autoMatch} from './voice-pr
 import {VoiceProfilesModal} from './voice-profile-ui';
 import {SummaryAudio} from './summary-audio-ui';
 import {Meeting,Retranscription,SpeakerRefinement,WorkerEvent,rebaseAnchors,migrateMeeting,timestamp} from './model';
-import {gapCandidates,buildMissedSegment,insertMissedSegment} from './missed-candidates';
+import {gapCandidates,buildMissedSegment,insertMissedSegment,missedSpeakerLabel} from './missed-candidates';
 import {PreviewDisplayTrace} from './preview-timing';
 import {audioRange} from './audio-review';
 import {segmentPlaybackRange} from './segment-playback';
@@ -951,7 +951,7 @@ export default class LocalMeeting extends Plugin {
       for(const [id,value] of Object.entries(data.items??{})){if(value.kind==='gap')continue;const c=value,row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${i18nT(c.reason)}`});row.createEl('p',{text:i18nT('기존 인식: ')+c.sourceText});row.createEl('p',{text:i18nT('동일 구간 재전사: ')+c.text});if(c.contextText)row.createEl('p',{text:i18nT('전후 음성을 포함한 참고 후보 (인접 발언 포함): ')+c.contextText});row.createEl('p',{text:m.segments.some(s=>s.id===id&&s.start===c.start&&s.end===c.end)?i18nT('발언 검토에서 후보를 확인·편집해 적용할 수 있습니다.'):i18nT('최종 화자 분석으로 나뉜 원본 구간입니다. 각 발언을 직접 검토해 주세요.'),cls:'lm-hint'});}
       if(gaps.length){
         modal.contentEl.createEl('h4',{text:i18nTf`누락 발언 후보 ${gaps.length}개`});modal.contentEl.createEl('p',{text:i18nT('전사되지 않은 음성 구간에서 찾은 후보입니다. 원음을 듣고 회의록 반영 여부를 정하세요.'),cls:'lm-hint'});
-        for(const c of gaps){const row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${i18nT(c.reason)}`});row.createEl('p',{text:i18nT('누락 구간 재전사: ')+c.text});if(c.sourceText)row.createEl('p',{text:i18nT('기존 인식: ')+c.sourceText});if(c.contextText)row.createEl('p',{text:i18nT('전후 음성을 포함한 참고 후보 (인접 발언 포함): ')+c.contextText});if(c.speaker&&c.speaker!=='unknown')row.createEl('p',{text:i18nT('화자 추정: ')+(m.speakerClusters?.[c.speaker]??c.speaker),cls:'lm-hint'});const actions=row.createDiv({cls:'lm-form-actions'});action(actions,i18nT('원음 재생'),()=>playCandidate(c));action(actions,i18nT('회의록에 반영'),async()=>{await this.applyMissedCandidate(c.id!);modal.close();},'mod-cta');action(actions,i18nT('무시'),async()=>{await this.dismissMissedCandidate(c.id!);row.remove();});}
+        for(const c of gaps){const row=modal.contentEl.createEl('details');row.createEl('summary',{text:`${timestamp(c.start)}–${timestamp(c.end)} · ${i18nT(c.reason)}`});row.createEl('p',{text:i18nT('누락 구간 재전사: ')+c.text});if(c.sourceText)row.createEl('p',{text:i18nT('기존 인식: ')+c.sourceText});if(c.contextText)row.createEl('p',{text:i18nT('전후 음성을 포함한 참고 후보 (인접 발언 포함): ')+c.contextText});const speakerLabel=missedSpeakerLabel(c,m);if(speakerLabel)row.createEl('p',{text:i18nT('화자 추정: ')+speakerLabel,cls:'lm-hint'});const actions=row.createDiv({cls:'lm-form-actions'});action(actions,i18nT('원음 재생'),()=>playCandidate(c));action(actions,i18nT('회의록에 반영'),async()=>{await this.applyMissedCandidate(c.id!);modal.close();},'mod-cta');action(actions,i18nT('무시'),async()=>{await this.dismissMissedCandidate(c.id!);row.remove();});}
       }
       if(data.pending?.length)modal.contentEl.createEl('p',{text:i18nTf`이번 처리 한도를 넘긴 후보 ${data.pending.length}개는 보류됐습니다.`});
     }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;modal.contentEl.createEl('p',{text:i18nT('생성된 후보가 없습니다. 발언 검토에서 의심 구간을 표시하거나 종료 후 다시 전사할 수 있습니다.')});}
