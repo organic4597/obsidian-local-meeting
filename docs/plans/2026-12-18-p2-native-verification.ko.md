@@ -51,5 +51,5 @@ D1 추론 가능성 검증은 [2026-12-18-p2-d1-native-inference-poc.ko.md](2026
 ## 결론과 배포 전 남은 조건
 
 - 완료: Swift 제어 호스트 계약, 모델 해시 검증, SQLite/정렬 파일 양방향 호환, ad-hoc 서명·arm64 확인. D1에서 MLX Swift 기반 Cohere Transcribe 2 로컬 추론·단어 시각 PoC 조건부 통과.
-- **미완료(배포 후보 아님)**: D2 제품 브리지·프로세스 감독기 연결·Python 폴백·의존성 슬림화, D3 Swift 마이크 캡처·WAV 저장·복구 오케스트레이션, D4 Python 없는 Mac E2E, D5 정밀 Metal 빌드·Developer ID 서명·공증·`spctl` 검증.
+- **미완료(배포 후보 아님)**: D2 제품 브리지·프로세스 감독기 연결·Python 폴백(의존성 슬림화 PoC는 `flatback fe7d2ab`에서 완료, 제품 적용은 미완료), D3 Swift 마이크 캡처·WAV 저장·복구 오케스트레이션, D4 Python 없는 Mac E2E, D5 정밀 Metal 빌드·Developer ID 서명·공증·`spctl` 검증.
 - 따라서 현 단계에서는 설치 안내에 Python 3.11 실행 환경 의존성을 명시했고(`docs/INSTALL.ko.md`, 설치 완료 메시지), 네이티브 경로는 `dist-experimental/` 실험 산출물로만 둔다. Python 없는 전사가 제품 경로에서 검증되기 전까지 P2.3을 완료로 표시하지 않는다.
