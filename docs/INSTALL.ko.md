@@ -2,19 +2,30 @@
 
 [처음으로](../README.md) · [최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [개인정보와 권한](PRIVACY.ko.md)
 
-**플러그인을 이미 설치했다면 2단계부터 시작하세요.** 음성 엔진은 플러그인과 별도로 설치합니다. 설치 프로그램이 Python과 모델을 준비하므로 개발 도구를 따로 설치할 필요가 없습니다.
+[English](INSTALL.en.md) · **0.22.0 공개판**
+
+녹음, 전사, 필기와 검토는 모두 Obsidian에서 합니다. 처음 한 번 설치 도구가 플러그인용 Python과 음성 모델을 준비합니다. 이미 플러그인을 켰다면 2단계부터 진행하세요.
 
 - Apple Silicon Mac, macOS 15 이상, Obsidian 데스크톱 1.13.0 이상이 필요합니다.
 - 메모리는 최소 16GB, 여유 공간은 기본 설치 약 4.5GB 또는 전사 전용 약 3GB가 필요합니다.
 - Intel Mac, Windows, Linux, 모바일은 지원하지 않습니다.
 
-## 1단계. 플러그인 설치
+## 1단계. Obsidian에서 플러그인 켜기
 
-아래 방법 중 하나를 선택하세요. 설치 후 **설정 → 커뮤니티 플러그인**에서 Local Meeting을 켭니다.
+**설정 → 커뮤니티 플러그인 → 탐색**을 누르세요. 제한 모드라면 먼저 커뮤니티 플러그인을 허용하세요.
 
-### 커뮤니티 목록에 표시되는 경우
+![커뮤니티 플러그인 설정에서 탐색 열기](images/install/browse.png)
 
-**설정 → 커뮤니티 플러그인 → 탐색**에서 Local Meeting을 검색해 설치합니다.
+검색창에 `pyochang`을 입력하고 **Local Meeting**을 선택하세요. 이름이 비슷하면 저장소가 `organic4597/obsidian-local-meeting`인지 확인한 뒤 **설치**를 누르세요.
+
+![스토어에서 작성자로 검색한 Local Meeting 설치 화면](images/install/store.png)
+
+설치가 끝나면 **활성화**를 누르세요.
+
+![설치 후 활성화 버튼 위치](images/install/enable.png)
+
+<details>
+<summary>다른 설치 방법 · BRAT 또는 파일 복사</summary>
 
 ### BRAT으로 설치
 
@@ -32,11 +43,15 @@ organic4597/obsidian-local-meeting
 2. 사용 중인 보관함에 `.obsidian/plugins/local-meeting/` 폴더를 만들고 세 파일을 넣습니다. 숨김 폴더가 보이지 않으면 Finder에서 **⌘ ⇧ .** 을 누릅니다.
 3. Obsidian을 재시작합니다.
 
+</details>
+
 ## 2단계. 음성 엔진 설치
 
-[최신 릴리스의 첨부 파일](https://github.com/organic4597/obsidian-local-meeting/releases/latest)에서 **이름이 `local-meeting-support-`로 시작하고 `-macos-arm64.zip`으로 끝나는 파일**을 받아 압축을 풉니다. 목록 아래쪽의 소스 코드 압축 파일은 설치에 사용하지 않습니다.
+처음 켰을 때 **ASR·화자 분석 번들 설치**가 뜨면 **다운로드 페이지 열기**를 누르세요. 닫았다면 **설정 → Local Meeting → 설치·업데이트 안내**에서 다시 열 수 있습니다.
 
-플러그인은 ASR·화자 분석 번들의 설치 상태를 자동으로 감지합니다. 번들이 없거나 이전 버전이면 시작할 때 설치/업데이트 안내 팝업과 다운로드 링크를 표시합니다. 팝업을 닫아도 **설정 → Local Meeting → 음성 처리 엔진**에서 같은 안내를 열 수 있습니다. 플러그인이 설치 코드를 내려받거나 실행하지는 않습니다.
+![처음 실행할 때 나타나는 다운로드 안내](images/install/stable-prompt.png)
+
+[0.22.0 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.22.0)의 Assets에서 `local-meeting-support-0.22.0-macos-arm64.zip`을 받고 압축을 푸세요. 첫 설치에는 update와 Source code를 사용하지 않습니다. 아래 두 방법 중 하나를 고르세요.
 
 ### 화자별로 발언을 나누려면
 
@@ -64,6 +79,9 @@ bash "Install Local Meeting Support.command" --asr-only
 ## 3단계. 연결과 첫 녹음
 
 1. **Obsidian 설정 → Local Meeting → 자동으로 다시 연결**을 누릅니다.
+
+![설치 및 연결에서 자동으로 다시 연결 선택](images/install/stable-settings.png)
+
 2. 회의록을 저장할 폴더를 선택하고 새 회의를 엽니다.
 3. 참석자의 동의를 받은 뒤 녹음을 시작합니다. 마이크를 사용하면 마이크 권한을, 상대방의 앱 소리도 녹음하면 시스템 오디오 녹음 권한을 허용합니다.
 4. 온라인 회의에서는 **녹음할 소리**에서 **마이크 + 앱 선택…**을 골라 소리를 재생 중인 앱을 아이콘·이름·창 정보로 선택합니다. 창을 선택해도 앱 전체 소리가 녹음되며 브라우저 탭 하나만 녹음하는 기능은 없습니다.

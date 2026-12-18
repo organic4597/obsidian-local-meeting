@@ -16,13 +16,11 @@ Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간�
 
 ## 처음 설치하기
 
-플러그인과 음성 엔진을 각각 한 번 설치합니다. Python은 음성 엔진 설치 프로그램이 준비합니다.
+[화면으로 보는 설치 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md)
 
 ### 1. 플러그인 켜기
 
-Obsidian의 **설정 → 커뮤니티 플러그인**에서 BRAT을 설치하고 켭니다.
-
-BRAT의 **Add Beta plugin**에 `organic4597/obsidian-local-meeting`을 입력한 뒤 Local Meeting을 활성화하세요. 이미 설치했다면 다음 단계로 넘어가세요.
+Obsidian **설정 → 커뮤니티 플러그인 → 탐색**에서 `pyochang`을 검색하고 **Local Meeting → 설치 → 활성화**를 누르세요.
 
 ### 2. 음성 엔진 설치하기
 
