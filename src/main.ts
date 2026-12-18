@@ -1,3 +1,4 @@
+import {writingExtension} from './editor-note-widgets';
 import {tf as i18nTf} from './i18n';
 import {t as i18nT} from './i18n';
 import {setTimeout,clearTimeout} from 'node:timers';
@@ -90,6 +91,8 @@ export default class LocalMeeting extends Plugin {
   private overlayReview!:HTMLElement;
   private overlayDrag?:ReturnType<typeof attachOverlayDrag>;
   private popup!:HTMLElement;
+  private recordingMeetingId?:string;
+  private noteRefresh?:ReturnType<typeof setTimeout>;
   private persistTimer?:number;private checkpointTimer?:ReturnType<typeof setTimeout>;private candidatesStore?:CorrectionCandidates;private candidatesRoot='';private displayTrace=new PreviewDisplayTrace();
   async onload(){
     const saved=await this.loadData() as Record<string,unknown>|null;
@@ -117,8 +120,28 @@ export default class LocalMeeting extends Plugin {
     await this.connectLocalRuntime();
     const secretId='local-meeting-chatgpt-'+createHash('sha256').update(adapter.getBasePath()).digest('hex').slice(0,16);
     this.auth=new ChatGPTAuth({read:async()=>{const value=this.app.secretStorage.getSecret(secretId);return value?JSON.parse(value) as import('./openai-auth').AuthData:null;},write:async value=>this.app.secretStorage.setSecret(secretId,JSON.stringify(value))},url=>desktopShell().openExternal(url));
-    this.editors=new MeetingEditors(view=>view.state.field(editorInfoField,false)?.file?.path,paused=>{this.typingPaused=paused;this.refresh();},(path,update)=>{const m=this.meeting;if(!m||path!==m.note)return;const user=update.transactions.some(t=>t.docChanged&&t.annotation(Transaction.addToHistory)!==false);timeNoteDocument(m,update.startState.doc.toString(),update.state.doc.toString(),update.changes,this.bridge&&!this.closing?noteClock(this.diagnostics,Date.now()):null,user);});
+    this.editors=new MeetingEditors(view=>view.state.field(editorInfoField,false)?.file?.path,paused=>{this.typingPaused=paused;this.refresh();},(path,update)=>{
+      const m=this.meeting;if(!m||path!==m.note)return;
+      const user=update.transactions.some(t=>t.docChanged&&t.annotation(Transaction.addToHistory)!==false);
+      const recording=this.bridge&&!this.closing&&this.recordingMeetingId===m.id;
+      timeNoteDocument(m,update.startState.doc.toString(),update.state.doc.toString(),update.changes,recording?noteClock(this.diagnostics,Date.now()):null,user);
+      // Never dispatch a preview transaction inside a CodeMirror update.
+      if(recording&&user&&m.presentation==='ghost'&&!this.noteRefresh){
+        this.noteRefresh=setTimeout(()=>{
+          this.noteRefresh=undefined;
+          if(this.meeting===m&&m.presentation==='ghost')this.showPreview(m,false);
+        },150);
+        if(!this.checkpointTimer)this.checkpointTimer=setTimeout(()=>{
+          this.checkpointTimer=undefined;
+          if(this.meeting===m)this.writes=this.writes.then(()=>this.saveMeeting(m)).catch(e=>this.showError(String(e)));
+        },3000);
+      }
+    });
     this.registerEditorExtension(this.editors.extension);
+    this.registerEditorExtension(writingExtension(view=>{
+      const m=this.meeting;
+      return m&&view.state.field(editorInfoField,false)?.file?.path===m.note?m:undefined;
+    }));
     this.registryHome=join(homedir(),'Library','Application Support','obsidian-local-meeting','vaults',this.settings.vaultId);
     this.errorLog=new ErrorLogStore(join(this.registryHome,'logs','error-log.jsonl'));
     this.registry=new SessionRegistry(join(this.registryHome,'registry.json'));await this.registry.load();
@@ -322,7 +345,7 @@ export default class LocalMeeting extends Plugin {
     if(!meeting.pipelineVersion){if(meeting.noteSnapshot!==undefined)rebaseAnchors(meeting,meeting.noteSnapshot,disk);this.refresh();return;}
     if(view){const before=view.state.doc.toString(),next=migrateMeeting(before,meeting),change=textChange(before,next);if(change)this.editors.apply(view,ChangeSet.of(change,before.length));}
     else await this.app.vault.process(file,text=>migrateMeeting(text,meeting));
-    await this.renderSegments(meeting.segments.map(s=>s.id),'time');this.refresh();
+    await this.renderSegments(meeting.segments.map(s=>s.id),'time');this.editors.refreshWriting(meeting.note);this.refresh();
   }
   private ledgerFor(directory:string){let instance=this.ledgers.get(directory);if(!instance){instance=new PostprocessLedger(directory,()=>this.postprocessModalRefresh?.());this.ledgers.set(directory,instance);}return instance;}
   private ledger(){if(!this.meeting)throw new Error(i18nT('회의가 없습니다.'));return this.ledgerFor(this.meeting.directory);}
@@ -566,6 +589,7 @@ export default class LocalMeeting extends Plugin {
     const script=this.supportFile('worker/main.py');
     const captureOnly=!resume&&!refineOnly&&!retryStage&&meeting.pipelineVersion===3;
     this.error='';this.state=resume?i18nT('복구 중'):i18nT('녹음 시작 중');this.closing=refineOnly;
+    this.recordingMeetingId=!resume&&!inputWav&&!refineOnly&&!retryStage?meeting.id:undefined;
     this.protocol=0;this.diagnostics={};this.captureAsrSucceeded=false;this.captureWorkerFailed=false;
     if(captureOnly)this.postprocessQueue.setCaptureActive(true);
     const bridge=new WorkerBridge(event=>{if(this.bridge===bridge)this.receive(event,meeting.id);},code=>{
@@ -813,10 +837,11 @@ export default class LocalMeeting extends Plugin {
     }catch(error){if(!committed){meeting.rendered=old;meeting.anchors=oldAnchors;meeting.noteSnapshot=oldSnapshot;}throw Object.assign(error instanceof Error?error:new Error(String(error)),{noteCommitted:committed});}
     this.refresh();
   }
-  private showPreview(m=this.meeting){
+  private showPreview(m=this.meeting,trace=true){
     if(!m||!m.presentation||m.presentation==='document')return;
     const text=previewText(m,this.settings.showTime),final=m.presentation==='committing';
     this.editors.preview(m.note,m.id,text,final);
+    if(!trace)return;
     const clock=noteClock(this.diagnostics,Date.now());
     this.displayTrace.record(m.id,text,{audioMs:m.segments.length?m.segments.at(-1)!.end:undefined,recordingMs:clock?.audioMs,hidden:typeof activeDocument!=='undefined'&&activeDocument.hidden,final});
   }
@@ -1006,6 +1031,7 @@ export default class LocalMeeting extends Plugin {
     if(loaded.aiSummary)loaded.aiSummary.note=this.registry.resolveNote(loaded.id,loaded.aiSummary.note);
     if(this.bridge||this.summaryBusy||this.transitioning)return false;
     this.meeting=loaded;
+    this.editors?.refreshWriting(loaded.note);
     this.settings.lastSession=directory;
     await this.saveData(this.settings);
     await this.registerSummaryAudio(loaded);
@@ -1191,7 +1217,7 @@ export default class LocalMeeting extends Plugin {
     const doc=this.editors.find(m.note)?.state.doc.toString()??await this.app.vault.read(file),modal=new Modal(this.app);modal.setTitle(i18nT('필기 시점과 주변 발언'));
     modal.contentEl.createEl('p',{text:i18nT('필기 시각 전후 10초의 발언입니다. 입력 시점은 발언과의 관련성이나 사실 여부를 보장하지 않습니다.'),cls:'lm-hint'});
     const notes=timedNotes(m,doc);if(!notes.length)modal.contentEl.createEl('p',{text:i18nT('녹음 중 기록한 필기 시점이 없습니다. 새 회의부터 입력 시점을 기록합니다.')});
-    for(const note of notes){const card=modal.contentEl.createEl('details');card.createEl('summary',{text:`${timestamp(note.start)} · ${note.text.slice(0,80)}`});card.createEl('p',{text:note.text});card.createEl('p',{text:i18nTf`시간 오차 추정 ±${Math.ceil(note.uncertaintyMs/1000)}초`,cls:'lm-hint'});for(const id of note.nearbySpeech){const s=m.segments.find(s=>s.id===id)!;card.createEl('p',{text:`${timestamp(s.start)} ${m.speakers[s.speaker]??s.speaker}: ${s.text}`});}const start=Math.max(0,note.start-10000),end=Math.min(Number(this.diagnostics.samples||0)/Number(this.diagnostics.sampleRate||16000)*1000||Math.max(...m.segments.map(s=>s.end),note.end),note.end+10000);if(end>start)card.createEl('button',{text:i18nT('주변 녹음 듣기')}).addEventListener('click',()=>{void this.summaryAudio?.play(m.id,{start,end,label:`${timestamp(start)}–${timestamp(end)}`,from:0,to:0});});}
+    for(const note of notes){const card=modal.contentEl.createEl('details');card.createEl('summary',{text:`${timestamp(note.start)} · ${note.text.slice(0,80)}`});card.createEl('p',{text:note.text});card.createEl('p',{text:i18nTf`시간 오차 추정 ±${Math.ceil(note.uncertaintyMs/1000)}초`,cls:'lm-hint'});for(const id of note.nearbySpeech){const s=m.segments.find(s=>s.id===id)!;const overlap=note.overlappingSpeech.includes(id);card.createEl('p',{cls:overlap?'lm-timed-writing':'',text:(overlap?i18nT('필기 중 발언')+' · ':'')+`${timestamp(s.start)} ${m.speakers[s.speaker]??s.speaker}: ${s.text}`});}const start=Math.max(0,note.start-10000),end=Math.min(Number(this.diagnostics.samples||0)/Number(this.diagnostics.sampleRate||16000)*1000||Math.max(...m.segments.map(s=>s.end),note.end),note.end+10000);if(end>start)card.createEl('button',{text:i18nT('주변 녹음 듣기')}).addEventListener('click',()=>{void this.summaryAudio?.play(m.id,{start,end,label:`${timestamp(start)}–${timestamp(end)}`,from:0,to:0});});}
     modal.open();
   }
   private allowsLegacySummary(m:Meeting){return m.aiPresetMode===undefined&&this.settings.aiPresetMode==='auto';}
@@ -1401,5 +1427,5 @@ export default class LocalMeeting extends Plugin {
   }
 
   stop(){if(this.bridge&&!this.closing){this.closing=true;this.state=i18nT('녹음 종료 요청 / 남은 전사 처리');this.bridge.stop();this.refresh();}}
-  onunload(){this.activeWorkerStages.clear();this.aiProgressListeners.clear();this.postprocessModalRefresh=undefined;this.postprocessQueue?.dispose();this.summaryAudio?.dispose();this.editors?.dispose();window.clearTimeout(this.persistTimer);clearTimeout(this.checkpointTimer);this.bridge?.dispose();processSupervisor.disposeAll();this.auth?.cancel();this.overlay?.remove();}
+  onunload(){clearTimeout(this.noteRefresh);this.activeWorkerStages.clear();this.aiProgressListeners.clear();this.postprocessModalRefresh=undefined;this.postprocessQueue?.dispose();this.summaryAudio?.dispose();this.editors?.dispose();window.clearTimeout(this.persistTimer);clearTimeout(this.checkpointTimer);this.bridge?.dispose();processSupervisor.disposeAll();this.auth?.cancel();this.overlay?.remove();}
 }

@@ -28,3 +28,61 @@ test('only direct user writing during recording gets a note time; plugin and off
  timeNoteDocument(m,withPlugin,offline,ChangeSet.of({from:withPlugin.length,insert:'\n오프라인 메모'},withPlugin.length),null,true);
  const afterOffline=timedNotes(m,offline);assert.equal(afterOffline.length,1);assert.equal(afterOffline[0]?.text,'내 필기');
 });
+
+import {noteWidgets,speechNotes} from '../src/note-timing';
+import {previewText,planPreviewCommit} from '../src/live-preview';
+const at=(audioMs:number)=>({audioMs,wallMs:100000+audioMs,source:'capture-clock' as const,uncertaintyMs:300});
+
+test('a delayed transcription catches up to the writing clock and only the final display links the note',()=>{
+ const m=meeting();m.presentation='ghost';
+ timeNoteDocument(m,'','자료 확인',ChangeSet.of({from:0,insert:'자료 확인'},0),at(6200));
+ assert.deepEqual(timedNotes(m,'자료 확인')[0]?.overlappingSpeech,[]);
+ assert.doesNotMatch(previewText(m),/자료 확인/);
+ m.segments.push({id:'later',start:6000,end:7400,speaker:'manual',speakerLocked:true,text:'수정한 대사',textLocked:true});
+ assert.match(previewText(m),/수정한 대사\n✎ .*자료 확인/);
+ const plan=planPreviewCommit(m,'자료 확인');
+ assert.equal(plan.after.split('자료 확인').length,2);
+ assert.ok(!plan.after.includes('✎'));
+ timeNoteDocument(m,'자료 확인',plan.after,plan.changes,null,false);
+ Object.assign(m,{anchors:plan.anchors,noteSnapshot:plan.after,presentation:'document'});
+ const atEnd=plan.anchors!.later!.to;
+ assert.deepEqual(noteWidgets(m,plan.after),[{at:atEnd,text:'자료 확인'}]);
+ assert.deepEqual(noteWidgets(m,'추가\n'+plan.after),[{at:atEnd+3,text:'자료 확인'}]);
+ assert.deepEqual(noteWidgets(m,plan.after.replace('자료 확인','')),[]);
+ assert.equal(m.segments[1]?.speakerLocked,true);
+ assert.equal(m.segments[1]?.textLocked,true);
+ assert.equal(m.noteTimings?.length,1);
+});
+
+test('adjacent turns, silence and speaker splits use audio ranges without guessing or duplication',()=>{
+ const m=meeting();
+ m.segments.push({id:'b',start:3000,end:5000,speaker:'b',text:'답변'});
+ timeNoteDocument(m,'','가',ChangeSet.of({from:0,insert:'가'},0),at(3000));
+ assert.deepEqual(timedNotes(m,'가')[0]?.overlappingSpeech,['b']);
+ timeNoteDocument(m,'가','가나',ChangeSet.of({from:1,insert:'나'},1),at(3800));
+ m.segments.splice(1,1,{id:'b1',start:3000,end:3400,speaker:'b',text:'답'},{id:'b2',start:3400,end:5000,speaker:'c',text:'변'});
+ assert.deepEqual(timedNotes(m,'가나')[0]?.overlappingSpeech,['b1','b2']);
+ assert.deepEqual([...speechNotes(m,'가나')],[['b1',['가나']]]);
+ m.anchors={b1:{from:0,to:0,deleted:true}};
+ assert.deepEqual([...speechNotes(m,'가나')],[['b2',['가나']]]);
+ timeNoteDocument(m,'가나','가나\n',ChangeSet.of({from:2,insert:'\n'},2),at(5100));
+ timeNoteDocument(m,'가나\n','가나\n질문',ChangeSet.of({from:3,insert:'질문'},3),at(5200));
+ const notes=timedNotes(m,'가나\n질문');
+ assert.equal(notes.length,2);
+ assert.deepEqual(notes[1]?.overlappingSpeech,[]);
+ assert.ok(notes[1]?.nearbySpeech.includes('b2'));
+ assert.doesNotMatch(previewText(m),/질문/);
+});
+
+test('Korean composition replacement keeps the original timestamp across a speaker boundary',()=>{
+ const m=meeting();
+ m.segments.push({id:'next',start:3000,end:5000,speaker:'b',text:'다음'});
+ timeNoteDocument(m,'','ㅁ',ChangeSet.of({from:0,insert:'ㅁ'},0),at(2900));
+ timeNoteDocument(m,'ㅁ','메',ChangeSet.of({from:0,to:1,insert:'메'},1),at(3100));
+ const notes=timedNotes(m,'메');
+ assert.equal(notes.length,1);
+ assert.equal(notes[0]?.start,2900);
+ assert.equal(notes[0]?.end,3100);
+ assert.deepEqual(notes[0]?.overlappingSpeech,['s','next']);
+ assert.deepEqual([...speechNotes(m,'메')],[['s',['메']]]);
+});

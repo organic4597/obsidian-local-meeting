@@ -6,6 +6,8 @@
     "name": "English"
   },
   "messages": {
+    "내 필기": "My note",
+    "필기 중 발언": "Speech during note taking",
     "추천 파일 · {file} ({size})": "Recommended file · {file} ({size})",
     "경량 업데이트 ZIP을 풀고 Update Local Meeting Support.command를 실행하세요. 호환되지 않으면 전체 설치 파일을 사용하세요.": "Unzip the small update and run Update Local Meeting Support.command. If incompatible, use the full installer.",
     "전체 설치 ZIP(local-meeting-support)을 풀고 Install Local Meeting Support.command를 실행하세요. 설치 후 설정에서 다시 연결하세요.": "Unzip the full local-meeting-support package and run Install Local Meeting Support.command. Reconnect in settings afterwards.",

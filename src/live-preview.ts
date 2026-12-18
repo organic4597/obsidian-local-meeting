@@ -1,3 +1,5 @@
+import {speechNotes} from './note-timing';
+import {t} from './i18n';
 import {Meeting,SpeakerRefinement,segmentText} from './model';
 import {transcriptChanges} from './editor-changes';
 import {splitAlignedSpeakers} from './aligned-speakers';
@@ -6,9 +8,13 @@ import {refineSpeakers} from './speaker-refinement';
 /** Preview text never becomes a Markdown edit until explicitly committed. */
 export function previewText(meeting:Meeting,showTime=false){
  const speaker=meeting.transcriptMode!=='text-only'||meeting.segments.some(s=>s.speakerLocked||s.speaker.startsWith('live_')||s.speaker==='overlap');
+ const notes=speechNotes(meeting,meeting.noteTimingSnapshot??'');
  const parts:string[]=[];let previous:Meeting['segments'][number]|undefined;
  for(const s of meeting.segments){const inline=previous&&previous.speaker===s.speaker&&(!speaker||s.speaker!=='unknown'&&s.speaker!=='overlap')&&s.start>=previous.start&&s.start-previous.end<(meeting.paragraphPauseMs??2500);
-  parts.push(previous?(inline?' ':'\n\n'):'',segmentText(s,meeting.speakers,inline?false:showTime,inline?false:speaker));previous=s;
+  parts.push(previous?(inline?' ':'\n\n'):'',segmentText(s,meeting.speakers,inline?false:showTime,inline?false:speaker));
+  const writing=notes.get(s.id);
+  if(writing)parts.push('\n✎ '+t('내 필기')+' · '+writing.join(' · ')+'\n');
+  previous=s;
  }
  return parts.join('').trimEnd();
 }

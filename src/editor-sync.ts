@@ -39,6 +39,7 @@ export class MeetingEditors {
  private paint(view:EditorView){const path=this.fileOf(view),frame=path?this.previews.get(path)?.frame:undefined;
   view.dispatch({effects:setPreview.of(frame??null)});
  }
+ refreshWriting(path:string){this.paintPath(path);}
  private paintPath(path:string){for(const view of this.views)if(this.fileOf(view)===path)this.paint(view);}
  preview(path:string,key:string,text:string,final=false){
   let entry=this.previews.get(path);
