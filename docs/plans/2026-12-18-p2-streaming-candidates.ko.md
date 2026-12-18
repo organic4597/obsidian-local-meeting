@@ -46,8 +46,8 @@
 
 ## P2.3 네이티브 실험 현황
 
-- 완료: Swift 제어 호스트 계약, 별도 PCM 파이프, 부모 종료 정리, 포트 미개방 시험, 모델 매니페스트 해시 검증(실제 Cohere 모델 일치), SQLite·정렬 파일 Python 양방향 호환, ad-hoc 서명·arm64 확인.
-- 미완료: Cohere Transcribe 2용 Swift/C++ 추론 어댑터, Swift 마이크 녹음·복구 오케스트레이션, Developer ID 서명·공증. 상세 내용은 [P2.3 검증 기록](2026-12-18-p2-native-verification.ko.md) 참조.
+- 완료: Swift 제어 호스트 계약, 별도 PCM 파이프, 부모 종료 정리, 포트 미개방 시험, 모델 매니페스트 해시 검증(실제 Cohere 모델 일치), SQLite·정렬 파일 Python 양방향 호환, ad-hoc 서명·arm64 확인. D1에서 MLX Swift 기반 Cohere Transcribe 2 로컬 추론·단어 시각 PoC 조건부 통과([D1 기록](2026-12-18-p2-d1-native-inference-poc.ko.md)).
+- 미완료: D2 제품 브리지 연결·의존성 슬림화·Python 폴백, D3 Swift 마이크 녹음·복구 오케스트레이션, D4 Python 없는 Mac E2E, D5 정밀 Metal 빌드·Developer ID 서명·공증. 상세 내용은 [P2.3 검증 기록](2026-12-18-p2-native-verification.ko.md) 참조.
 - 현 단계에서는 Python 3.11 런타임 의존성을 설치 안내에 명시했으며 P2.3을 완료로 표시하지 않는다.
 
 ## 남은 실기기 검증
