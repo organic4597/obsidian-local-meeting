@@ -2,6 +2,8 @@
 
 일반 사용자의 설치 방법은 [README.md](../README.md) 및 [설치 가이드](INSTALL.ko.md)를 참고하세요. 이 문서는 소스 코드 빌드, 테스트, 정확도 평가, 배포 패키징을 다루는 개발자용 안내입니다.
 
+[한 페이지 아키텍처와 신뢰 경계](ARCHITECTURE.ko.md)
+
 ## 개발 환경 요구 사양
 
 - Apple Silicon Mac (macOS 15+)

@@ -39,7 +39,8 @@ export class WorkerBridge {
     const child=processSupervisor.spawn(python,args,env);
     this.child=child;
     let diagnostic='',lastError='';
-    child.stderr.on('data',(data:Buffer)=>{diagnostic=(diagnostic+data.toString()).slice(-4000);});
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data',(data:string)=>{diagnostic=(diagnostic+data).slice(-4000);});
     const reader=createInterface({input:child.stdout});
     reader.on('line',line=>{try {const event=parseEvent(line);if(event.type==='error')lastError=event.message;this.event(event);} catch {this.event({type:'error',message:i18nT('워커 출력 형식 오류: ')+line.slice(0,150)});}});
     child.on('error',error=>this.event({type:'error',message:error.message,fatal:true}));

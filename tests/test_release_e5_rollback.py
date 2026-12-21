@@ -82,7 +82,7 @@ class ReleaseE5RollbackTests(unittest.TestCase):
             )
             import asr_backend
             with patch.object(asr_backend, 'load_asr_backend', return_value=FakeBackend()), \
-                 patch('mlx.core.clear_cache'):
+                 patch.dict(sys.modules, {'mlx': None, 'mlx.core': None}):
                 rc = text_worker.run(args, lambda e: None)
             self.assertEqual(rc, 0)
 

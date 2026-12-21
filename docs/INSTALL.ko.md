@@ -2,7 +2,7 @@
 
 [처음으로](../README.md) · [최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [개인정보와 권한](PRIVACY.ko.md)
 
-[English](INSTALL.en.md) · **0.23.0 개발판** · [현재 공개 버전 설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md)
+[English](INSTALL.en.md) · **0.23.0**
 
 녹음, 전사, 필기와 검토는 모두 Obsidian에서 합니다. 처음 한 번 설치 도구가 플러그인용 Python과 음성 모델을 준비합니다. 이미 플러그인을 켰다면 2단계부터 진행하세요.
 
@@ -24,7 +24,7 @@
 
 ![설치 후 활성화 버튼 위치](images/install/enable.png)
 
-> 스토어 화면은 공개판 0.22.0입니다. 아래 0.23.0 화면은 개발 빌드에서 촬영했습니다. 공개판 설치 시에는 위의 공개 버전 안내를 따르세요.
+> 스토어 화면은 0.22.0에서 촬영했습니다. 아래 음성 엔진 설치 안내는 0.23.0 기준입니다.
 
 <details>
 <summary>다른 설치 방법 · BRAT 또는 파일 복사</summary>
