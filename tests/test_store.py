@@ -38,7 +38,7 @@ class DurableQueueTests(unittest.TestCase):
         events=[];cap=Capture(self.root,events.append)
         cap.import_wav(source)
         self.assertEqual(len(events),1)
-        self.assertEqual(events[0]['end'],8312)
+        self.assertEqual(events[0]['end'],8312.5)
     def test_import_rejects_unconverted_audio(self):
         source=self.root/'stereo.wav'
         with wave.open(str(source),'wb') as audio:
@@ -51,7 +51,7 @@ class DurableQueueTests(unittest.TestCase):
         events=[];cap=Capture(self.root,events.append,rate=16000,seconds=2)
         cap.blocks.put(bytes(64000));cap.blocks.put(bytes(3200));cap.stop_event.set();cap.write_loop()
         self.assertEqual(len(events),2);self.assertEqual(events[-1]['end'],2100)
-        for item in events:self.assertEqual((self.root/item['path']).suffix,'.pcm')
+        for item in events:self.assertTrue(item['path'].startswith('@wav-'))
         with wave.open(str(self.root/'recording.wav')) as audio:
             self.assertEqual(audio.getnchannels(),1);self.assertEqual(audio.getframerate(),16000);self.assertEqual(audio.getnframes(),33600)
         self.assertEqual(len(list(self.root.rglob('*.wav'))),1)

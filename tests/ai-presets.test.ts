@@ -245,6 +245,7 @@ test('buildRoutingExcerpt keeps output <= 6500 chars on 50000-char document whil
         uncertaintyMs: 300,
         text: `${noteMarker} ${'필기내용 '.repeat(500)}`,
         nearbySpeech: ['s1'],
+        overlappingSpeech: ['s1'],
       },
     ],
   });

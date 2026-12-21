@@ -6,6 +6,8 @@ import {SupportStatus} from './support-files';
 
 export const BUNDLE_MANIFEST_URL='https://github.com/organic4597/obsidian-local-meeting/releases/latest/download/asr-diarization-bundle.json';
 export const BUNDLE_RELEASES_URL='https://github.com/organic4597/obsidian-local-meeting/releases/latest';
+export const BUNDLE_COMMUNITY_MODEL_URL='https://huggingface.co/pyannote/speaker-diarization-community-1';
+export const BUNDLE_HF_TOKENS_URL='https://huggingface.co/settings/tokens';
 export const BUNDLE_INSTALL_LOCATION='~/Library/Application Support/obsidian-local-meeting/runtime';
 const SEMVER=/^(\d+)\.(\d+)\.(\d+)$/;
 const SHA256=/^[a-f0-9]{64}$/;
@@ -20,10 +22,14 @@ export interface BundleManifest {
   pluginVersion:string;
   recipeId:string;
   asset:BundleAsset;
+  updateAsset?:BundleAsset;
+  diskImage?:BundleAsset;
+  updateDiskImage?:BundleAsset;
   installLocation:string;
   models:{asr:BundleModel;diarization:BundleModel};
 }
-export interface InstalledBundle {version:string;pluginVersion?:string;recipeId?:string;}
+export type InstalledBundleMode='asr-only'|'full';
+export interface InstalledBundle {version:string;pluginVersion?:string;recipeId?:string;mode?:InstalledBundleMode;}
 export type BundleState='missing'|'outdated'|'incompatible'|'installed'|'unknown';
 export interface BundleStatus {state:BundleState;required:string;installed?:string;manifest?:BundleManifest;}
 export type BundleTransport=(url:string)=>Promise<{status:number;text:string}>;
@@ -64,7 +70,23 @@ export function parseBundleManifest(value:unknown):BundleManifest|null{
   const models=isObject(value.models)?value.models:{};
   const asr=model(models.asr),diarization=model(models.diarization);
   if(!asr||!diarization)return null;
-  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
+  const update=value.updateAsset;
+  const updateName=`local-meeting-update-${pluginVersion}-macos-arm64.zip`;
+  const updateUrl=`https://github.com/organic4597/obsidian-local-meeting/releases/download/${pluginVersion}/${updateName}`;
+  const updateAsset=isObject(update)&&update.name===updateName&&update.url===updateUrl&&
+    typeof update.size==='number'&&Number.isSafeInteger(update.size)&&update.size>0&&
+    typeof update.sha256==='string'&&SHA256.test(update.sha256)
+    ?{name:updateName,url:updateUrl,size:update.size,sha256:update.sha256}:null;
+  const diskImage=(item:unknown,kind:'support'|'update'):BundleAsset|undefined=>{
+    const file='local-meeting-'+kind+'-'+pluginVersion+'-macos-arm64.dmg';
+    const link='https://github.com/organic4597/obsidian-local-meeting/releases/download/'+pluginVersion+'/'+file;
+    if(isObject(item)&&item.name===file&&item.url===link&&typeof item.sha256==='string'&&SHA256.test(item.sha256)
+      &&typeof item.size==='number'&&Number.isSafeInteger(item.size)&&item.size>0)
+      return {name:file,url:link,size:item.size,sha256:item.sha256};
+    return undefined;
+  };
+  const fullImage=diskImage(value.diskImage,'support'),updateImage=diskImage(value.updateDiskImage,'update');
+  return {schemaVersion:1,id:'asr-diarization',version,pluginVersion,recipeId,...(fullImage?{diskImage:fullImage}:{}),...(updateImage?{updateDiskImage:updateImage}:{}),...(updateAsset?{updateAsset}:{}),asset:{name,size:asset.size,sha256,url},installLocation,models:{asr,diarization}};
 }
 
 /** Read the receipt written only after a complete, healthy installer run. */
@@ -75,8 +97,13 @@ export function readInstalledBundle(home:string):InstalledBundle|null{
     const recipe=isObject(raw.recipe)?raw.recipe:{};
     const version=text(raw.bundleVersion)||text(recipe.bundleVersion);
     const pluginVersion=text(raw.version),recipeId=text(recipe.id);
-    if(!version&&!pluginVersion&&!recipeId)return null;
-    return {version,...(pluginVersion?{pluginVersion}:{}),...(recipeId?{recipeId}:{})};
+    const rawMode=text(raw.mode);
+    const runtime=isObject(raw.runtime)?raw.runtime:{};
+    const mode:InstalledBundleMode|undefined=rawMode==='asr-only'||rawMode==='full'
+      ?rawMode
+      :(text(runtime.communityPython)?'full':(text(runtime.python)?'asr-only':undefined));
+    if(!version&&!pluginVersion&&!recipeId&&!mode)return null;
+    return {version,...(pluginVersion?{pluginVersion}:{}),...(recipeId?{recipeId}:{}),...(mode?{mode}:{})};
   }catch{return null;}
 }
 
@@ -138,4 +165,20 @@ export function formatBytes(bytes:number):string{
   let value=bytes/1024,index=0;
   while(value>=1024&&index<units.length-1){value/=1024;index++;}
   return `${value>=10?Math.round(value):value.toFixed(1)} ${units[index]}`;
+}
+
+export type BundleInstallMode='transcription-only'|'with-speakers';
+export function bundleChoiceGuidance(mode:BundleInstallMode){
+  return mode==='transcription-only'
+    ?t('전사 전용으로 설치: 화자 분석 없이 전사만 설치합니다. 설치 도구에서 전사 전용을 선택하세요.')
+    :t('화자 포함으로 설치: 전사와 Community-1 화자 분석을 함께 설치합니다. 설치 도구에서 전사 + 화자를 선택하세요.');
+}
+export function bundleVersionSummary(status:BundleStatus){
+  return t('설치된 번들: {installed} · 필요한 버전: {required}',{installed:status.installed||'—',required:status.required});
+}
+export function suggestedAsset(status:BundleStatus, installed:InstalledBundle|null){
+  const release=status.manifest;
+  if(status.state==='outdated' && installed?.recipeId && installed.recipeId===release?.recipeId && release.updateAsset)
+    return release.updateAsset;
+  return release?.asset;
 }

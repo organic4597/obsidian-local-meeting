@@ -148,15 +148,6 @@ class AsrLanguageTests(unittest.TestCase):
     def tearDown(self):
         set_language('ko')
 
-    def test_streaming_phrase_maps_locale_to_asr_language_name(self):
-        from streaming_phrase import StreamingPhrase
-        session = FakeStreamingSession()
-        StreamingPhrase(session, 0.0, '', language='en')
-        self.assertEqual(session.options['language'], 'English')
-        session = FakeStreamingSession()
-        StreamingPhrase(session, 0.0, '')
-        self.assertEqual(session.options['language'], 'Korean')
-
     def test_growing_phrase_passes_locale_to_transcribe(self):
         from streaming_phrase import GrowingPhrase
         backend = FakeGrowingBackend()
@@ -167,14 +158,11 @@ class AsrLanguageTests(unittest.TestCase):
         self.assertEqual(backend.calls[-1]['language'], 'en')
 
     def test_runtime_locale_asr_metadata_reaches_streaming_and_batch_decoders(self):
-        from streaming_phrase import GrowingPhrase, StreamingPhrase
+        from streaming_phrase import GrowingPhrase
         with tempfile.TemporaryDirectory() as tmp:
             write_locale(tmp, asr={'code': 'xx-asr', 'name': 'Xx ASR'})
             configure([tmp])
             try:
-                session = FakeStreamingSession()
-                StreamingPhrase(session, 0.0, '', language='xx')
-                self.assertEqual(session.options['language'], 'Xx ASR')
                 backend = FakeGrowingBackend()
                 phrase = GrowingPhrase(backend, 0.0, language='xx')
                 phrase.feed(np.zeros(16000, dtype=np.float32), 1.0)
@@ -198,8 +186,8 @@ class AsrLanguageTests(unittest.TestCase):
             calls = []
 
             class FakeBackend:
-                model_type = 'qwen3_asr'
-                supports_streaming = False
+                model_type = 'cohere_asr_v2'
+                supports_streaming = True
                 supports_native_word_timestamps = False
 
                 def transcribe(self, audio, **kwargs):
@@ -264,116 +252,23 @@ class AsrLanguageTests(unittest.TestCase):
             run(root, session, language='en')
             self.assertEqual([call['language'] for call in session.calls], ['en', 'en'])
 
-    def test_forced_alignment_receives_language_name(self):
-        import post_alignment
-        calls = []
-        fake_module = types.ModuleType('mlx_qwen3_asr.forced_aligner')
-
-        class FakeAligner:
-            def __init__(self, path):
-                pass
-
-            def align(self, pcm, text, language):
-                calls.append(language)
-                return []
-
-        fake_module.ForcedAligner = FakeAligner
-        fake_package = types.ModuleType('mlx_qwen3_asr')
-        fake_package.forced_aligner = fake_module
-        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
-            root = Path(tmp)
-            (root / 'transcript.json').write_text(json.dumps({
-                'segments': [{'id': 'a', 'start': 0, 'end': 1000, 'text': 'hello'}],
-            }))
-            with wave.open(str(root / 'recording.wav'), 'wb') as wav:
-                wav.setnchannels(1)
-                wav.setsampwidth(2)
-                wav.setframerate(16000)
-                wav.writeframes(bytes(32000))
-            Path(model, 'config.json').write_text('{}')
-            with patch.dict(sys.modules, {
-                'mlx_qwen3_asr': fake_package,
-                'mlx_qwen3_asr.forced_aligner': fake_module,
-            }):
-                post_alignment.align(root, model, lambda event: None, language='English')
-        self.assertEqual(calls, ['English'])
-
-    def test_community_pipeline_passes_runtime_locale_asr_name_to_alignment(self):
+    def test_community_pipeline_without_native_alignment_skips_removed_aligner_path(self):
         import community_pipeline
-        captured = {}
-
-        def fake_align(root, model, emit, turns=None, output_root=None, previous=None, language='Korean'):
-            captured['language'] = language
-            return {}
-
         class FakeStages:
-            def __init__(self, root, emit):
-                pass
-
-            def event(self, *args, **kwargs):
-                pass
-
+            def __init__(self, root, emit): pass
+            def event(self, *args, **kwargs): pass
             def run(self, stage, inputs, work, complete=lambda data: True, incomplete_message=None):
-                if stage == 'diarization':
-                    return {'event': {'passId': 'p', 'turns': []}, 'features': None}
-                return work(Path(tmp) / 'alignment', None)
-
-        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model, tempfile.TemporaryDirectory() as locales:
-            write_locale(locales, asr={'code': 'xx', 'name': 'Xx ASR'})
-            root = Path(tmp)
-            (root / 'recording.wav').write_bytes(b'audio')
-            (root / 'transcript.json').write_text(json.dumps({'segments': []}))
-            (root / 'pipeline.json').write_text(json.dumps({
-                'language': 'xx', 'workflow': 'text-then-community',
-            }))
-            Path(model, 'config.json').write_text('{}')
-            args = SimpleNamespace(
-                community_python='python', community_model=model,
-                speaker_count=0, speaker_count_mode='maximum', aligner_model=model,
-                locale_dir=[locales],
-            )
-            with patch('stage_artifacts.StageArtifacts', FakeStages), \
-                 patch('post_alignment.align', side_effect=fake_align):
-                community_pipeline.finalize(root, args, lambda event: None)
-        self.assertEqual(captured['language'], 'Xx ASR')
-
-    def test_community_pipeline_passes_english_to_alignment(self):
-        import community_pipeline
-        captured = {}
-
-        def fake_align(root, model, emit, turns=None, output_root=None, previous=None, language='Korean'):
-            captured['language'] = language
-            return {}
-
-        class FakeStages:
-            def __init__(self, root, emit):
-                pass
-
-            def event(self, *args, **kwargs):
-                pass
-
-            def run(self, stage, inputs, work, complete=lambda data: True, incomplete_message=None):
-                if stage == 'diarization':
-                    return {'event': {'passId': 'p', 'turns': []}, 'features': None}
-                return work(Path(tmp) / 'alignment', None)
-
+                if stage == 'diarization': return {'event': {'passId': 'p', 'turns': []}, 'features': None}
+                raise AssertionError('alignment must not run without native timings')
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as model:
             root = Path(tmp)
             (root / 'recording.wav').write_bytes(b'audio')
             (root / 'transcript.json').write_text(json.dumps({'segments': []}))
-            (root / 'pipeline.json').write_text(json.dumps({
-                'language': 'en', 'workflow': 'text-then-community',
-            }))
+            (root / 'pipeline.json').write_text(json.dumps({'workflow': 'text-then-community'}))
             Path(model, 'config.json').write_text('{}')
-            args = SimpleNamespace(
-                community_python='python', community_model=model,
-                speaker_count=0, speaker_count_mode='maximum', aligner_model=model,
-            )
-            with patch('stage_artifacts.StageArtifacts', FakeStages), \
-                 patch('post_alignment.align', side_effect=fake_align):
+            args = SimpleNamespace(community_python='python', community_model=model, speaker_count=0, speaker_count_mode='maximum')
+            with patch('stage_artifacts.StageArtifacts', FakeStages):
                 community_pipeline.finalize(root, args, lambda event: None)
-        self.assertEqual(captured['language'], 'English')
-
 
 if __name__ == '__main__':
     unittest.main()

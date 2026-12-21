@@ -1,4 +1,4 @@
-"""Audio callback -> bounded RAM queue -> atomic PCM WAV disk spool.
+"""Audio callback -> bounded RAM queue -> durable ranges in one WAV.
 Capture and disk writer run independently from the MLX inference thread.
 """
 import os,time
@@ -87,10 +87,18 @@ class Capture:
         end=offset+len(data)//2
         start_ms=round(offset*1000/self.rate)
         end_ms=round(end*1000/self.rate)
+        if self.recording is not None:
+            # Only publish frames after their data and WAV header are durable.
+            if end > self.recording.frames:
+                raise ValueError('Unwritten audio range')
+            self.recording.flush()
+            self.emit({'type':'audio','path':f'@wav-{offset}-{end}',
+                       'start':offset*1000/self.rate,'end':end*1000/self.rate})
+            return end
+        # Legacy standalone chunk import (no continuous writer).
         name=f'queue/audio-{start_ms:012d}-{end_ms:012d}.pcm'
         target=self.root/name;target.parent.mkdir(parents=True,exist_ok=True)
         temp=target.with_suffix('.pcm.part')
-        if self.recording:self.recording.flush()
         with open(temp,'xb') as out:
             out.write(data);out.flush();os.fsync(out.fileno())
         os.replace(temp,target)

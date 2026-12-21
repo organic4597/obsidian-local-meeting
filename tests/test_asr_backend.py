@@ -31,10 +31,14 @@ class FakeCohereModel:
 
 
 class AsrBackendTests(unittest.TestCase):
-    def test_detect_model_type_distinguishes_cohere_and_qwen(self):
+    def test_detect_model_type_requires_cohere_and_rejects_other_models(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            self.assertEqual(asr_backend.detect_model_type(root), '')
+            (root / 'config.json').write_text(json.dumps({'model_type': 'qwen3_asr'}))
             self.assertEqual(asr_backend.detect_model_type(root), 'qwen3_asr')
+            with self.assertRaises(ValueError):
+                asr_backend.load_asr_backend(root)
             (root / 'config.json').write_text(json.dumps({'model_type': 'cohere_asr_v2'}))
             self.assertEqual(asr_backend.detect_model_type(root), 'cohere_asr_v2')
 
@@ -72,7 +76,7 @@ class AsrBackendTests(unittest.TestCase):
         phrase.feed(np.zeros(16000, dtype=np.float32), 1.0)
         self.assertFalse(fake.calls[-1]['word_timestamps'])
         phrase.feed(np.zeros(16000 * 8, dtype=np.float32), 9.0)
-        self.assertEqual(phrase.step_seconds(), 2.0)
+        self.assertEqual(phrase.step_seconds(), 4.0)
         self.assertFalse(fake.calls[-1]['word_timestamps'])
         final_text = phrase.finish()
         self.assertEqual(final_text, '테스트 발언입니다.')
@@ -124,6 +128,8 @@ class AsrBackendTests(unittest.TestCase):
                 code = text_worker.run(args, events.append)
             self.assertEqual(code, 0)
             self.assertTrue((root / 'native-alignment.json').exists())
+            self.assertEqual(len(fake.calls), 1)
+            self.assertTrue(fake.calls[0]['word_timestamps'])
             turns = [{'start': 0, 'end': 500, 'speaker': 's1'}, {'start': 500, 'end': 1000, 'speaker': 's2'}]
             reused = post_alignment.native_align(root, turns)
             self.assertIsNotNone(reused)

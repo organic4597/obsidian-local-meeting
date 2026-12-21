@@ -2,6 +2,8 @@
 
 일반 사용자의 설치 방법은 [README.md](../README.md) 및 [설치 가이드](INSTALL.ko.md)를 참고하세요. 이 문서는 소스 코드 빌드, 테스트, 정확도 평가, 배포 패키징을 다루는 개발자용 안내입니다.
 
+[한 페이지 아키텍처와 신뢰 경계](ARCHITECTURE.ko.md)
+
 ## 개발 환경 요구 사양
 
 - Apple Silicon Mac (macOS 15+)
@@ -78,17 +80,6 @@ sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
 - `SHA256SUMS.txt`: 배포 자산 체크섬 목록
 
 > **중요**: 플러그인(`src/`)은 절대로 Python/패키지/모델을 자동 다운로드하거나 동반 설치기를 직접 실행해서는 안 됩니다 (Obsidian Community Developer Policy 준수).
-
-## 구형 Qwen3-ASR 수동 양자화 (레거시 참고)
-
-기본 엔진인 `mlx-community/cohere-transcribe-2.0-8bit`는 사전 양자화된 MLX 가중치를 직접 사용하므로 별도 변환이 필요 없습니다. 구형 `TeamUNIVA/qwen3_asr_1.7b_ko` 체크포인트를 수동 변환해야 할 때만 아래 명령을 사용합니다.
-
-```sh
-.venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-q8 --bits 8
-.venv/bin/python scripts/prepare_model.py --source /path/to/original --output /path/to/korean-mixed4 --bits 4
-```
-
-혼합 4비트는 인코더 8비트·디코더 4비트 구성입니다. M4 실측 수치는 [docs/BENCHMARKS.ko.md](BENCHMARKS.ko.md)를 참고하세요.
 
 ## 전사·화자 정확도 평가
 

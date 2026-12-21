@@ -308,3 +308,41 @@
 .lm-app-window-thumb { display: block; width: 100%; max-height: 100px; object-fit: contain; border-radius: 4px; background: var(--background-secondary); }
 .lm-app-picker-empty { padding: 24px 0; text-align: center; color: var(--text-muted); }
 .lm-audio-selection[hidden] { display: none; }
+
+.lm-timed-writing {
+  margin-inline-start: .6em;
+  padding: .1em .4em;
+  border-inline-start: 2px solid var(--interactive-accent);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: .9em;
+  overflow-wrap: anywhere;
+}
+
+.lm-install-wizard {width: min(620px, 94vw);}
+.lm-install-wizard .modal-content {display: flex; flex-direction: column; gap: 10px; padding-bottom: 0;}
+.lm-install-wizard .modal-content > * {flex-shrink: 0;}
+.lm-install-wizard p {margin: 0; line-height: 1.5;}
+.lm-install-wizard .lm-wizard-step p {margin-block: 4px;}
+.lm-install-wizard .lm-setup-footer {position: sticky; bottom: 0; background: var(--background-primary); border-top: 1px solid var(--background-modifier-border); padding-block: 10px; margin: 0; z-index: 1;}
+body:has(.lm-install-wizard) .lm-overlay {visibility: hidden;}
+.lm-install-wizard .lm-wizard-step-title {color: var(--text-normal);}
+.lm-install-wizard button {white-space: normal; height: auto; min-height: var(--input-height); padding-block: 5px;}
+.lm-wizard-step { padding: 10px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); }
+.lm-wizard-step-title { font-weight: 600; margin-bottom: 6px; }
+.lm-wizard-select { width: 100%; margin-bottom: 6px; }
+.lm-wizard-list { margin: 4px 0 6px 18px; padding: 0; font-size: var(--font-ui-small); }
+.lm-wizard-list li { margin-bottom: 3px; }
+.lm-wizard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lm-wizard-status { font-size: var(--font-ui-small); color: var(--text-warning); margin-top: 6px; }
+.lm-wizard-done { padding: 14px; border-radius: 8px; background: var(--background-secondary); text-align: center; }
+.lm-wizard-done h3 { margin: 0 0 6px; color: var(--text-success); }
+
+.lm-overlay.needs-setup .lm-overlay-state {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  white-space: nowrap;
+}
+.lm-install-wizard details {margin-block: .7em;}
+.lm-install-wizard summary {cursor: pointer; color: var(--text-muted);}
+.lm-install-wizard pre {white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;}

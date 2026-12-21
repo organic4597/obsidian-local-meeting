@@ -15,7 +15,7 @@ def source_hashes(root):return {n:digest(root/n) for n in ['recording.wav','tran
 
 def verify(settings,output,seconds=120):
     config=json.loads(Path(settings).read_text());report={'schemaVersion':1,'audioPlayback':False,'apiCalls':False,'checks':[]}
-    modelargs=['--model',config['model'],'--community-python',config['communityPython'],'--community-model',config['communityModel'],'--aligner-model',config['alignerModel']]
+    modelargs=['--model',config['model'],'--community-python',config['communityPython'],'--community-model',config['communityModel']]
     with tempfile.TemporaryDirectory(prefix='lm-release-') as tmp:
         temp=Path(tmp).resolve()
         with wave.open(str(Path(config['lastSession'])/'recording.wav'),'rb') as w:

@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {SupportStatus} from '../src/support-files';
-import {BundleManifest,bundleMessage,fetchBundleManifest,formatBytes,parseBundleManifest,readInstalledBundle,resolveBundleStatus} from '../src/asr-bundle';
+import {BundleManifest,bundleMessage,fetchBundleManifest,formatBytes,parseBundleManifest,readInstalledBundle,resolveBundleStatus,suggestedAsset} from '../src/asr-bundle';
 
 const manifest:BundleManifest={
   schemaVersion:1,
@@ -105,4 +105,48 @@ test('bundle size formatting is compact and safe',()=>{
   assert.equal(formatBytes(12345),'12 KB');
   assert.equal(formatBytes(5*1024*1024),'5.0 MB');
   assert.equal(formatBytes(-1),'');
+});
+test('recommend the small patch only for compatible existing environments',()=>{
+  const asset={...manifest.asset,name:manifest.asset.name.replace('support','update'),url:manifest.asset.url.replace('support','update')};
+  const release=parseBundleManifest({...manifest,updateAsset:asset});
+  assert.ok(release);
+  const existing={recipeId:manifest.recipeId,version:'0.9.0'};
+  const status={required:manifest.version,manifest:release,state:'outdated'} as const;
+  assert.deepEqual(suggestedAsset(status,existing),asset);
+  assert.deepEqual(suggestedAsset(status,null),manifest.asset);
+  assert.deepEqual(suggestedAsset({...status,state:'missing'},existing),manifest.asset);
+  assert.deepEqual(suggestedAsset(status,{...existing,recipeId:'other'}),manifest.asset);
+  assert.equal(parseBundleManifest({...manifest,updateAsset:{...asset,url:'https://example.org/update'}})?.updateAsset,undefined);
+});
+
+test('bundle install guidance explains transcription-only vs speaker choice and current versions',async()=>{
+ const {bundleChoiceGuidance,bundleVersionSummary}=await import('../src/asr-bundle');
+ assert.match(bundleChoiceGuidance('transcription-only'),/화자 분석 없이/);
+ assert.match(bundleChoiceGuidance('with-speakers'),/Community-1/);
+ assert.match(bundleVersionSummary({state:'outdated',required:'1.1.0',installed:'1.0.0'}),/1\.0\.0.*1\.1\.0/);
+ assert.match(bundleVersionSummary({state:'missing',required:'1.1.0'}),/1\.1\.0/);
+});
+
+test('readInstalledBundle reads explicit mode and infers legacy mode from runtime',async()=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const home=mkdtempSync(join(tmpdir(),'lm-receipt-'));
+ try{
+  const dir=join(home,'Library','Application Support','obsidian-local-meeting','runtime');
+  mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'installation.json'),JSON.stringify({version:'0.23.0',mode:'asr-only',recipe:{bundleVersion:'1.1.0',id:'r1'},runtime:{python:'/p'}}));
+  assert.equal(readInstalledBundle(home)?.mode,'asr-only');
+  writeFileSync(join(dir,'installation.json'),JSON.stringify({version:'0.23.0',recipe:{bundleVersion:'1.1.0',id:'r1'},runtime:{python:'/p',communityPython:'/c'}}));
+  assert.equal(readInstalledBundle(home)?.mode,'full');
+  writeFileSync(join(dir,'installation.json'),JSON.stringify({version:'0.23.0',recipe:{bundleVersion:'1.1.0',id:'r1'},runtime:{python:'/p',communityPython:''}}));
+  assert.equal(readInstalledBundle(home)?.mode,'asr-only');
+ }finally{rmSync(home,{recursive:true,force:true});}
+});
+
+test('disk images are version-pinned optional assets and invalid ones leave the ZIP usable',()=>{
+ const diskImage={...manifest.asset,name:manifest.asset.name.replace('.zip','.dmg'),url:manifest.asset.url.replace('.zip','.dmg')};
+ assert.deepEqual(parseBundleManifest({...manifest,diskImage})?.diskImage,diskImage);
+ assert.equal(parseBundleManifest({...manifest,diskImage:{...diskImage,url:'https://example.org/a.dmg'}})?.diskImage,undefined);
+ assert.deepEqual(parseBundleManifest({...manifest,diskImage:{...diskImage,sha256:'bad'}})?.asset,manifest.asset);
 });

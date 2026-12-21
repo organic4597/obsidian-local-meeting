@@ -29,6 +29,54 @@ class RuntimeInstallerTests(unittest.TestCase):
         path = Path(directory) / (code + '.json')
         path.write_text(json.dumps({'locale': code, 'label': label, **sections}), encoding='utf-8')
         return path
+    def test_update_without_network_preserves_asr_only_and_rejects_incompatible_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recipe = json.loads((installer.HERE/'recipe.json').read_text())
+            previous = dict(recipe, models={'asr':recipe['models']['asr']}, bundleVersion='1.0.0')
+            lock = installer.digest(installer.HERE/'requirements-asr.lock')
+            folder = root/'environments'/(recipe['id']+'-'+lock[:12])/'asr'
+            folder.mkdir(parents=True)
+            installer.atomic_json(folder/'local-meeting-environment.json',
+                                  dict(lock=lock,python=recipe['python'],role='asr'))
+            runtime = dict(python=str(folder/'bin/python'),model='model',communityPython='')
+            installer.atomic_json(root/'local-runtime.json',{'schemaVersion':1,**runtime})
+            installer.atomic_json(root/'installation.json',installer.bundle_receipt('0.22.0',previous,runtime))
+            path = root/'installation.json'
+            before = path.read_bytes()
+            with patch.object(installer,'model_health') as health, patch.object(installer,'install_support') as install, patch.object(installer,'download_models') as fetch:
+                with self.assertRaises(ValueError):
+                    installer.update_existing(root,'0.23.0',dict(recipe,id='other'))
+                install.assert_not_called()
+                health.side_effect = RuntimeError('unavailable')
+                with self.assertRaises(RuntimeError):
+                    installer.update_existing(root,'0.23.0',recipe)
+                self.assertEqual(path.read_bytes(),before)
+                install.assert_not_called()
+                health.side_effect = None
+                installer.update_existing(root,'0.23.0',recipe)
+                install.assert_called_once()
+                fetch.assert_not_called()
+                current = json.loads(path.read_text())
+                self.assertEqual(current['runtime'],runtime)
+                self.assertEqual(current['version'],'0.23.0')
+                self.assertNotIn('community',current['recipe']['models'])
+
+    def test_compatibility_table_checks_plugin_contract_models_and_os(self):
+        recipe = json.loads((installer.HERE / 'recipe.json').read_text())
+        entry = installer.validate_compatibility(recipe, '0.23.0')
+        self.assertEqual(entry['recipeId'], recipe['id'])
+        with self.assertRaises(ValueError): installer.validate_compatibility(recipe, '0.23.0', os_name='windows-x64')
+        with self.assertRaises(ValueError): installer.validate_compatibility(recipe, '0.22.0')
+        with self.assertRaises(ValueError): installer.validate_compatibility(recipe, '0.23.0', contract_version=2)
+        with self.assertRaises(ValueError): installer.validate_compatibility(dict(recipe, id='other'), '0.23.0')
+        wrong = json.loads(json.dumps(recipe))
+        wrong['models']['asr']['revision'] = '0' * 40
+        with self.assertRaises(ValueError): installer.validate_compatibility(wrong, '0.23.0')
+        wrong = json.loads(json.dumps(recipe))
+        wrong['models']['community']['revision'] = '0' * 40
+        with self.assertRaises(ValueError): installer.validate_compatibility(wrong, '0.23.0')
+
     def test_failed_health_preserves_active_config_and_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -47,9 +95,11 @@ class RuntimeInstallerTests(unittest.TestCase):
             'schemaVersion': 1,
             'version': '0.22.0',
             'bundleVersion': '1.0.0',
+            'mode': 'asr-only',
             'recipe': recipe,
             'runtime': runtime,
         })
+        self.assertEqual(installer.bundle_receipt('0.22.0', recipe, {**runtime, 'communityPython': '/verified/c'})['mode'], 'full')
         self.assertEqual(installer.bundle_receipt('0.22.0', {}, runtime)['bundleVersion'], '')
 
     def test_only_successful_full_health_publishes_discoverable_paths(self):
@@ -122,7 +172,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             root = Path(tmp)
             lock = root / 'requirements-asr.lock'
             lock.write_text('locked')
-            recipe = {'id': 'test', 'python': '3.11.14'}
+            recipe = {'id': 'test', 'python': '3.11.14', 'asrBackend': 'cohere_asr_v2'}
             target = root / 'environments' / ('test-' + installer.digest(lock)[:12]) / 'asr'
             (target / 'bin').mkdir(parents=True)
             (target / 'bin/python').touch()

@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Verify release version consistency
         id: version
@@ -53,13 +53,13 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
 
@@ -110,7 +110,7 @@ jobs:
           security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "${APPLE_CERT_PASSWORD:-}" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
-          for target in "dist/native/calendar-bridge" "dist/native/calendar-bridge-en" "dist/native/Local Meeting Audio.app"; do
+          for target in "dist/native/calendar-bridge" "dist/native/calendar-bridge-en" "dist/native/Local Meeting Audio.app" "dist/installer/Local Meeting Installer.app"; do
             if [ -e "$target" ]; then
               codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$target"
               codesign --verify --deep --strict "$target"
@@ -118,19 +118,27 @@ jobs:
           done
 
       - name: Package community store assets and companion bundle
-        run: npm run package:distribution
+        run: npm run package:distribution -- --images
 
       - name: Verify companion installer dry-run and checksums
-        run: sh "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+        run: |
+          bash "dist/distribution/companion/Install Local Meeting Support.command" --dry-run
+          bash "dist/distribution/update/Update Local Meeting Support.command" --dry-run
+          (cd dist/distribution && shasum -a 256 -c SHA256SUMS.txt)
 
       - name: Attest release asset provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             dist/distribution/community/main.js
             dist/distribution/community/manifest.json
             dist/distribution/community/styles.css
             dist/distribution/asr-diarization-bundle.json
+            dist/distribution/local-meeting-support-${{ steps.version.outputs.version }}-macos-arm64.zip
+            dist/distribution/local-meeting-support-${{ steps.version.outputs.version }}-macos-arm64.dmg
+            dist/distribution/local-meeting-update-${{ steps.version.outputs.version }}-macos-arm64.zip
+            dist/distribution/local-meeting-update-${{ steps.version.outputs.version }}-macos-arm64.dmg
+            dist/distribution/SHA256SUMS.txt
 
       - name: Prepare release notes
         env:
@@ -142,21 +150,25 @@ jobs:
 
           **지원 환경**: Apple Silicon Mac (M1~M4) · macOS 15+ · Obsidian 1.13.0+
 
+          **기존 사용자**는 Obsidian의 설치 안내에서 호환되는 경량 업데이트를 선택하세요. ZIP도 계속 지원합니다.
+
           ### 빠른 설치 (비개발자용 3단계)
           1. **Obsidian 플러그인 설치**: Obsidian 커뮤니티 스토어 또는 **BRAT**에서 \`organic4597/obsidian-local-meeting\` 추가
-          2. **로컬 음성 엔진 설치 (최초 1회)**: 아래 첨부 파일에서 \`local-meeting-support-${VERSION}-macos-arm64.zip\`을 받아 압축을 푼 뒤, \`Install Local Meeting Support.command\`를 **우클릭 → 열기**로 실행
+          2. **음성 엔진 준비** · Obsidian에서 음성 엔진 설치하기를 선택하고 DMG를 열어 Local Meeting Installer를 한 번 실행하세요. 모든 회의는 Obsidian 안에서 진행합니다.
              - macOS "확인되지 않은 개발자" 경고가 뜨면 우클릭 → 열기(또는 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기)로 1회 허용해 주세요.
-          3. **자동 연결**: Obsidian 설정 → Local Meeting → **자동으로 다시 연결** 클릭
+          3. Obsidian으로 돌아오면 자동 연결됩니다. 필요하면 마법사에서 연결 확인을 누르세요.
              - 플러그인이 ASR·화자 분석 번들의 설치/업데이트 상태를 감지해 안내합니다. 자동 설치는 하지 않습니다.
 
           자세한 설치·권한·문제 해결 안내는 [설치 가이드](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/INSTALL.ko.md)를 참고하세요.
 
           ---
 
+          **Existing users** can use the smaller compatible update. ZIP archives remain available.
+
           ### Quick Install (English)
           1. Install the plugin via Obsidian Community Plugins or **BRAT** (\`organic4597/obsidian-local-meeting\`).
-          2. Download \`local-meeting-support-${VERSION}-macos-arm64.zip\`, unzip it, and **Right-click → Open** \`Install Local Meeting Support.command\` (one-time).
-          3. Open **Obsidian → Settings → Local Meeting** and click **자동으로 다시 연결** (Auto-reconnect). The plugin detects the ASR + speaker-diarization bundle and shows an install/update notice when needed; it never installs the bundle itself.
+          2. Choose Install voice engine in Obsidian. Open the DMG and run Local Meeting Installer once to set up the local engine.
+          3. Return to Obsidian to connect automatically. Record, transcribe and edit meetings inside Obsidian.
 
           ### Release Assets
           - \`main.js\`, \`manifest.json\`, \`styles.css\`: Obsidian Community Plugin / BRAT assets
@@ -179,6 +191,9 @@ jobs:
             "dist/distribution/community/manifest.json"
             "dist/distribution/community/styles.css"
             "dist/distribution/local-meeting-support-${VERSION}-macos-arm64.zip"
+            "dist/distribution/local-meeting-update-${VERSION}-macos-arm64.zip"
+            "dist/distribution/local-meeting-support-${VERSION}-macos-arm64.dmg"
+            "dist/distribution/local-meeting-update-${VERSION}-macos-arm64.dmg"
             "dist/distribution/asr-diarization-bundle.json"
             "dist/distribution/SHA256SUMS.txt"
             --title "Obsidian Local Meeting ${TAG}"

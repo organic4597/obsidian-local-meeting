@@ -106,10 +106,28 @@ class RevisionStore:
     def __init__(self,store):
         self.store=store;self.db=store.db
         self.db.execute('CREATE TABLE IF NOT EXISTS utterances(id TEXT PRIMARY KEY,start INTEGER,end INTEGER,revision INTEGER,value TEXT NOT NULL,acked INTEGER DEFAULT 0)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS utterance_time ON utterances(start,id)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS native_words(id TEXT PRIMARY KEY, value TEXT NOT NULL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS revisions(sequence INTEGER PRIMARY KEY AUTOINCREMENT,utterance TEXT,revision INTEGER,value TEXT NOT NULL,created REAL NOT NULL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS quality_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)');self.db.commit()
     def all(self):return [json.loads(r[0]) for r in self.db.execute('SELECT value FROM utterances ORDER BY start,id')]
-    def put(self,segment):
+    def recent(self, start):
+        return [json.loads(r[0]) for r in self.db.execute('SELECT value FROM utterances WHERE start>=? ORDER BY start,id',(start,))]
+
+    def export_alignment(self, model, model_type):
+        # Atomic segment + word rows survive a crash before the final JSON export.
+        path = self.store.root/'native-alignment.json'
+        words = dict(self.db.execute('SELECT id,value FROM native_words'))
+        if not words:
+            return
+        segments = json.loads(path.read_text()).get('segments',{}) if path.exists() else {}
+        segments.update({key:json.loads(value) for key,value in words.items()})
+        write_atomic(path,{'schemaVersion':1,'model':model,'modelType':model_type,'segments':segments})
+        # Only delete staged rows after the durable export succeeds.
+        with self.db:
+            self.db.executemany('DELETE FROM native_words WHERE id=? AND value=?', words.items())
+
+    def put(self,segment,alignment=None):
         old=self.db.execute('SELECT revision,value FROM utterances WHERE id=?',(segment['id'],)).fetchone()
         body={k:v for k,v in segment.items() if k not in ('revision','eventId')}
         if old and {k:v for k,v in json.loads(old[1]).items() if k not in ('revision','eventId')}==body:return None
@@ -117,6 +135,9 @@ class RevisionStore:
         segment={**body,'revision':revision,'eventId':f"{segment['id']}:{revision}"}
         encoded=json.dumps(segment,ensure_ascii=False)
         with self.db:
+            if alignment is not None:
+                self.db.execute('INSERT OR REPLACE INTO native_words VALUES(?,?)',
+                                (segment['id'],json.dumps(alignment,ensure_ascii=False)))
             self.db.execute('INSERT INTO utterances VALUES(?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET start=excluded.start,end=excluded.end,revision=excluded.revision,value=excluded.value',(segment['id'],segment['start'],segment['end'],revision,encoded))
             self.db.execute('INSERT INTO revisions(utterance,revision,value,created) VALUES(?,?,?,?)',(segment['id'],revision,encoded,time.time()))
         return segment

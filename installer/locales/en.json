@@ -30,5 +30,13 @@
   "설치 실패: {message}": "Installation failed: {message}",
   "기존 활성 연결 정보는 유지했습니다.": "Existing active connection info was preserved.",
   "Metal/MPS 가속을 사용할 수 없습니다.": "Metal/MPS acceleration is unavailable.",
-  "{kind}: offline check passed": "{kind}: offline check passed"
+  "{kind}: offline check passed": "{kind}: offline check passed",
+  "지원하지 않는 운영체제 또는 호환성 표 형식입니다.": "Unsupported operating system or compatibility table format.",
+  "현재 플러그인 버전과 호환되는 로컬 엔진 정보가 없습니다: {version}": "No local engine compatibility entry exists for this plugin version: {version}",
+  "엔진 계약 버전이 호환되지 않습니다.": "The engine contract version is incompatible.",
+  "설치 엔진 구성이 플러그인 호환성 표와 다릅니다.": "The installed engine recipe differs from the plugin compatibility table.",
+  "모델 저장소 또는 리비전이 호환성 표와 다릅니다: {model}": "The model repository or revision differs from the compatibility table: {model}",
+  "지원하지 않는 전사 엔진입니다.": "Unsupported transcription engine.",
+  "사전 양자화된 Cohere Transcribe 2 모델이 필요합니다.": "A pre-quantized Cohere Transcribe 2 model is required.",
+  "참고: Cohere Transcribe 2 추론과 마이크 녹음 워커는 현재 Python 실행 환경이 필요하며, Swift 네이티브 호스트는 실험 단계입니다.": "Note: Cohere Transcribe 2 inference and the microphone recording worker currently require a Python runtime; the Swift native host is experimental."
 }

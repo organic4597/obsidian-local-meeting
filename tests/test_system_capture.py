@@ -26,7 +26,9 @@ sys.stdin.readline()
                 values=np.frombuffer(w.readframes(w.getnframes()),dtype='<i2')
                 self.assertAlmostEqual(float(values[1000:].mean())/32767,.3,places=2)
             self.assertEqual(len(events),1)
-            self.assertEqual((Path(tmp)/events[0]['path']).stat().st_size,32000)
+            from pcm import read_pcm
+            self.assertEqual(len(read_pcm(Path(tmp)/events[0]['path'])),16000)
+            self.assertFalse(list(Path(tmp).rglob('*.pcm')))
     def test_diagnostics_report_16khz_output_samples_and_capture_wall_time(self):
         with tempfile.TemporaryDirectory() as tmp:
             h=self.helper(tmp,"""import struct,sys

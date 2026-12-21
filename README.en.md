@@ -16,7 +16,7 @@ Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
 ## Install
 
-[Screenshot guide](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.en.md)
+**0.23.0** · [Screenshot guide](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.en.md)
 
 ### 1. Enable the plugin
 
@@ -24,10 +24,10 @@ In **Settings → Community plugins → Browse**, search for `pyochang`, select 
 
 ### 2. Install the speech engine
 
-Download the ZIP file starting with `local-meeting-support-` from the [latest release](https://github.com/organic4597/obsidian-local-meeting/releases/latest). Extract it and run `Install Local Meeting Support.command`. The installer prepares an isolated Python 3.11 environment and downloads Cohere Transcribe 2. The plugin does not run the installer automatically.
+Open **Install voice engine** from Local Meeting settings, the floating control or the command palette in Obsidian. Open the recommended DMG or extract the ZIP. Run **Local Meeting Installer** once to prepare Python 3.11 and Cohere Transcribe 2. When setup finishes, return to Obsidian and eject the disk image. Recording, transcription and review all stay in the plugin.
 
-- **With speaker detection**, accept the [Community-1 terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and supply a [Hugging Face read token](https://huggingface.co/settings/tokens) when prompted.
-- **For transcription only**, run `bash "Install Local Meeting Support.command" --asr-only` from the extracted folder instead. Disable speaker detection in the plugin settings. No token is required.
+- Transcription only requires no token. For speaker detection, accept the [Community-1 terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and provide a [Hugging Face read token](https://huggingface.co/settings/tokens) in the installer.
+- Compatible installations can use the smaller update. Use the full installer if compatibility checks fail.
 
 ### 3. Connect and record
 

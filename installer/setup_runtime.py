@@ -66,6 +66,28 @@ def digest(path):
             result.update(block)
     return result.hexdigest()
 
+def validate_compatibility(recipe, plugin_version, *, os_name='macos-arm64', contract_version=1, table_path=None):
+    """Check plugin, engine contract, model revisions and OS against the local table."""
+    path = Path(table_path) if table_path else HERE / 'compatibility.json'
+    table = json.loads(path.read_text())
+    if not isinstance(table, dict) or table.get('schemaVersion') != 1 or os_name not in table.get('supportedOS', []):
+        raise ValueError(t('지원하지 않는 운영체제 또는 호환성 표 형식입니다.'))
+    entries = table.get('entries', [])
+    entry = next((item for item in entries if isinstance(item, dict) and item.get('pluginVersion') == plugin_version), None)
+    if entry is None:
+        raise ValueError(t('현재 플러그인 버전과 호환되는 로컬 엔진 정보가 없습니다: {version}', version=plugin_version))
+    if entry.get('engineContract') != contract_version:
+        raise ValueError(t('엔진 계약 버전이 호환되지 않습니다.'))
+    if entry.get('recipeId') != recipe.get('id'):
+        raise ValueError(t('설치 엔진 구성이 플러그인 호환성 표와 다릅니다.'))
+    models = recipe.get('models', {})
+    for key, table_key in (('asr', 'asr'), ('community', 'diarization')):
+        expected = entry.get(table_key) or {}
+        actual = models.get(key) or {}
+        if actual.get('repo') != expected.get('repo') or actual.get('revision') != expected.get('revision'):
+            raise ValueError(t('모델 저장소 또는 리비전이 호환성 표와 다릅니다: {model}', model=key))
+    return entry
+
 def verify_tree(root, manifest):
     root = Path(root).resolve()
     for line in Path(manifest).read_text().splitlines():
@@ -115,7 +137,9 @@ def environment(root, role, recipe):
             for wheel in sorted((HERE / 'wheels').glob('*.whl')):
                 run([HERE / 'uv', 'pip', 'install', '--python', python, '--no-deps', '--no-index', wheel])
     run([HERE / 'uv', 'pip', 'check', '--python', python])
-    asr_imports = 'import mlx.core, mlx_audio.stt, sounddevice, scipy, soynlp, soundfile' if recipe.get('asrBackend') == 'cohere_asr_v2' else 'import mlx.core, mlx_qwen3_asr, sounddevice, scipy, soynlp'
+    if recipe.get('asrBackend') != 'cohere_asr_v2':
+        raise ValueError(t('지원하지 않는 전사 엔진입니다.'))
+    asr_imports = 'import mlx.core, mlx_audio.stt, sounddevice, scipy, soynlp, soundfile'
     modules = asr_imports if role == 'asr' else 'import torch, torchaudio, pyannote.audio; assert torch.backends.mps.is_available(), "MPS unavailable"'
     run([python, '-c', modules])
     atomic_json(receipt, expected)
@@ -151,7 +175,7 @@ def download_models(recipe, interactive):
     from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
     result = {}
     # Check gated-model access before downloading the much larger public ASR model.
-    for kind in [k for k in ('community', 'asr', 'aligner') if k in recipe['models']]:
+    for kind in [k for k in ('community', 'asr') if k in recipe['models']]:
         spec = recipe['models'][kind]
         print(t('모델 준비: {repo}', repo=spec['repo']), flush=True)
         def download():
@@ -177,13 +201,12 @@ def model_health(runtime):
     """Serial offline model loads; a generated silent tensor is never played aloud."""
     offline = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true')
     run([runtime['python'], HERE / 'verify_models.py', 'asr', runtime['model']], env=offline)
-    if runtime.get('alignerModel'):
-        run([runtime['python'], HERE / 'verify_models.py', 'aligner', runtime['alignerModel']], env=offline)
     if runtime.get('communityPython') and runtime.get('communityModel'):
         run([runtime['communityPython'], HERE / 'verify_models.py', 'community', runtime['communityModel']], env=offline)
 
 def bundle_receipt(version, recipe, runtime):
-    return {'schemaVersion': 1, 'version': version, 'bundleVersion': recipe.get('bundleVersion', ''), 'recipe': recipe, 'runtime': runtime}
+    mode = 'full' if runtime.get('communityPython') else 'asr-only'
+    return {'schemaVersion': 1, 'version': version, 'bundleVersion': recipe.get('bundleVersion', ''), 'mode': mode, 'recipe': recipe, 'runtime': runtime}
 
 def finish(root, runtime, receipt):
     # Only a healthy full installation becomes discoverable by Obsidian.
@@ -191,11 +214,52 @@ def finish(root, runtime, receipt):
     atomic_json(root / 'installation.json', receipt)
     atomic_json(root / 'local-runtime.json', {'schemaVersion': 1, **runtime})
 
+def _strip_legacy_runtime(runtime):
+    cleaned = dict(runtime)
+    if cleaned.get('alignerModel') == '':
+        cleaned.pop('alignerModel', None)
+    return cleaned
+
+
+def update_existing(root, version, recipe):
+    """No dependency sync, authentication or downloads in the small updater."""
+    installed = json.loads((root / 'installation.json').read_text())
+    runtime = json.loads((root / 'local-runtime.json').read_text())
+    previous = installed['recipe']
+    if runtime.pop('schemaVersion',None) != 1 or _strip_legacy_runtime(installed['runtime']) != _strip_legacy_runtime(runtime):
+        raise ValueError('The active engine differs from the installation receipt')
+    runtime = _strip_legacy_runtime(runtime)
+    for key in ('id','python','asrBackend','mlxAudio'):
+        if previous.get(key) != recipe.get(key):
+            raise ValueError('Engine requirements changed: ' + key)
+    active = dict(recipe)
+    if not runtime.get('communityPython'):
+        active['models'] = {'asr': recipe['models']['asr']}
+    if previous['models'] != active['models']:
+        raise ValueError('Model requirements changed')
+    for role, key in [('asr','python'), ('community','communityPython')]:
+        if role == 'community' and not runtime.get(key):
+            continue
+        lock = digest(HERE / ('requirements-' + role + '.lock'))
+        folder = root / 'environments' / (recipe['id'] + '-' + lock[:12]) / role
+        receipt = json.loads((folder / 'local-meeting-environment.json').read_text())
+        if receipt != {'lock':lock,'python':recipe['python'],'role':role} or Path(runtime[key]) != folder/'bin/python':
+            raise ValueError('Environment changed: ' + role)
+    if tuple(map(int,installed['version'].split('.'))) > tuple(map(int,version.split('.'))):
+        raise ValueError('A newer engine is installed')
+    validate_compatibility(recipe, version)
+    model_health(runtime)
+    install_support(root, version)
+    atomic_json(root / 'installation.json', bundle_receipt(version,active,runtime))
+    atomic_json(root / 'local-runtime.json', {'schemaVersion': 1, **runtime})
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', type=Path, default=DEFAULT_ROOT)
     parser.add_argument('--phase', choices=['all', 'environments'], default='all')
     parser.add_argument('--non-interactive', action='store_true')
+    parser.add_argument('--update-only', action='store_true')
     parser.add_argument('--verify-only', action='store_true')
     parser.add_argument('--asr-only', action='store_true', help=t('화자 구분(Community-1) 없이 Cohere Transcribe 2 음성 인식만 설치합니다.'))
     args = parser.parse_args()
@@ -206,11 +270,16 @@ def main():
     os.environ.update(HF_HUB_DISABLE_TELEMETRY='1', PYANNOTE_METRICS_ENABLED='0', DO_NOT_TRACK='1', OTEL_SDK_DISABLED='true', UV_CACHE_DIR=str(root / 'cache/uv'))
     recipe = json.loads((HERE / 'recipe.json').read_text())
     version = json.loads((BUNDLE / 'support/support-version.json').read_text())['version']
+    validate_compatibility(recipe, version)
     with (root / '.setup.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError(t('다른 설치 작업이 진행 중입니다. 완료된 뒤 다시 실행하세요.')) from None
+        if args.update_only:
+            update_existing(root, version, recipe)
+            print(t('로컬 음성 엔진 설치가 완료되었습니다!'), flush=True)
+            return
         if args.verify_only:
             runtime = json.loads((root / 'local-runtime.json').read_text())
             install_support(root, version)
@@ -232,24 +301,10 @@ def main():
         # Hugging Face runs in the isolated ASR environment, which owns its dependencies.
         run([python, HERE / 'setup_runtime.py', '--download-models', recipe_file, models_file, '0' if args.non_interactive else '1'])
         models = json.loads(models_file.read_text())
-        if active_recipe['models']['asr'].get('prequantized'):
-            model_path = models['asr']
-        else:
-            output = root / 'models' / ('asr-' + active_recipe['models']['asr']['revision'][:12] + '-q8')
-            expected = {'sourceRevision': active_recipe['models']['asr']['revision'], 'bits': 8, 'converter': digest(support / 'tools/prepare_model.py')}
-            conversion = output / 'installer-conversion.json'
-            if not conversion.exists():
-                if output.exists():
-                    saved = json.loads((output / 'conversion.json').read_text())
-                    if saved.get('source_sha256') != digest(Path(models['asr']) / 'model.safetensors') or saved.get('bits') != 8:
-                        raise RuntimeError(t('기존 변환 모델이 다릅니다. 덮어쓰지 않았습니다: {path}', path=str(output)))
-                else:
-                    run([python, support / 'tools/prepare_model.py', '--source', models['asr'], '--output', output, '--bits', '8'])
-                atomic_json(conversion, expected)
-            elif json.loads(conversion.read_text()) != expected:
-                raise RuntimeError(t('기존 모델 변환 정보가 다릅니다. 덮어쓰지 않았습니다.'))
-            model_path = str(output)
-        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', ''), 'alignerModel': models.get('aligner', '')}
+        if not active_recipe['models']['asr'].get('prequantized'):
+            raise ValueError(t('사전 양자화된 Cohere Transcribe 2 모델이 필요합니다.'))
+        model_path = models['asr']
+        runtime = {'python': str(python), 'model': str(model_path), 'communityPython': community_python, 'communityModel': models.get('community', '')}
         print(t('[4/4] 네트워크 없이 모델 검사 및 연결 정보 저장'), flush=True)
         finish(root, runtime, bundle_receipt(version, active_recipe, runtime))
         print('\n============================================================', flush=True)
@@ -258,6 +313,7 @@ def main():
         print(t('다음 단계:'), flush=True)
         print(t('1. Obsidian 실행 → 설정(⌘,) → 커뮤니티 플러그인 → Local Meeting'), flush=True)
         print(t('2. [자동으로 다시 연결] 버튼 클릭'), flush=True)
+        print(t('참고: Cohere Transcribe 2 추론과 마이크 녹음 워커는 현재 Python 실행 환경이 필요하며, Swift 네이티브 호스트는 실험 단계입니다.'), flush=True)
         print(t('(회의록·녹음·기존 설정은 변경하지 않았습니다.)'), flush=True)
 
 if __name__ == '__main__':

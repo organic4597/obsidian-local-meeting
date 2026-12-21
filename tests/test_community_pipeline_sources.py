@@ -42,7 +42,7 @@ class SourcePipelineTest(unittest.TestCase):
             (root/'recording.wav').write_bytes(b'audio')
             (root/'pipeline.json').write_text(json.dumps({'sourceSeparated':True,'speakerCount':2,'speakerCountMode':'exact','remoteSpeakerCount':3,'remoteSpeakerCountMode':'exact'}))
             (Path(model)/'config.json').write_text('{}')
-            args=SimpleNamespace(community_python='python',community_model=model,speaker_count=2,speaker_count_mode='exact',aligner_model=None)
+            args=SimpleNamespace(community_python='python',community_model=model,speaker_count=2,speaker_count_mode='exact')
             with patch('stage_artifacts.StageArtifacts',FakeStages):
                 finalize(root,args,lambda event:None)
             self.assertEqual(captured['count'],0)

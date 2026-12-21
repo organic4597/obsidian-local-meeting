@@ -108,5 +108,7 @@
   "이전 회의에 확인되지 않은 음성 조각이 있습니다. 원본을 보존합니다.": "The previous meeting has unverified audio fragments. Preserving the original.",
   "재전사 후보 {completed}건 완료 · 남은 {pending}건 (이어서 처리로 계속)": "Retranscription candidates: {completed} completed · {pending} remaining (continue to resume)",
   "화자 특징 데이터가 너무 큽니다.": "Speaker feature data is too large.",
-  "전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.": "The transcript DB and exported file differ. Preserve the originals and verify."
+  "전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.": "The transcript DB and exported file differ. Preserve the originals and verify.",
+  "누락 의심 구간": "Possible missed speech",
+  "이웃 발언과 겹치거나 근거가 약함": "Overlaps neighboring speech or evidence is weak"
 }

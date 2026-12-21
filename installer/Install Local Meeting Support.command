@@ -94,6 +94,21 @@ if [ "$dry_run" -eq 1 ]; then
   esac
   exit 0
 fi
+if [ -f "$bundle/UPDATE-ONLY" ]; then
+  # Never invoke system Python or fetch an interpreter for an update.
+  target_root="$(cd "$target_root" 2>/dev/null && pwd -P || printf '%s' "$target_root")"
+  engine="$(/usr/bin/plutil -extract python raw -o - "$target_root/local-runtime.json" 2>/dev/null || true)"
+  case "$engine" in
+    "$target_root"/environments/*/asr/bin/python)
+      if [[ "$engine" != *"/../"* ]] && [ -x "$engine" ] &&
+        "$engine" -I "$bundle/installer/setup_runtime.py" --update-only "$@"; then
+        line 'Reopen Local Meeting settings and reconnect.' 'Local Meeting 설정에서 자동으로 다시 연결을 누르세요.'
+        exit 0
+      fi ;;
+  esac
+  line 'Use the full local-meeting-support ZIP from the same release.' '기존 환경을 재사용할 수 없습니다. 같은 릴리스의 local-meeting-support 전체 설치 ZIP을 실행하세요.' >&2
+  exit 1
+fi
 if [ "$non_interactive" -eq 0 ]; then
   printf '\n============================================================\n'
   line ' Obsidian Local Meeting — Local speech engine installer' ' Obsidian Local Meeting — 로컬 음성 엔진 설치기'
@@ -103,6 +118,17 @@ if [ "$non_interactive" -eq 0 ]; then
   line '• Safe: system Python, PATH, existing notes, and recordings are not touched.' '• 안전 보장: 시스템 Python·PATH·기존 회의록·녹음 파일은 건드리지 않습니다.'
   line '• If interrupted, run again to resume.' '• 중단해도 다시 실행하면 이어서 설치합니다.'
   printf '%s\n' '------------------------------------------------------------'
+fi
+if [ "$#" -eq 0 ] && [ -t 0 ]; then
+  line '1. Full installation with speaker detection (Hugging Face access required)' '1. 전체 설치 · 화자 구분 포함 (Hugging Face 인증 필요)'
+  line '2. Transcription only (no token needed)' '2. 전사만 설치 (인증 토큰 불필요)'
+  read -r -p "$(text 'Choose 1 or 2 [1]: ' '설치 방식 선택 1 또는 2 [기본 1] ')" choice
+  case "$choice" in
+    1|"") ;;
+    2) set -- --asr-only
+       line 'Turn off speaker detection in Local Meeting settings.' '설치 후 Local Meeting 설정에서 화자 구분 사용을 꺼주세요.' ;;
+    *) line 'Cancelled. Run again to choose an option.' '취소했습니다. 설치기를 다시 실행해 주세요.'; exit 1 ;;
+  esac
 fi
 if [ "$(/usr/bin/uname -s)" != "Darwin" ] || [ "$(/usr/bin/uname -m)" != "arm64" ]; then
   line 'This installer runs only on Apple Silicon Macs.' 'Apple Silicon Mac에서만 실행할 수 있습니다.' >&2; exit 1

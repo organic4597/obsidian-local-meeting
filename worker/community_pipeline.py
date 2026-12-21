@@ -4,9 +4,9 @@ from pathlib import Path
 from source_audio import valid_source_pair,source_digest
 
 try:
-    from .i18n import configure,is_supported,language_name,locale_directories,set_language,t
+    from .i18n import configure,is_supported,locale_directories,set_language,t
 except ImportError:
-    from i18n import configure,is_supported,language_name,locale_directories,set_language,t
+    from i18n import configure,is_supported,locale_directories,set_language,t
 
 def _remote_bounds(config):
     count=config.get('remoteSpeakerCount',0)
@@ -77,12 +77,8 @@ def finalize(root,args,emit):
         result=dict(data['event'])
         if data.get('features'):result['voiceFeaturesArtifact']=data['features']
         native_path=root/'native-alignment.json'
-        if config.get('workflow')=='text-then-community':
-            if native_path.exists():
-                from post_alignment import native_align
-                result['alignments']=stages.run('alignment',{'audio':audio,'transcript':digest_file(root/'transcript.json'),'turns':result['turns'],'native':digest_file(native_path)},lambda out,previous:native_align(root,result['turns']) or {},lambda values:all(not v.get('reviewRequired') for v in values.values()))
-            elif getattr(args,'aligner_model',None):
-                from post_alignment import align
-                result['alignments']=stages.run('alignment',{'audio':audio,'transcript':digest_file(root/'transcript.json'),'turns':result['turns'],'model':fingerprint(args.aligner_model,'alignment')},lambda out,previous:align(root,args.aligner_model,emit,result['turns'],out,previous,language=language_name(language)),lambda values:all(not v.get('reviewRequired') for v in values.values()))
+        if config.get('workflow')=='text-then-community' and native_path.exists():
+            from post_alignment import native_align
+            result['alignments']=stages.run('alignment',{'audio':audio,'transcript':digest_file(root/'transcript.json'),'turns':result['turns'],'native':digest_file(native_path)},lambda out,previous:native_align(root,result['turns']) or {},lambda values:all(not v.get('reviewRequired') for v in values.values()))
         result['applicationId']=hashlib.sha256(json.dumps({'passId':result['passId'],'alignments':result.get('alignments')},sort_keys=True).encode()).hexdigest()
         emit(result)

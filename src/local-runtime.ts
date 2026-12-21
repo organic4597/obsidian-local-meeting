@@ -7,11 +7,11 @@ import {randomUUID} from 'node:crypto';
 import {dirname,isAbsolute,join,basename} from 'node:path';
 import {atomicJson} from './session-registry';
 
-export const RUNTIME_KEYS=['python','model','communityPython','communityModel','alignerModel'] as const;
+export const RUNTIME_KEYS=['python','model','communityPython','communityModel'] as const;
 export type RuntimeKey=typeof RUNTIME_KEYS[number];
 export type LocalRuntime=Record<RuntimeKey,string>;
-export function runtimeLabels(locale:Locale=getLocale()):Record<RuntimeKey,string>{return {python:tLocale(locale,'음성 인식 실행 환경'),model:tLocale(locale,'음성 인식 모델'),communityPython:tLocale(locale,'화자 분석 실행 환경'),communityModel:tLocale(locale,'화자 분석 모델'),alignerModel:tLocale(locale,'대사 시간 정렬 모델')};}
-const SUPPORTED_ASR_TYPES=new Set(['cohere_asr_v2','qwen3_asr']);
+export function runtimeLabels(locale:Locale=getLocale()):Record<RuntimeKey,string>{return {python:tLocale(locale,'음성 인식 실행 환경'),model:tLocale(locale,'음성 인식 모델'),communityPython:tLocale(locale,'화자 분석 실행 환경'),communityModel:tLocale(locale,'화자 분석 모델')};}
+const SUPPORTED_ASR_TYPES=new Set(['cohere_asr_v2']);
 const file=(path:string)=>{try{return statSync(path).isFile();}catch{return false;}};
 function readModelType(path:unknown):string{
  if(typeof path!=='string'||!isAbsolute(path))return '';
@@ -37,7 +37,7 @@ export function validRuntimePath(key:RuntimeKey,path:unknown):path is string {
 export interface RuntimeRequirementOptions {diarizationEnabled?:boolean;}
 export function requiredRuntimeKeys(runtime:Partial<LocalRuntime>,options?:RuntimeRequirementOptions):RuntimeKey[]{
  if(options?.diarizationEnabled===false)return ['python','model'];
- return modelHasNativeAlignment(runtime.model)?['python','model','communityPython','communityModel']:[...RUNTIME_KEYS];
+ return ['python','model','communityPython','communityModel'];
 }
 export function missingRuntime(runtime:Partial<LocalRuntime>,options?:RuntimeRequirementOptions){return requiredRuntimeKeys(runtime,options).filter(key=>!validRuntimePath(key,runtime[key]));}
 async function readConfig(path:string):Promise<Partial<LocalRuntime>>{try{const value=jsonObject(await readFile(path,'utf8'));return Object.fromEntries(RUNTIME_KEYS.filter(key=>typeof value[key]==='string').map(key=>[key,value[key]]));}catch{return {};}}
@@ -50,11 +50,10 @@ export async function discoverRuntime(current:Partial<LocalRuntime>,pluginDirect
  const bases=new Set([managed,pluginDirectory]);
  for(const source of sources){
   for(const key of ['python','communityPython'] as const){const path=source[key];if(typeof path==='string'&&isAbsolute(path)&&basename(dirname(path))==='bin')bases.add(dirname(dirname(dirname(path))));}
-  for(const key of ['model','alignerModel'] as const){const path=source[key];if(typeof path==='string'&&isAbsolute(path)&&basename(dirname(path))==='models')bases.add(dirname(dirname(path)));}
+  for(const key of ['model'] as const){const path=source[key];if(typeof path==='string'&&isAbsolute(path)&&basename(dirname(path))==='models')bases.add(dirname(dirname(path)));}
  }
  for(const base of bases){
-  sources.push({python:join(base,'.venv/bin/python'),communityPython:join(base,'.venv-community/bin/python'),model:join(base,'models/cohere-transcribe-2.0-8bit'),communityModel:join(base,'models/community-1'),alignerModel:join(base,'models/forced-aligner')});
-  sources.push({model:join(base,'models/qwen3-asr-1.7b-ko-8bit')});
+  sources.push({python:join(base,'.venv/bin/python'),communityPython:join(base,'.venv-community/bin/python'),model:join(base,'models/cohere-transcribe-2.0-8bit'),communityModel:join(base,'models/community-1')});
  }
  // The gate-protected Community model may already be in the standard HF cache.
  const cache=join(home,'.cache/huggingface/hub/models--pyannote--speaker-diarization-community-1');
