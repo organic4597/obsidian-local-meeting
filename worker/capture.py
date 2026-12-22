@@ -29,13 +29,29 @@ class Capture:
         self.failed_block=None
         self.stop_lock=threading.Lock()
         self.recording=None
-        self.diagnostics={'device':t('준비 중'),'sampleRate':rate,'channels':1,'rmsDbfs':-120,'peakDbfs':-120,'clippedSamples':0,'samples':0,'inputErrors':0}
+        self.input_error_limit=5
+        self.input_error_window=10.0
+        self._input_error_times=[]
+        self._callback_samples=0
+        self.diagnostics={'device':t('준비 중'),'sampleRate':rate,'channels':1,'rmsDbfs':-120,'peakDbfs':-120,'clippedSamples':0,'samples':0,'inputErrors':0,'lastInputError':'','inputErrorRanges':[]}
 
     def callback(self, data, frames, timing, status):
         if status:
-            self.diagnostics['inputErrors']+=1
-            self.error=t('오디오 장치 데이터 손실: {status}',status=status)
-            self.stop_event.set()
+            now=time.monotonic()
+            count=self.diagnostics.get('inputErrors',0)+1
+            text=str(status)
+            start_ms=round(self._callback_samples*1000/self.rate)
+            end_ms=round((self._callback_samples+max(0,int(frames)))*1000/self.rate)
+            ranges=list(self.diagnostics.get('inputErrorRanges',[]))
+            if len(ranges)<50:
+                ranges.append({'startMs':start_ms,'endMs':end_ms,'status':text[:120]})
+            self.diagnostics={**self.diagnostics,'inputErrors':count,'lastInputError':text[:300],'inputErrorRanges':ranges}
+            self._input_error_times=[at for at in self._input_error_times if now-at<=self.input_error_window]
+            self._input_error_times.append(now)
+            if len(self._input_error_times)>=self.input_error_limit:
+                self.error=t('짧은 시간에 오디오 입력 오류가 반복되어 녹음을 중지했습니다: {status}',status=text)
+                self.stop_event.set()
+        self._callback_samples+=max(0,int(frames))
         block=bytes(data)
         try:
             self.blocks.put_nowait(block)

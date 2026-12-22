@@ -31,13 +31,22 @@ const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_MESSAGE_LENGTH = 4000;
 const MAX_STACK_LENGTH = 8000;
 
-/** Redact bearer tokens and API keys before persisting any log text. */
+/** Redact OAuth tokens, JWTs, bearer tokens and API keys before persisting log text. */
 export function redactLogText(text: string): string {
   return text
+    .replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b/g, 'eyJ[REDACTED_JWT]')
+    .replace(/((?:access|refresh|id)_?token["']?\s*[:=]\s*)(["'])([^"']*)\2/gi, '$1$2[REDACTED]$2')
+    .replace(/((?:access|refresh|id)_?token\s*[:=]\s*)([^"'\s,}&]+)/gi, '$1[REDACTED]')
+    .replace(/(authorization["']?\s*[:=]\s*)(["'])([^"']*)\2/gi, '$1$2[REDACTED]$2')
+    .replace(/(authorization["']?\s*[:=]\s*)([^\r\n,}]+)/gi, '$1[REDACTED]')
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, 'sk-[REDACTED]')
-    .replace(/\bhf_[A-Za-z0-9]{8,}\b/g, 'hf_[REDACTED]')
-    .replace(/(authorization["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]');
+    .replace(/\bhf_[A-Za-z0-9]{8,}\b/g, 'hf_[REDACTED]');
+}
+
+function redactContextValue(key:string,value:string):string{
+  const redacted=redactLogText(value);
+  return /token|secret|authorization|api[-_]?key|cookie/i.test(key)&&redacted===value?'[REDACTED]':redacted;
 }
 
 function clamp(text: string, max: number): string {
@@ -85,7 +94,7 @@ export class ErrorLogStore {
       ...(input.notePath ? {notePath: clamp(input.notePath, 400)} : {}),
       ...(input.state ? {state: clamp(input.state, 200)} : {}),
       ...(input.pluginVersion ? {pluginVersion: clamp(input.pluginVersion, 40)} : {}),
-      ...(input.context && Object.keys(input.context).length ? {context: input.context} : {}),
+      ...(input.context && Object.keys(input.context).length ? {context: Object.fromEntries(Object.entries(input.context).map(([key,value])=>[key,typeof value==='string'?redactContextValue(key,value):value]))} : {}),
     };
     const line = JSON.stringify(entry) + '\n';
     const work = this.chain.then(async () => {

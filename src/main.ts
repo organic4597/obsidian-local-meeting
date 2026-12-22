@@ -62,18 +62,22 @@ import {PostProcessQueue,PostprocessJob,resolvePostprocessPolicy} from './orches
 import {SilenceMonitor} from './audio-health';
 import {scanIncompleteSessions} from './recovery-scan';
 import {ErrorLogStore} from './error-log';
+import {handleExternalUri} from './external-uri';
+import {appendInputWarning,mergeInputErrorRanges,parseInputErrorRanges} from './audio-input-warning';
+import {migrateRecordingPrivacy} from './recording-privacy';
+import {normalizeRetentionDays,recordingSessionDirectory,removeRecordingAudio,selectExpiredSessions} from './recording-retention';
 import {DEFAULT_LOCALE,Locale,configureLocales,getLocale,intlLocale,isGeneratedSpeakerName,isLocale,setLocale as applyLocale,tLocale} from './i18n';
 
-interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;}
-const SUPPORT_REQUIRED=['worker/main.py','worker/dictionary.py','worker/recording.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json'] as const;
-const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:''};
+interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;recordingRetentionDays:number;deleteRecordingAfterProcessing:boolean;}
+const SUPPORT_REQUIRED=['worker/main.py','worker/dictionary.py','worker/recording.py','worker/privacy.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json'] as const;
+const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:'',recordingRetentionDays:0,deleteRecordingAfterProcessing:false};
 export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS)};
   meeting?:Meeting;
   bridge?:WorkerBridge;
   state=i18nT('대기'); pending=0; lag=0; error='';silenceWarning='';typingPaused=false;
   private silenceMonitor?:SilenceMonitor;
-  diagnostics:Record<string,unknown>={};private protocol=0;private dictionaryUpdates:Promise<unknown>=Promise.resolve();private persistFailed=false;
+  diagnostics:Record<string,unknown>={};private inputErrorNoticeShown=false;private protocol=0;private dictionaryUpdates:Promise<unknown>=Promise.resolve();private persistFailed=false;
   private ledgers=new Map<string,PostprocessLedger>();private registry?:SessionRegistry;private registryHome='';private errorLog?:ErrorLogStore;private summaryAudio?:SummaryAudio;private audioIndex?:SummaryAudioIndex;private reviewStore?:SummaryReviewStore;private reviewDirectory?:string;
   private postprocessQueue!:PostProcessQueue;private captureAsrSucceeded=false;private captureWorkerFailed=false;
   private activeWorkerStages=new Map<string,Set<string>>();private postprocessModalRefresh?:()=>void;private ribbonIcon?:HTMLElement;
@@ -96,7 +100,7 @@ export default class LocalMeeting extends Plugin {
   private overlayReview!:HTMLElement;
   private overlayDrag?:ReturnType<typeof attachOverlayDrag>;
   private popup!:HTMLElement;
-  private recordingMeetingId?:string;
+  private recordingMeetingId?:string;private deletingMeetingId?:string;
   private noteRefresh?:ReturnType<typeof setTimeout>;
   private persistTimer?:number;private checkpointTimer?:ReturnType<typeof setTimeout>;private candidatesStore?:CorrectionCandidates;private candidatesRoot='';private displayTrace=new PreviewDisplayTrace();
   async onload(){
@@ -114,6 +118,8 @@ export default class LocalMeeting extends Plugin {
     if(typeof this.settings.localLlmUrl!=='string'||!this.settings.localLlmUrl.trim())this.settings.localLlmUrl=DEFAULT_LOCAL_LLM_URL;
     if(typeof this.settings.localLlmModel!=='string')this.settings.localLlmModel='';
     if(typeof this.settings.voiceAutoThreshold!=='string')this.settings.voiceAutoThreshold='';if(typeof this.settings.voiceAutoMargin!=='string')this.settings.voiceAutoMargin='';
+    try{this.settings.recordingRetentionDays=normalizeRetentionDays(saved?.recordingRetentionDays??0);}catch{this.settings.recordingRetentionDays=0;}
+    this.settings.deleteRecordingAfterProcessing=saved?.deleteRecordingAfterProcessing===true;
     this.postprocessQueue=new PostProcessQueue({
       policy:()=>resolvePostprocessPolicy(this.settings.postprocessConcurrency,totalmem()),
       runRefine:(job,signal)=>this.runBackgroundRefine(job,signal),
@@ -159,23 +165,17 @@ export default class LocalMeeting extends Plugin {
     this.registerView(VIEW,leaf=>new MeetingView(leaf,this));
     this.registerObsidianProtocolHandler('local-meeting',params=>{
       void this.guard(async()=>{
-        if(params.op==='time'){await this.toggleTime();return;}
-        if(params.op==='minimize'){for(const leaf of this.app.workspace.getLeavesOfType(VIEW))leaf.detach();return;}
-        if(params.op==='calendar'){this.openCalendar();return;}
-        if(params.op==='ai'){new AIControlsModal(this.app,this).open();return;}
-        if(params.op==='dictionary'){new DictionaryModal(this.app,this).open();return;}
-        if(params.op==='review'){new ReviewModal(this.app,this).open();return;}
-        if(params.op==='controls'){await this.openControls();return;}
-        if(params.op==='stop'){this.stop();return;}
-        if(params.op==='recover'){await this.recover();return;}
-        // File tests require an existing note in the dedicated test folder.
-        // A URI can never select arbitrary audio, execute a command, or start a microphone.
-        if(params.op==='test' && params.note?.startsWith('Local Meeting Tests/') && !params.note.includes('..')){
-          const file=this.app.vault.getAbstractFileByPath(normalizePath(params.note));
-          if(!(file instanceof TFile)||file.extension!=='md')throw new Error(i18nT('테스트 노트가 없습니다.'));
-          await this.app.workspace.getLeaf(false).openFile(file);
-          await this.start(this.settings.testAudio);
-        }
+        // External callers may only navigate or change display state. In particular,
+        // obsidian://local-meeting?op=stop|recover|test cannot control recording.
+        await handleExternalUri(params,{
+          time:()=>this.toggleTime(),
+          minimize:()=>{for(const leaf of this.app.workspace.getLeavesOfType(VIEW))leaf.detach();},
+          calendar:()=>this.openCalendar(),
+          ai:()=>{new AIControlsModal(this.app,this).open();},
+          dictionary:()=>{new DictionaryModal(this.app,this).open();},
+          review:()=>{new ReviewModal(this.app,this).open();},
+          controls:()=>this.openControls(),
+        });
       });
     });
     this.settingsTab=new MeetingSettings(this.app,this);
@@ -183,7 +183,7 @@ export default class LocalMeeting extends Plugin {
     this.setupMissing=this.localBundleStatus.state==='missing';
     this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.refresh();this.activeSyncChain=this.activeSyncChain.then(()=>this.syncMeetingToActiveFile()).catch(e=>this.logError('active-sync',e,undefined,'warn'));}));
     this.registerEvent(this.app.workspace.on('layout-change',()=>this.refresh()));
-    this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();}).catch(error=>this.showError(String(error)));void this.checkBundleNotice();});
+    this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();await this.maintainRecordingStorage();}).catch(error=>this.showError(String(error)));void this.checkBundleNotice();});
     this.status=this.addStatusBarItem();this.createOverlay();this.refresh();
     this.registerEvent(this.app.workspace.on('editor-change',(editor,info)=>{
       const meeting=this.meeting;if(!meeting||info.file?.path!==meeting.note)return;
@@ -197,7 +197,7 @@ export default class LocalMeeting extends Plugin {
       const matches=(p?:string)=>Boolean(p&&(p===deletedPath||p.startsWith(deletedPath+'/')));
       this.editors.clearPreview(deletedPath);
       const m=this.meeting;
-      if(!m)return;
+      if(!m||this.deletingMeetingId===m.id)return;
       if(matches(m.note)){
         this.editors.clearPreview(m.note);
         const recording=Boolean(this.bridge&&!this.closing);
@@ -324,6 +324,86 @@ export default class LocalMeeting extends Plugin {
     const shell=desktopShell();shell.showItemInFolder(recording);
   }
 
+  async setRecordingRetentionDays(value:unknown){this.settings.recordingRetentionDays=normalizeRetentionDays(value);await this.saveData(this.settings);}
+  async setDeleteRecordingAfterProcessing(enabled:boolean){this.settings.deleteRecordingAfterProcessing=enabled===true;await this.saveData(this.settings);}
+
+  private async maintainRecordingStorage(){
+    const entries=Object.values(this.registry?.entries()??{});
+    const roots=[this.settings.storage,this.settings.qualityStorage,...entries.flatMap(entry=>[entry.directory,dirname(entry.directory)]),...(this.settings.lastSession?[dirname(this.settings.lastSession)]:[])].filter(isAbsolute);
+    try{await migrateRecordingPrivacy([...new Set(roots)]);}catch(error){this.logError('recording-privacy-migration',error,undefined,'warn');}
+    try{await this.applyRecordingRetention();}catch(error){this.logError('recording-retention',error,undefined,'warn');}
+  }
+
+  private async applyRecordingRetention(){
+    const days=normalizeRetentionDays(this.settings.recordingRetentionDays);
+    if(days<=0||!this.registry)return;
+    const candidates=[];
+    for(const [id,entry] of Object.entries(this.registry.entries())){
+      if(this.postprocessQueue?.isSessionQueued(id)||(this.bridge&&this.meeting?.id===id))continue;
+      try{
+        const saved=JSON.parse(await readFile(join(entry.directory,'meeting.json'),'utf8')) as Partial<Meeting>;
+        if(saved.id!==id||typeof saved.started!=='string')continue;
+        if(saved.presentation&&saved.presentation!=='document')continue;
+        if(saved.pipelineVersion===3&&saved.diarizationEnabled!==false&&!saved.speakerPassId)continue;
+        candidates.push({id,directory:entry.directory,startedMs:Date.parse(saved.started)});
+      }catch{/* Missing or damaged sessions are never deleted automatically. */}
+    }
+    let deleted=0;
+    for(const session of selectExpiredSessions(candidates,Date.now(),days)){
+      if(basename(session.directory)!==session.id)continue;
+      try{if(await removeRecordingAudio(dirname(session.directory),session.id))deleted++;}catch(error){this.logError('recording-retention',error,{sessionId:session.id},'warn');}
+    }
+    if(deleted)new Notice(i18nTf`보관 기간이 지난 녹음 ${deleted}건을 삭제했습니다. 회의록과 전사 기록은 유지됩니다.`,10000);
+  }
+
+  private async cleanupRecordingAfterProcessing(m:Meeting):Promise<boolean>{
+    if(!this.settings.deleteRecordingAfterProcessing)return false;
+    if(this.bridge&&this.recordingMeetingId===m.id)return false;
+    if(!m.presentation||m.presentation!=='document')return false;
+    if(m.diarizationEnabled!==false&&!m.speakerPassId)return false;
+    if(this.settings.aiAutoSummary&&(!m.aiSummary||m.aiSummary.stale))return false;
+    const queued=this.postprocessQueue?.snapshot();
+    if(queued?.pending.some(job=>job.sessionId===m.id)||queued?.pendingRescans.some(job=>job.sessionId===m.id))return false;
+    const directory=this.registry?await this.registry.directory(m.id):m.directory;
+    if(basename(directory)!==m.id)return false;
+    const removed=await removeRecordingAudio(dirname(directory),m.id);
+    if(removed){
+      this.logError('recording-auto-deleted',i18nT('설정에 따라 처리 완료 후 녹음을 삭제했습니다.'),{sessionId:m.id},'warn');
+      if(this.meeting?.id===m.id){this.state=i18nT('전사·정리 완료 · 녹음 삭제됨');this.refresh(true);}
+      new Notice(i18nT('전사와 정리가 끝나 녹음 파일을 삭제했습니다. 회의록과 전사 기록은 유지됩니다.'),10000);
+    }
+    return removed;
+  }
+
+  async deleteMeetingAndRecording(){
+    const m=this.meeting;
+    if(!m)throw new Error(i18nT('삭제할 회의가 없습니다.'));
+    if(this.bridge||this.summaryBusy||this.transitioning)throw new Error(i18nT('진행 중인 녹음과 처리가 끝난 뒤 삭제하세요.'));
+    if(this.postprocessQueue?.isSessionQueued(m.id))throw new Error(i18nT('이 회의의 백그라운드 후처리가 끝난 뒤 삭제하세요.'));
+    const directory=this.registry?await this.registry.directory(m.id):m.directory;
+    const session=await recordingSessionDirectory(dirname(directory),m.id);
+    const file=this.app.vault.getAbstractFileByPath(m.note);
+    const tasks:Promise<unknown>[]=[desktopShell().trashItem(session)];
+    if(file instanceof TFile)tasks.push(this.app.fileManager.trashFile(file));
+    this.deletingMeetingId=m.id;
+    try{await Promise.all(tasks);}finally{this.deletingMeetingId=undefined;}
+    await this.registry?.forget(m.id);
+    this.ledgers.delete(directory);
+    if(this.settings.lastSession===directory){this.settings.lastSession='';await this.saveData(this.settings);}
+    this.meeting=undefined;this.recordingMeetingId=undefined;this.refresh(true);
+  }
+
+  openDeleteMeetingDialog(){
+    const m=this.meeting;if(!m)return;
+    const modal=new Modal(this.app);modal.setTitle(i18nT('회의와 녹음 함께 삭제'));
+    modal.contentEl.createEl('p',{text:i18nTf`${m.note} 회의록과 녹음·전사 데이터를 삭제합니다. 회의록은 Obsidian의 삭제 설정을 따르고, 녹음 폴더는 macOS 휴지통으로 이동합니다. AI 정리 노트는 삭제하지 않습니다.`});
+    const actions=modal.contentEl.createDiv({cls:'lm-form-actions'});
+    actions.createEl('button',{text:i18nT('취소')}).addEventListener('click',()=>modal.close());
+    const remove=actions.createEl('button',{text:i18nT('함께 삭제'),cls:'mod-warning'});
+    remove.addEventListener('click',()=>{remove.disabled=true;void this.deleteMeetingAndRecording().then(()=>modal.close()).catch(error=>this.showError(error,'delete-meeting')).finally(()=>{remove.disabled=false;});});
+    modal.open();
+  }
+
   async toggleTime(){this.settings.showTime=!this.settings.showTime;await this.saveData(this.settings);this.writes=this.writes.then(async()=>{if(this.meeting)await this.renderSegments(this.meeting.segments.map(s=>s.id),'time');this.refresh(true);});await this.writes;new Notice(this.settings.showTime?i18nT('시간 표시 켬'):i18nT('시간 표시 끔'));}
   private async notifyIncompleteSessions(){
     if(!this.registry)return;
@@ -381,7 +461,7 @@ export default class LocalMeeting extends Plugin {
     }
     return {activeStages,queuedStages,hasLegacyPass:Boolean(meeting.speakerPassId)};
   }
-  async continuePostprocess(stage?:string,targetMeeting?:Meeting){if(this.bridge||this.summaryBusy||this.transitioning)throw new Error(i18nT('진행 중인 처리가 끝난 뒤 실행하세요.'));await this.writes;if(!targetMeeting)await this.syncMeetingToActiveFile().catch(()=>false);const m=targetMeeting??this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));if(this.postprocessQueue.isSessionQueued(m.id))throw new Error(i18nT('이 회의의 백그라운드 후처리가 진행 또는 대기 중입니다.'));if(this.registry)m.directory=await this.registry.directory(m.id);const ledger=await this.ledgerFor(m.directory).read();const diarizationReady=Boolean(m.speakerPassId)||m.diarizationEnabled===false;if(stage==='rescan'){this.meeting=m;this.launch(true,undefined,false,'rescan',m);return;}if(stage==='commit'&&diarizationReady&&m.presentation!=='document'){await this.finishPreview(m);return;}if(['ai','publish'].includes(stage??'')&&m.presentation==='document'){await this.generateSummaryFor(m,false);return;}if(diarizationReady&&m.presentation&&m.presentation!=='document'&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.finishPreview(m);return;}if(m.presentation==='document'&&diarizationReady&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){if(ledger.stages.ai?.status==='succeeded'&&ledger.stages.publish?.status==='succeeded'&&['failed','waiting_input','running'].includes(ledger.stages.rescan?.status??'')){this.meeting=m;this.launch(true,undefined,false,'rescan',m);return;}await this.generateSummaryFor(m,false);return;}await this.saveMeeting(m);this.meeting=m;this.launch(true,undefined,false,undefined,m);}
+  async continuePostprocess(stage?:string,targetMeeting?:Meeting){if(this.bridge||this.summaryBusy||this.transitioning)throw new Error(i18nT('진행 중인 처리가 끝난 뒤 실행하세요.'));await this.writes;if(!targetMeeting)await this.syncMeetingToActiveFile().catch(()=>false);const m=targetMeeting??this.meeting;if(!m)throw new Error(i18nT('회의가 없습니다.'));if(this.postprocessQueue.isSessionQueued(m.id))throw new Error(i18nT('이 회의의 백그라운드 후처리가 진행 또는 대기 중입니다.'));if(this.registry)m.directory=await this.registry.directory(m.id);const ledger=await this.ledgerFor(m.directory).read();const diarizationReady=Boolean(m.speakerPassId)||m.diarizationEnabled===false;if(stage==='rescan'){this.meeting=m;this.launch(true,undefined,false,'rescan',m);return;}if(stage==='commit'&&diarizationReady&&m.presentation!=='document'){await this.finishPreview(m);await this.cleanupRecordingAfterProcessing(m).catch(error=>this.logError('recording-auto-delete',error,{sessionId:m.id},'warn'));return;}if(['ai','publish'].includes(stage??'')&&m.presentation==='document'){await this.generateSummaryFor(m,false);await this.cleanupRecordingAfterProcessing(m).catch(error=>this.logError('recording-auto-delete',error,{sessionId:m.id},'warn'));return;}if(diarizationReady&&m.presentation&&m.presentation!=='document'&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){await this.finishPreview(m);return;}if(m.presentation==='document'&&diarizationReady&&!['diarization','alignment','asr'].some(k=>['failed','waiting_input','running'].includes(ledger.stages[k]?.status??''))){if(ledger.stages.ai?.status==='succeeded'&&ledger.stages.publish?.status==='succeeded'&&['failed','waiting_input','running'].includes(ledger.stages.rescan?.status??'')){this.meeting=m;this.launch(true,undefined,false,'rescan',m);return;}await this.generateSummaryFor(m,false);await this.cleanupRecordingAfterProcessing(m).catch(error=>this.logError('recording-auto-delete',error,{sessionId:m.id},'warn'));return;}await this.saveMeeting(m);this.meeting=m;this.launch(true,undefined,false,undefined,m);}
   async openPostprocess(){
     await this.syncMeetingToActiveFile().catch(()=>false);
     const meeting=this.meeting;if(!meeting)throw new Error(i18nT('회의가 없습니다.'));
@@ -613,7 +693,7 @@ export default class LocalMeeting extends Plugin {
     const captureOnly=!resume&&!refineOnly&&!retryStage&&meeting.pipelineVersion===3;
     this.error='';this.state=resume?i18nT('복구 중'):i18nT('녹음 시작 중');this.closing=refineOnly;
     this.recordingMeetingId=!resume&&!inputWav&&!refineOnly&&!retryStage?meeting.id:undefined;
-    this.protocol=0;this.diagnostics={};this.captureAsrSucceeded=false;this.captureWorkerFailed=false;
+    this.protocol=0;this.diagnostics={};this.inputErrorNoticeShown=false;this.captureAsrSucceeded=false;this.captureWorkerFailed=false;
     if(captureOnly)this.postprocessQueue.setCaptureActive(true);
     const bridge=new WorkerBridge(event=>{if(this.bridge===bridge)this.receive(event,meeting.id);},code=>{
       if(this.meeting?.id!==meeting.id||this.bridge!==bridge)return;
@@ -625,7 +705,7 @@ export default class LocalMeeting extends Plugin {
       if(captureOnly)this.postprocessQueue.setCaptureActive(false);
       this.state=!noteExists?i18nT('원본 노트 삭제됨 · 복원 가능'):shouldEnqueue?i18nT('녹음 종료 · 백그라운드 화자 분석 대기'):shouldCommitDirectly?i18nT('전사 확정 중'):i18nT('종료');
       this.refresh(true);
-      this.writes=this.writes.then(()=>this.saveMeeting(meeting)).catch(error=>this.showError(error,'save-after-stop'));
+      this.writes=this.writes.then(async()=>{await this.markInputWarnings(meeting).catch(error=>this.logError('input-warning',error,{sessionId:meeting.id},'warn'));await this.saveMeeting(meeting);}).catch(error=>this.showError(error,'save-after-stop'));
       if(!noteExists)return;
       if(shouldEnqueue){
         const snapshot:PostprocessJob={sessionId:meeting.id,directory:meeting.directory,notePath:meeting.note,speakerCount:meeting.speakerCount??this.settings.expectedSpeakers,speakerCountMode:meeting.speakerCountMode??this.settings.speakerCountMode,runRescan:true,runSummary:this.settings.aiAutoSummary};
@@ -636,6 +716,7 @@ export default class LocalMeeting extends Plugin {
         void this.writes.then(async()=>{
           await this.finishPreview(meeting);
           if((meeting.presentation as string)==='document'&&this.settings.aiAutoSummary&&!this.captureWorkerFailed)await this.generateSummaryFor(meeting,true);
+          await this.cleanupRecordingAfterProcessing(meeting).catch(error=>this.logError('recording-auto-delete',error,{sessionId:meeting.id},'warn'));
         }).catch(error=>this.showError(error,'direct-commit'));
         return;
       }
@@ -643,6 +724,7 @@ export default class LocalMeeting extends Plugin {
         if(this.meeting?.id===meeting.id&&!retryStage&&meeting.pipelineVersion===3&&!this.captureWorkerFailed){
           if(meeting.diarizationEnabled===false&&meeting.presentation&&meeting.presentation!=='document')await this.finishPreview(meeting);
           if((meeting.speakerPassId||meeting.diarizationEnabled===false)&&(meeting.presentation==='document'||!meeting.presentation)&&this.settings.aiAutoSummary)await this.generateSummaryFor(meeting,true);
+          await this.cleanupRecordingAfterProcessing(meeting).catch(error=>this.logError('recording-auto-delete',error,{sessionId:meeting.id},'warn'));
         }
       }).catch(error=>this.showError(error,'post-worker'));
     });
@@ -708,6 +790,9 @@ export default class LocalMeeting extends Plugin {
     if(job.runSummary&&this.settings.aiAutoSummary&&targetMeeting.pipelineVersion===3&&targetMeeting.speakerPassId&&targetMeeting.presentation==='document'){
       await this.generateSummaryFor(targetMeeting,true);
     }
+    // Rescan still needs the audio, so defer cleanup until that queued step finishes.
+    const completed=targetMeeting;
+    if(!job.runRescan)await this.cleanupRecordingAfterProcessing(completed).catch(error=>this.logError('recording-auto-delete',error,{sessionId:completed.id},'warn'));
   }
   private async runBackgroundRescan(job:PostprocessJob,signal:AbortSignal){
     if(signal.aborted)return;
@@ -741,16 +826,20 @@ export default class LocalMeeting extends Plugin {
         reject(error instanceof Error?error:new Error(String(error)));
       }
     });
-    if(signal.aborted||!candidateArtifact)return;
-    await this.reviewWrite(async()=>{
-      const meeting=await this.loadQueuedMeeting(job);
-      const data=jsonObject(await readFile(join(meeting.directory,candidateArtifact),'utf8'));
-      if(typeof data.candidateFile==='string'&&data.candidateFile.startsWith('postprocess/artifacts/')&&!data.candidateFile.split('/').includes('..')){
-        meeting.retranscriptionFiles=[...new Set([...(meeting.retranscriptionFiles??[]),data.candidateFile])];
-        await this.loadRetranscriptions(meeting);
-        await this.saveMeeting(meeting);
-      }
-    });
+    if(signal.aborted)return;
+    if(candidateArtifact){
+      await this.reviewWrite(async()=>{
+        const meeting=await this.loadQueuedMeeting(job);
+        const data=jsonObject(await readFile(join(meeting.directory,candidateArtifact),'utf8'));
+        if(typeof data.candidateFile==='string'&&data.candidateFile.startsWith('postprocess/artifacts/')&&!data.candidateFile.split('/').includes('..')){
+          meeting.retranscriptionFiles=[...new Set([...(meeting.retranscriptionFiles??[]),data.candidateFile])];
+          await this.loadRetranscriptions(meeting);
+          await this.saveMeeting(meeting);
+        }
+      });
+    }
+    const meeting=await this.loadQueuedMeeting(job).catch(()=>undefined);
+    if(meeting)await this.cleanupRecordingAfterProcessing(meeting).catch(error=>this.logError('recording-auto-delete',error,{sessionId:job.sessionId},'warn'));
   }
   private async applySpeakerRefinement(meeting:Meeting,event:SpeakerRefinement){
     if((meeting.refinementApplicationId??meeting.speakerPassId)===(event.applicationId??event.passId)){
@@ -803,7 +892,7 @@ export default class LocalMeeting extends Plugin {
     if(event.type==='capture_clock'){this.diagnostics={...this.diagnostics,samples:event.samples,sampleRate:event.rate,captureWallTimeMs:event.wallTimeMs};}
     if(event.type==='hello'){this.protocol=event.protocol;}
     if(event.type==='config_applied'){this.meeting.dictionaryRevision=event.revision;this.writes=this.writes.then(()=>this.saveMeeting()).catch(e=>this.showError(String(e)));}
-    if(event.type==='status'){if((event.state.includes(tLocale('ko','종료 후 화자'))||event.state.includes(tLocale('en','종료 후 화자'))))this.closing=true;this.state=event.state;this.pending=event.pending;this.lag=event.pendingAudioSeconds??event.lag;if(event.diagnostics){const old=Number(this.diagnostics.captureWallTimeMs??0);this.diagnostics={...this.diagnostics,...event.diagnostics,...(old>Number(event.diagnostics.captureWallTimeMs??0)?{samples:this.diagnostics.samples,sampleRate:this.diagnostics.sampleRate,captureWallTimeMs:old}:{})};const rms=Number(this.diagnostics.rmsDbfs);if(Number.isFinite(rms)&&rms>-50)this.displayTrace.markFirstVoiced(expectedSession);if(this.silenceMonitor&&!this.closing){const verdict=this.silenceMonitor.observe(this.diagnostics);if(verdict==='silent'){this.silenceWarning=this.silenceMonitor.warningMessage();new Notice(this.silenceWarning,12000);}else if(verdict==='recovered'){this.silenceWarning='';}}}}
+    if(event.type==='status'){const inputErrors=Number(event.diagnostics?.inputErrors??0),previousInputErrors=Number(this.diagnostics.inputErrors??0);if(inputErrors>previousInputErrors&&!this.inputErrorNoticeShown){this.inputErrorNoticeShown=true;new Notice(i18nT('오디오 입력 오류가 발생했지만 녹음은 계속합니다. 해당 구간은 노트에 확인 필요로 표시됩니다.'),10000);}const inputRanges=parseInputErrorRanges(event.diagnostics?.inputErrorRanges);if(inputRanges.length)this.meeting.inputErrorRanges=mergeInputErrorRanges(this.meeting.inputErrorRanges??[],inputRanges);if((event.state.includes(tLocale('ko','종료 후 화자'))||event.state.includes(tLocale('en','종료 후 화자'))))this.closing=true;this.state=event.state;this.pending=event.pending;this.lag=event.pendingAudioSeconds??event.lag;if(event.diagnostics){const old=Number(this.diagnostics.captureWallTimeMs??0);this.diagnostics={...this.diagnostics,...event.diagnostics,...(old>Number(event.diagnostics.captureWallTimeMs??0)?{samples:this.diagnostics.samples,sampleRate:this.diagnostics.sampleRate,captureWallTimeMs:old}:{})};const rms=Number(this.diagnostics.rmsDbfs);if(Number.isFinite(rms)&&rms>-50)this.displayTrace.markFirstVoiced(expectedSession);if(this.silenceMonitor&&!this.closing){const verdict=this.silenceMonitor.observe(this.diagnostics);if(verdict==='silent'){this.silenceWarning=this.silenceMonitor.warningMessage();new Notice(this.silenceWarning,12000);}else if(verdict==='recovered'){this.silenceWarning='';}}}}
     if(event.type==='ready'){if((this.meeting.pipelineVersion??0)>=2&&this.protocol!==2){this.showError(i18nT('워커 버전이 맞지 않습니다. 녹음을 중지합니다.'));this.stop();return;}this.state=i18nT('전사 준비 완료');}
     if(event.type==='speaker_refinement'){
       this.writes=this.writes.then(async()=>{
@@ -834,6 +923,22 @@ export default class LocalMeeting extends Plugin {
     // Earlier hash-named summaries can be linked reliably through this session's saved result files.
     try{for(const name of await readdir(meeting.directory)){const match=name.match(/^ai-summary-([a-f0-9]{64})-([a-f0-9]{8})\.json$/);if(!match)continue;const note=normalizePath(join(dirname(meeting.note),i18nTf`${basename(meeting.note,'.md')} - AI 정리 (${match[1]!.slice(0,8)} ${match[2]!.slice(0,4)}).md`));if(this.app.vault.getAbstractFileByPath(note) instanceof TFile)this.audioIndex?.register(note,meeting.id);}}catch{/* Missing optional metadata is handled by the caller. */}
     await this.audioIndex?.flush();
+  }
+  private async markInputWarnings(m:Meeting,ranges:readonly {startMs:number;endMs:number;status?:string}[]=m.inputErrorRanges??[]){
+    if(!ranges.length)return;
+    m.inputErrorRanges=mergeInputErrorRanges(m.inputErrorRanges??[],ranges);
+    const file=this.app.vault.getAbstractFileByPath(m.note);if(!(file instanceof TFile))return;
+    if(!await this.editors.ready(m.note))return;
+    const view=this.editors.find(m.note);
+    if(view){
+      const before=view.state.doc.toString(),after=appendInputWarning(before,m.inputErrorRanges);
+      if(after!==before){const change=textChange(before,after);if(change)this.editors.apply(view,ChangeSet.of(change,before.length));}
+      m.noteSnapshot=after;
+    }else{
+      let after='';
+      await this.app.vault.process(file,text=>{after=appendInputWarning(text,m.inputErrorRanges!);return after;});
+      m.noteSnapshot=after;
+    }
   }
   private async saveMeeting(meeting=this.meeting){
     if(!meeting)return;
@@ -881,7 +986,7 @@ export default class LocalMeeting extends Plugin {
       const current=this.editors.find(m.note);if(current){if(current.state.doc.toString()!==before)continue;this.editors.apply(current,plan.changes);}
       else {let applied=false;await this.app.vault.process(file,text=>{if(text!==before||this.editors.find(m.note))return text;applied=true;return plan.after;});if(!applied)continue;}
       m.rendered=plan.rendered;m.anchors=plan.anchors;m.noteSnapshot=plan.after;m.presentation='document';delete m.previewCommit;
-      this.editors.clearPreview(m.note);await this.saveMeeting(m);if(isCurrent())this.state=i18nT('전사 확정 완료');this.refresh(true);return;
+      this.editors.clearPreview(m.note);await this.markInputWarnings(m).catch(error=>this.logError('input-warning',error,{sessionId:m.id},'warn'));await this.saveMeeting(m);if(isCurrent())this.state=i18nT('전사 확정 완료');this.refresh(true);return;
     }
   }
   async updateSpeaker(id:string,name:string){
@@ -1018,6 +1123,7 @@ export default class LocalMeeting extends Plugin {
     this.removeCommand?.('start');this.addCommand({id:'start',name:i18nT('새 회의록 만들고 녹음 시작'),callback:()=>{void this.guard(()=>this.start());}});
     this.removeCommand?.('stop');this.addCommand({id:'stop',name:i18nT('녹음 중지 및 남은 전사 처리'),callback:()=>this.stop()});
     this.removeCommand?.('recordings');this.addCommand({id:'recordings',name:i18nT('현재 회의 녹음 파일 보기'),callback:()=>{void this.guard(()=>this.openRecordingFolder());}});
+    this.removeCommand?.('delete-meeting-recording');this.addCommand({id:'delete-meeting-recording',name:i18nT('현재 회의록과 녹음 함께 삭제'),callback:()=>this.openDeleteMeetingDialog()});
     this.removeCommand?.('number-unknown-speakers');this.addCommand({id:'number-unknown-speakers',name:i18nT('현재 회의의 미확정 음성 그룹에 화자 번호 표시'),callback:()=>{void this.guard(()=>this.numberUnknownSpeakers());}});
     this.removeCommand?.('recover');this.addCommand({id:'recover',name:i18nT('마지막 세션 복구 및 전사 재시도'),callback:()=>{void this.guard(()=>this.recover());}});
     this.removeCommand?.('test-audio');this.addCommand({id:'test-audio',name:i18nT('테스트 WAV를 현재 노트에 전사'),callback:()=>{void this.guard(()=>this.start(this.settings.testAudio));}});
@@ -1309,6 +1415,7 @@ export default class LocalMeeting extends Plugin {
     const m=this.meeting;
     if(!m||this.bridge&&m.id===this.meeting?.id){if(automatic)return;throw new Error(i18nT('회의 종료 후 화자 구분이 완료된 뒤 정리할 수 있습니다.'));}
     await this.generateSummaryFor(m,automatic);
+    await this.cleanupRecordingAfterProcessing(m).catch(error=>this.logError('recording-auto-delete',error,{sessionId:m.id},'warn'));
   }
   private async generateSummaryForStandaloneNote(notePath:string){
     await this.aiSkillWrites;

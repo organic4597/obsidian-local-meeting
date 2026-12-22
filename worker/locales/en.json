@@ -110,5 +110,6 @@
   "화자 특징 데이터가 너무 큽니다.": "Speaker feature data is too large.",
   "전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.": "The transcript DB and exported file differ. Preserve the originals and verify.",
   "누락 의심 구간": "Possible missed speech",
-  "이웃 발언과 겹치거나 근거가 약함": "Overlaps neighboring speech or evidence is weak"
+  "이웃 발언과 겹치거나 근거가 약함": "Overlaps neighboring speech or evidence is weak",
+  "짧은 시간에 오디오 입력 오류가 반복되어 녹음을 중지했습니다: {status}": "Recording stopped because audio input errors repeated in a short period: {status}"
 }

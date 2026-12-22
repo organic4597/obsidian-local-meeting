@@ -31,7 +31,11 @@ export interface MeetingSettingsHost extends Plugin, AIHost {
     postprocessConcurrency:PostprocessConcurrencyMode;
     transcriptStyle:TranscriptStyle;
     diarizationEnabled:boolean;
+    recordingRetentionDays:number;
+    deleteRecordingAfterProcessing:boolean;
   };
+  setRecordingRetentionDays(value:unknown):Promise<void>;
+  setDeleteRecordingAfterProcessing(enabled:boolean):Promise<void>;
   connectLocalRuntime():Promise<string[]>;
   openSupportInstall():void;
   openBundleInstall():void;
@@ -68,7 +72,20 @@ export class MeetingSettings extends PluginSettingTab {
       {type:'group',heading:i18nT('설치 및 연결'),items:[{name:i18nT('음성 처리 엔진'),aliases:['Python',i18nT('모델'),i18nT('설치')],desc:p.localBundleNeedsInstall?p.localBundleMessage:p.localRuntimeMissing.length?i18nTf`준비 필요: ${p.localRuntimeMissing.map(k=>runtimeLabels(p.settings.locale)[k as keyof LocalRuntime]??k).join(' · ')}. 별도 설치 도구를 실행한 뒤 다시 연결하세요.`:i18nT('설치된 로컬 엔진을 자동으로 연결했습니다.'),render:setting=>{if(p.localBundleNeedsInstall&&!p.installActionVisible)setting.addButton(button=>button.setButtonText(i18nT('설치·업데이트 안내')).onClick(()=>p.openBundleInstall()));setting.addButton(button=>button.setButtonText(i18nT('자동으로 다시 연결')).setDisabled(!!p.bridge||p.isAIProcessing).onClick(async()=>{button.setDisabled(true);try{await p.connectLocalRuntime();this.update();new Notice(p.localBundleMessage||i18nT('로컬 엔진을 자동으로 연결했습니다.'));}catch(error){new Notice(String(error));button.setDisabled(false);}}));}}]},
       {type:'group',heading:i18nT('저장 위치'),items:[
         {name:i18nT('회의록 기본 폴더'),desc:i18nT('폴더를 단계별로 선택하거나 Tab으로 완성하세요. 새 회의 원문과 AI 정리는 YYYY-MM-DD 폴더에 저장합니다.'),render:folder('meetingFolder')},
-        {name:i18nT('회의 오디오 저장 폴더'),desc:i18nT('새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.'),render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}}
+        {name:i18nT('회의 오디오 저장 폴더'),desc:i18nT('새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.'),render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}},
+        {name:i18nT('녹음 자동 삭제 기간'),desc:i18nT('앱을 시작할 때 이 기간이 지난 완료 회의의 녹음 파일만 삭제합니다. 회의록·전사·AI 정리는 유지됩니다. 0일은 자동 삭제 안 함입니다.'),render:setting=>{
+          setting.addText(input=>{
+            input.inputEl.type='number';input.inputEl.min='0';input.inputEl.max='3650';input.inputEl.step='1';
+            input.setValue(String(p.settings.recordingRetentionDays));
+            const save=async()=>{
+              try{await p.setRecordingRetentionDays(input.inputEl.value);input.setValue(String(p.settings.recordingRetentionDays));}
+              catch(error){input.setValue(String(p.settings.recordingRetentionDays));new Notice(String(error));}
+            };
+            input.inputEl.addEventListener('blur',()=>void save());
+            input.inputEl.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();input.inputEl.blur();}});
+          });
+        }},
+        {name:i18nT('전사·정리 완료 후 녹음 삭제'),desc:i18nT('전사와 화자 처리, AI 정리까지 성공하면 원본 녹음과 소스 오디오를 삭제합니다. 삭제 후에는 원음 재생·재전사·화자 재분석을 할 수 없습니다.'),render:setting=>{setting.addToggle(toggle=>toggle.setValue(p.settings.deleteRecordingAfterProcessing).onChange(async enabled=>{try{await p.setDeleteRecordingAfterProcessing(enabled);if(enabled)new Notice(i18nT('이후 처리가 끝난 회의의 녹음 파일을 자동 삭제합니다.'),8000);}catch(error){toggle.setValue(p.settings.deleteRecordingAfterProcessing);new Notice(String(error));}}));}}
       ]},
       {type:'group',heading:i18nT('전사'),items:[
         {name:i18nT('화자 구분 사용 (기본값)'),desc:i18nT('끄면 Community-1 화자 분석을 건너뛰고 전사 확정 직후 바로 요약합니다. 녹음 원본은 보존되므로 나중에 화자 재분석할 수 있으며, 새 회의 시작 창에서도 회의마다 바꿀 수 있습니다.'),render:setting=>{setting.addToggle(t=>t.setValue(p.settings.diarizationEnabled).onChange(async enabled=>{const prior=p.settings.diarizationEnabled;p.settings.diarizationEnabled=enabled;try{await p.saveData(p.settings);await p.connectLocalRuntime();this.update();}catch(error){p.settings.diarizationEnabled=prior;t.setValue(prior);new Notice(String(error));}}));}},

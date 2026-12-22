@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local STT and Community-1 worker. stdin commands / stdout JSONL events."""
 import os
+os.umask(0o077)
 os.environ.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1')
 import argparse,json,sys,threading
 from pathlib import Path
@@ -19,6 +20,11 @@ def emit(event):
 def main(args):
     locale_dirs=getattr(args,'locale_dir',None)
     if locale_dirs:configure(locale_dirs)
+    try:
+        from privacy import secure_session_tree
+    except ImportError:
+        from .privacy import secure_session_tree
+    secure_session_tree(Path(args.session))
     if getattr(args,'retry_stage',None)=='rescan':
         emit({'type':'hello','session':Path(args.session).name,'protocol':2,'features':['postprocess']})
         from postprocess_rescan import run

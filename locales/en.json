@@ -1633,7 +1633,30 @@
     "macOS 보안 경고가 뜨면 시스템 설정 → 개인정보 보호 및 보안에서 이 공식 릴리스 파일인지 확인한 뒤 열기를 선택하세요. 플러그인이 파일을 자동으로 내려받거나 실행하지는 않습니다.": "If macOS shows a security warning, confirm this file is from the official release under System Settings → Privacy & Security and choose Open Anyway. The plugin never downloads or runs installer files automatically.",
     "3단계 · 자동 연결 확인": "Step 3 · Verify connection",
     "설치가 끝나고 Obsidian으로 돌아오면 자동으로 감지해 연결합니다. 아래 버튼으로 바로 확인할 수도 있습니다.": "When you return to Obsidian after installation, the plugin detects and connects automatically. You can also click below.",
-    "확인 중…": "Checking…"
+    "확인 중…": "Checking…",
+    "녹음 자동 삭제 기간": "Recording auto-delete period",
+    "녹음 자동 삭제 기간은 0~3650일 사이 정수여야 합니다.": "Recording auto-delete period must be an integer between 0 and 3650 days.",
+    "보관 기간이 지난 녹음 {0}건을 삭제했습니다. 회의록과 전사 기록은 유지됩니다.": "Deleted {0} recording(s) past the retention period. Meeting notes and transcripts were kept.",
+    "삭제할 회의 녹음 경로가 올바르지 않습니다.": "The recording path to delete is invalid.",
+    "삭제할 회의가 없습니다.": "No meeting to delete.",
+    "설정에 따라 처리 완료 후 녹음을 삭제했습니다.": "Recording deleted after processing according to your settings.",
+    "아래 구간은 오디오 입력 오류로 원음이 끊겼을 수 있습니다. 재생해 확인해 주세요.": "The following ranges may have lost audio because of input errors. Play them to check.",
+    "앱을 시작할 때 이 기간이 지난 완료 회의의 녹음 파일만 삭제합니다. 회의록·전사·AI 정리는 유지됩니다. 0일은 자동 삭제 안 함입니다.": "On startup, delete only audio files for completed meetings older than this period. Meeting notes, transcripts, and AI summaries are kept. 0 disables automatic deletion.",
+    "오디오 입력 오류": "Audio input error",
+    "오디오 입력 오류가 발생했지만 녹음은 계속합니다. 해당 구간은 노트에 확인 필요로 표시됩니다.": "Audio input errors occurred, but recording continues. The affected ranges will be marked for review in the note.",
+    "외 {count}개": "and {count} more",
+    "이 회의의 백그라운드 후처리가 끝난 뒤 삭제하세요.": "Delete after this meeting's background processing finishes.",
+    "이후 처리가 끝난 회의의 녹음 파일을 자동 삭제합니다.": "Recordings will be deleted automatically after future processing finishes.",
+    "전사·정리 완료 · 녹음 삭제됨": "Transcription and summary complete · recording deleted",
+    "전사·정리 완료 후 녹음 삭제": "Delete recording after transcription and summary",
+    "전사와 정리가 끝나 녹음 파일을 삭제했습니다. 회의록과 전사 기록은 유지됩니다.": "Transcription and summary finished, so the recording was deleted. Meeting notes and transcripts were kept.",
+    "전사와 화자 처리, AI 정리까지 성공하면 원본 녹음과 소스 오디오를 삭제합니다. 삭제 후에는 원음 재생·재전사·화자 재분석을 할 수 없습니다.": "After transcription, speaker processing, and AI summary succeed, delete the original recording and source audio. You cannot play, retranscribe, or reanalyze speakers after deletion.",
+    "진행 중인 녹음과 처리가 끝난 뒤 삭제하세요.": "Delete after ongoing recording and processing finish.",
+    "함께 삭제": "Delete together",
+    "현재 회의록과 녹음 함께 삭제": "Delete current meeting note and recording together",
+    "회의 녹음 폴더가 아니거나 심볼릭 링크입니다.": "The recording folder is not a meeting folder or is a symbolic link.",
+    "회의와 녹음 함께 삭제": "Delete meeting and recording together",
+    "{0} 회의록과 녹음·전사 데이터를 삭제합니다. 회의록은 Obsidian의 삭제 설정을 따르고, 녹음 폴더는 macOS 휴지통으로 이동합니다. AI 정리 노트는 삭제하지 않습니다.": "{0} and its recording/transcript data will be deleted. The note follows your Obsidian deletion preference; the recording folder moves to the macOS Trash. AI summary notes are not deleted."
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",
@@ -1747,7 +1770,8 @@
     "화자 특징 데이터가 너무 큽니다.": "Speaker feature data is too large.",
     "전사 DB와 내보낸 파일이 다릅니다. 원본을 보존하고 확인이 필요합니다.": "The transcript DB and exported file differ. Preserve the originals and verify.",
     "누락 의심 구간": "Possible missed speech",
-    "이웃 발언과 겹치거나 근거가 약함": "Overlaps neighboring speech or evidence is weak"
+    "이웃 발언과 겹치거나 근거가 약함": "Overlaps neighboring speech or evidence is weak",
+    "짧은 시간에 오디오 입력 오류가 반복되어 녹음을 중지했습니다: {status}": "Recording stopped because audio input errors repeated in a short period: {status}"
   },
   "installer": {
     "파일 검증 실패: {path}": "File verification failed: {path}",

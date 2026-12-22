@@ -54,6 +54,7 @@ export interface MeetingViewHost extends AIHost, QualityHost {
   deleteParticipant(id:string,target:string):Promise<void>;
   restoreRemovedGroups():Promise<void>;
   openRecordingFolder():Promise<void>;
+  openDeleteMeetingDialog():void;
   recover():Promise<void>;
   reanalyseSpeakers():Promise<void>;
   voiceProfiles():VoiceProfiles;
@@ -353,6 +354,9 @@ export class MeetingView extends ItemView {
     const refine=advanced.createEl('button',{text:i18nT('종료 후 화자 재분석')});
     refine.disabled=!!p.bridge||!meeting;
     refine.addEventListener('click',()=>{void p.guard(()=>p.reanalyseSpeakers());});
+    const remove=advanced.createEl('button',{text:i18nT('회의와 녹음 함께 삭제'),cls:'mod-warning'});
+    remove.disabled=!meeting||!!p.bridge;
+    remove.addEventListener('click',()=>p.openDeleteMeetingDialog());
     if(meeting?.speakerRefinement)advanced.createEl('p',{text:meeting.speakerRefinement.warning||speakerProcessingSummary(meeting),cls:'lm-hint'});
     advanced.createEl('p',{text:i18nT('설정 → 단축키에서 “Local Meeting”을 검색해 녹음·상세 보기·시간 표시·캘린더 단축키를 지정하세요.'),cls:'lm-shortcuts',attr:{style:'white-space:pre-line'}});
     const nav=container.createDiv({cls:'lm-panel-navigation'});
