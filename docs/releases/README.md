@@ -6,6 +6,8 @@ Git 커밋 및 검증 기록을 기준으로 소급 작성했습니다. [GitHub 
 
 0.16.0부터는 GitHub Release를 원본으로 링크합니다.
 
+- [0.24.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.24.0) — 녹음 보존 안전장치, 보관·삭제 정책, 외부 URI·로그 개인정보 보호
+- [0.23.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.23.0) — 통합 설치기와 Obsidian 온보딩, P2 스트리밍 후보·검증
 - [0.22.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.22.0) — ASR·화자 분석 번들 설치/업데이트 감지 팝업과 릴리스 매니페스트
 - [0.21.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.21.1) — 구버전 지원 패키지 업데이트 안내와 설치 안내 버튼
 - [0.21.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.21.0) — 런타임 번역 파일 자동 발견과 언어 확장 기반

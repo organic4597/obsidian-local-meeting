@@ -60,7 +60,8 @@ export class ProcessSupervisor {
     const graceMs=options.killGraceMs??3000;
     return new Promise<RunProcessResult>((resolve,reject)=>{
       const child=this.spawn(options.command,options.args,options.env);
-      let stdout='',stderr='',stdoutBytes=0,settled=false;
+      let stdout='',stdoutBytes=0,settled=false;
+      let diagnostics=Buffer.alloc(0);
       const finish=(error?:Error,result?:RunProcessResult)=>{
         if(settled)return;
         settled=true;
@@ -78,19 +79,27 @@ export class ProcessSupervisor {
       child.stdin.on('error',error=>{
         if((error as NodeJS.ErrnoException).code!=='EPIPE')finish(error);
       });
-      child.stdout.on('data',(chunk:Buffer)=>{
-        stdoutBytes+=chunk.length;
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data',(chunk:string)=>{
+        if(settled)return;
+        stdoutBytes+=Buffer.byteLength(chunk);
         if(stdoutBytes>maxStdout){
           terminateProcess(child,graceMs);
           finish(new Error(options.overflowMessage??i18nT('하위 프로세스 출력이 너무 큽니다.')));
           return;
         }
-        stdout+=chunk.toString();
+        stdout+=chunk;
       });
       child.stderr.on('data',(chunk:Buffer)=>{
-        stderr=(stderr+chunk.toString()).slice(-maxStderr);
+        if(settled||maxStderr<=0)return;
+        // Keep the raw tail until close so a character can span multiple writes.
+        diagnostics=Buffer.concat([diagnostics,chunk.subarray(-maxStderr)]).subarray(-maxStderr);
       });
       child.on('close',(code,signal)=>{
+        // The byte limit may have cut through the first character in the tail.
+        let start=0;
+        while(start<diagnostics.length&&(diagnostics[start]!&0xc0)===0x80)start++;
+        const stderr=diagnostics.toString('utf8',start);
         finish(undefined,{code,signal,stdout,stderr});
       });
 

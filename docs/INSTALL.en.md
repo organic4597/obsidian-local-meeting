@@ -2,7 +2,7 @@
 
 [한국어](INSTALL.ko.md) · [Overview](../README.en.md)
 
-**0.23.0 preview.** The store screenshots show 0.22.0. For the published plugin, follow the [stable guide](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.en.md).
+**0.24.0** · The store screenshots show 0.22.0. The setup screens below show 0.23.0.
 
 Use Obsidian desktop 1.13.0 or later on an Apple Silicon Mac with macOS 15 or later and at least 16 GB of memory. Allow about 3 GB for transcription or 4.5 GB with speaker detection, plus space for recordings. Setup prepares Python and models once. Recording, notes and review stay in Obsidian.
 

@@ -2,7 +2,7 @@
 
 Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간으로 받아쓰는 플러그인입니다.
 
-**[공식 홈페이지](https://organic4597.github.io/obsidian-local-meeting/?lang=ko) · [10초 시연](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#demo) · [다운로드](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.ko.md) · [English](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md)**
+**[공식 홈페이지](https://organic4597.github.io/obsidian-local-meeting/?lang=ko) · [10초 시연](https://organic4597.github.io/obsidian-local-meeting/?lang=ko#demo) · [다운로드](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [설치 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [English](https://github.com/organic4597/obsidian-local-meeting/blob/main/README.en.md)**
 
 [![Local Meeting 공식 홈페이지 열기](https://raw.githubusercontent.com/organic4597/obsidian-local-meeting/main/docs/images/home-ko.png)](https://organic4597.github.io/obsidian-local-meeting/?lang=ko)
 
@@ -16,7 +16,7 @@ Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간�
 
 ## 처음 설치하기
 
-**0.23.0 개발판** · [화면으로 보는 설치 방법](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.ko.md)
+**0.24.0** · [화면으로 보는 설치 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md)
 
 ### 1. 플러그인 켜기
 
@@ -36,7 +36,7 @@ Obsidian의 **설정 → Local Meeting → 음성 엔진 설치하기**에서 �
 
 자동 연결이 되지 않으면 **설정 → Local Meeting → 자동으로 다시 연결**을 누르세요.
 
-[수동 설치와 화자 구분 없이 시작하는 방법](https://github.com/organic4597/obsidian-local-meeting/blob/Optimization-MAC/docs/INSTALL.ko.md) · [연결 문제 해결](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/LOCAL-RUNTIME.ko.md)
+[수동 설치와 화자 구분 없이 시작하는 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md) · [연결 문제 해결](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/LOCAL-RUNTIME.ko.md)
 
 ## 첫 회의 기록하기
 
@@ -73,6 +73,6 @@ AI 정리를 켜면 결정 사항, 할 일, 일정과 용어 후보를 검토할
 
 단축키는 **설정 → 단축키**에서 Local Meeting을 검색해 지정하세요. [문제 신고](https://github.com/organic4597/obsidian-local-meeting/issues) 시 회의 내용, 녹음 파일, 인증 토큰은 제외해 주세요.
 
-[버전별 변경 사항](https://github.com/organic4597/obsidian-local-meeting/releases) · [개발 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/DEVELOPMENT.md) · [기여 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/CONTRIBUTING.md) · [보안 제보](https://github.com/organic4597/obsidian-local-meeting/blob/main/SECURITY.md)
+[버전별 변경 사항](https://github.com/organic4597/obsidian-local-meeting/releases) · [아키텍처](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/ARCHITECTURE.ko.md) · [개발 안내](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/DEVELOPMENT.md) · [기여 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/CONTRIBUTING.md) · [보안 제보](https://github.com/organic4597/obsidian-local-meeting/blob/main/SECURITY.md)
 
 플러그인 코드는 [MIT 라이선스](https://github.com/organic4597/obsidian-local-meeting/blob/main/LICENSE)로 배포합니다. [AI 지침](https://github.com/organic4597/obsidian-local-meeting/blob/main/skills/README.ko.md), [외부 구성 요소](https://github.com/organic4597/obsidian-local-meeting/blob/main/third-party/README.md), 음성 모델에는 각 제공자의 이용 조건이 적용됩니다.

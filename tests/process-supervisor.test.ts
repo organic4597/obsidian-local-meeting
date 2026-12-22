@@ -17,6 +17,32 @@ describe('ProcessSupervisor',()=>{
     assert.equal(sup.activeCount,0);
   });
 
+  it('preserves split UTF-8 in JSON and diagnostics at the byte limit',async()=>{
+    const json=JSON.stringify({term:'한글🎙'});
+    const script=[
+      'import os,sys,time',
+      'data=sys.argv[1].encode("utf-8")',
+      'for byte in data:',
+      '    os.write(1,bytes([byte]))',
+      '    os.write(2,bytes([byte]))',
+      '    time.sleep(0.01)'
+    ].join('\n');
+    const result=await new ProcessSupervisor().run({
+      command:'python3',args:['-c',script,json],timeoutMs:5000,
+      maxStdoutBytes:Buffer.byteLength(json),maxStderrBytes:Buffer.byteLength(json)
+    });
+    assert.deepEqual(JSON.parse(result.stdout),{term:'한글🎙'});
+    assert.equal(result.stderr,json);
+  });
+
+  it('counts UTF-8 bytes and drops an incomplete leading character from the diagnostic tail',async()=>{
+    const sup=new ProcessSupervisor();
+    const opts={command:'python3',args:['-c','import sys; sys.stdout.write("한글"); sys.stderr.write("한글")'],timeoutMs:5000};
+    assert.equal((await sup.run({...opts,maxStderrBytes:5})).stderr,'글');
+    assert.equal((await sup.run({...opts,maxStderrBytes:0})).stderr,'');
+    await assert.rejects(sup.run({...opts,maxStdoutBytes:5,overflowMessage:'too large'}),/too large/);
+  });
+
   it('escalates from SIGTERM to SIGKILL when a timed-out child ignores SIGTERM',async()=>{
     const sup=new ProcessSupervisor();
     const started=Date.now();
