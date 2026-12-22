@@ -1636,12 +1636,10 @@
     "확인 중…": "Checking…",
     "녹음 자동 삭제 기간": "Recording auto-delete period",
     "녹음 자동 삭제 기간은 0~3650일 사이 정수여야 합니다.": "Recording auto-delete period must be an integer between 0 and 3650 days.",
-    "보관 기간이 지난 녹음 {0}건을 삭제했습니다. 회의록과 전사 기록은 유지됩니다.": "Deleted {0} recording(s) past the retention period. Meeting notes and transcripts were kept.",
     "삭제할 회의 녹음 경로가 올바르지 않습니다.": "The recording path to delete is invalid.",
     "삭제할 회의가 없습니다.": "No meeting to delete.",
     "설정에 따라 처리 완료 후 녹음을 삭제했습니다.": "Recording deleted after processing according to your settings.",
     "아래 구간은 오디오 입력 오류로 원음이 끊겼을 수 있습니다. 재생해 확인해 주세요.": "The following ranges may have lost audio because of input errors. Play them to check.",
-    "앱을 시작할 때 이 기간이 지난 완료 회의의 녹음 파일만 삭제합니다. 회의록·전사·AI 정리는 유지됩니다. 0일은 자동 삭제 안 함입니다.": "On startup, delete only audio files for completed meetings older than this period. Meeting notes, transcripts, and AI summaries are kept. 0 disables automatic deletion.",
     "오디오 입력 오류": "Audio input error",
     "오디오 입력 오류가 발생했지만 녹음은 계속합니다. 해당 구간은 노트에 확인 필요로 표시됩니다.": "Audio input errors occurred, but recording continues. The affected ranges will be marked for review in the note.",
     "외 {count}개": "and {count} more",
@@ -1656,7 +1654,14 @@
     "현재 회의록과 녹음 함께 삭제": "Delete current meeting note and recording together",
     "회의 녹음 폴더가 아니거나 심볼릭 링크입니다.": "The recording folder is not a meeting folder or is a symbolic link.",
     "회의와 녹음 함께 삭제": "Delete meeting and recording together",
-    "{0} 회의록과 녹음·전사 데이터를 삭제합니다. 회의록은 Obsidian의 삭제 설정을 따르고, 녹음 폴더는 macOS 휴지통으로 이동합니다. AI 정리 노트는 삭제하지 않습니다.": "{0} and its recording/transcript data will be deleted. The note follows your Obsidian deletion preference; the recording folder moves to the macOS Trash. AI summary notes are not deleted."
+    "{0} 회의록과 녹음·전사 데이터를 삭제합니다. 회의록은 Obsidian의 삭제 설정을 따르고, 녹음 폴더는 macOS 휴지통으로 이동합니다. AI 정리 노트는 삭제하지 않습니다.": "{0} and its recording/transcript data will be deleted. The note follows your Obsidian deletion preference; the recording folder moves to the macOS Trash. AI summary notes are not deleted.",
+    "앱 시작 때와 실행 중 하루 한 번, 이 기간이 지난 완료 회의의 녹음 파일만 macOS 휴지통으로 이동합니다. 회의록·전사·AI 정리는 유지됩니다. 처음 설정할 때 삭제 예정 건수를 확인합니다. 0일은 자동 삭제 안 함입니다.": "On startup and once a day while running, move audio files for completed meetings older than this period to the macOS Trash. Meeting notes, transcripts, and AI summaries are kept. You will see how many recordings are due when first configuring this. 0 disables automatic deletion.",
+    "녹음 자동 삭제 확인": "Confirm automatic recording deletion",
+    "보관 기간을 {0}일로 설정하면 다음 정리 때 완료된 회의 {1}개의 녹음 파일(약 {2})이 macOS 휴지통으로 이동합니다. 지금 바로 삭제하지는 않습니다.": "With a {0}-day retention period, audio for {1} completed meeting(s) (about {2}) will move to the macOS Trash at the next cleanup. Nothing is deleted immediately.",
+    "설정 저장": "Save settings",
+    "녹음 자동 삭제 기간이 아직 확인되지 않았습니다. 설정에서 기간을 다시 저장해 주세요.": "The recording retention period has not been confirmed yet. Save the period again in Settings.",
+    "보관 기간이 지난 녹음 {0}건을 macOS 휴지통으로 이동했습니다. 회의록과 전사 기록은 유지됩니다.": "Moved {0} recording(s) past the retention period to the macOS Trash. Meeting notes and transcripts were kept.",
+    "녹음 폴더는 휴지통으로 이동했지만 회의록 삭제에 실패했습니다: {0}": "The recording folder moved to the Trash, but deleting the meeting note failed: {0}"
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",

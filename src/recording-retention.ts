@@ -4,6 +4,8 @@ import {t as i18nT} from './i18n';
 import {validSession} from './summary-playback';
 
 export interface RetentionSession {id:string;directory:string;startedMs?:number;}
+export interface AudioStats {files:number;bytes:number;}
+export type TrashFile=(path:string)=>Promise<void>;
 const DAY=24*60*60*1000;
 const AUDIO_FILE=/^(?:recording\.wav(?:\.(?:part|pre-recovery\.bak))?|audio-[^/]+\.(?:wav|pcm)|sources\.json)$/;
 const SOURCE_FILE=/^(?:microphone|system)\.wav$/;
@@ -31,41 +33,62 @@ export async function recordingSessionDirectory(root:string,id:string):Promise<s
  return directory;
 }
 
-async function removeMatchedFiles(directory:string,pattern:RegExp):Promise<boolean>{
- let names:string[];
- try{names=await readdir(directory);}catch{return false;}
- let removed=false;
+async function audioArtifacts(directory:string):Promise<{files:string[];directories:string[]}>{
+ const files:string[]=[],directories:string[]=[];
+ let names:string[]=[];
+ try{names=await readdir(directory);}catch{return {files,directories};}
  for(const name of names){
-  if(!pattern.test(name))continue;
+  if(!AUDIO_FILE.test(name))continue;
   const path=join(directory,name);
-  try{const info=await lstat(path);if(info.isDirectory()&&!info.isSymbolicLink())continue;await rm(path,{force:false});removed=true;}catch{/* A concurrent cleanup may already have removed it. */}
+  try{const info=await lstat(path);if(info.isFile()||info.isSymbolicLink())files.push(path);}catch{/* A concurrent cleanup may already have removed it. */}
  }
- return removed;
+ for(const [name,pattern] of [['sources',SOURCE_FILE],['queue',QUEUE_FILE]] as const){
+  const child=join(directory,name);
+  try{
+   const info=await lstat(child);
+   if(!info.isDirectory()||info.isSymbolicLink())continue;
+   directories.push(child);
+   for(const entry of await readdir(child)){
+    if(!pattern.test(entry))continue;
+    const path=join(child,entry);
+    try{const info=await lstat(path);if(info.isFile()||info.isSymbolicLink())files.push(path);}catch{/* A concurrent cleanup may already have removed it. */}
+   }
+  }catch{/* Missing optional directory. */}
+ }
+ return {files,directories};
+}
+
+/** Count only audio artifacts, never meeting metadata or user notes. */
+export async function recordingAudioStats(root:string,id:string):Promise<AudioStats>{
+ const directory=await recordingSessionDirectory(root,id);
+ const {files}=await audioArtifacts(directory);
+ let bytes=0;
+ for(const path of files){
+  try{bytes+=(await lstat(path)).size;}catch{/* A concurrent cleanup may already have removed it. */}
+ }
+ return {files:files.length,bytes};
 }
 
 /**
  * Delete only audio artifacts, preserving meeting.json, transcripts, notes and AI results.
- * Symlinked subdirectories are never traversed.
+ * Symlinked subdirectories are never traversed. A supplied trash callback receives
+ * each file instead of permanently unlinking it.
  */
-export async function removeRecordingAudio(root:string,id:string):Promise<boolean>{
+export async function removeRecordingAudio(root:string,id:string,trash?:TrashFile):Promise<boolean>{
  const directory=await recordingSessionDirectory(root,id);
- let removed=await removeMatchedFiles(directory,AUDIO_FILE);
- const sources=join(directory,'sources');
- try{
-  const info=await lstat(sources);
-  if(info.isDirectory()&&!info.isSymbolicLink()){
-   if(await removeMatchedFiles(sources,SOURCE_FILE))removed=true;
-   await rmdir(sources).catch(()=>{});
+ const {files,directories}=await audioArtifacts(directory);
+ let removed=false;
+ for(const path of files){
+  try{
+   if(trash)await trash(path);
+   else await rm(path,{force:false});
+   removed=true;
+  }catch(error){
+   if(trash)throw error;
+   // A concurrent cleanup may already have removed it.
   }
- }catch{/* Missing optional source audio. */}
- const queue=join(directory,'queue');
- try{
-  const info=await lstat(queue);
-  if(info.isDirectory()&&!info.isSymbolicLink()){
-   if(await removeMatchedFiles(queue,QUEUE_FILE))removed=true;
-   await rmdir(queue).catch(()=>{});
-  }
- }catch{/* Missing optional queue audio. */}
+ }
+ for(const path of directories)await rmdir(path).catch(()=>{});
  return removed;
 }
 

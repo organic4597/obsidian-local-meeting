@@ -7,7 +7,7 @@ import {desktopShell} from './desktop-shell';
 import {jsonObject} from './json-value';
 import {AudioOption,normalizeAudioOptions} from './audio-apps';
 import {supportFile,supportStatus} from './support-files';
-import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,readInstalledBundle,resolveBundleStatus} from './asr-bundle';
+import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus} from './asr-bundle';
 import {openInstallWizard} from './install-wizard';
 import {discoverRuntime,rememberRuntime,missingRuntime,runtimeLabels,LocalRuntime} from './local-runtime';
 import {AISkillSettings,AISkillId,AI_SKILL_IDS,DEFAULT_AI_SKILLS,normalizeAISkills,aiSkillProfile} from './ai-skills';
@@ -65,12 +65,12 @@ import {ErrorLogStore} from './error-log';
 import {handleExternalUri} from './external-uri';
 import {appendInputWarning,mergeInputErrorRanges,parseInputErrorRanges} from './audio-input-warning';
 import {migrateRecordingPrivacy} from './recording-privacy';
-import {normalizeRetentionDays,recordingSessionDirectory,removeRecordingAudio,selectExpiredSessions} from './recording-retention';
+import {normalizeRetentionDays,recordingAudioStats,recordingSessionDirectory,removeRecordingAudio,selectExpiredSessions} from './recording-retention';
 import {DEFAULT_LOCALE,Locale,configureLocales,getLocale,intlLocale,isGeneratedSpeakerName,isLocale,setLocale as applyLocale,tLocale} from './i18n';
 
-interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;recordingRetentionDays:number;deleteRecordingAfterProcessing:boolean;}
+interface Settings {locale:Locale;aiSkills:AISkillSettings;aiPresets:SummaryPreset[];aiPresetMode:AIPresetMode;vaultId:string;meetingFolder:string;qualityStorage:string;pendingStartDirectory:string;python:string;model:string;storage:string;device:string;lastSession:string;testAudio:string;showTime:boolean;calendarId:string;overlayPosition:OverlayPosition|null;paragraphPauseSeconds:number;dictionaryEnabled:boolean;dictionaryProject:string;expectedSpeakers:number;communityPython:string;communityModel:string;speakerCountMode:'maximum'|'exact';postprocessConcurrency:PostprocessConcurrencyMode;transcriptStyle:TranscriptStyle;diarizationEnabled:boolean;aiProvider:AIProvider;aiModel:string;localLlmUrl:string;localLlmModel:string;aiAutoSummary:boolean;voiceProfilesEnabled:boolean;voiceAutoThreshold:string;voiceAutoMargin:string;summaryFolder:string;recordingRetentionDays:number;recordingRetentionConfirmedDays:number;deleteRecordingAfterProcessing:boolean;}
 const SUPPORT_REQUIRED=['worker/main.py','worker/dictionary.py','worker/recording.py','worker/privacy.py','worker/i18n.py','worker/locales/en.json','worker/source_audio.py','native/calendar-bridge-en','locales/en.json'] as const;
-const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:'',recordingRetentionDays:0,deleteRecordingAfterProcessing:false};
+const DEFAULT:Settings={locale:DEFAULT_LOCALE,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS),aiPresetMode:'auto',vaultId:'',meetingFolder:'',qualityStorage:'',pendingStartDirectory:'',python:'python3',model:'',storage:'',device:'',lastSession:'',testAudio:'',showTime:false,calendarId:'',overlayPosition:null,paragraphPauseSeconds:2.5,dictionaryEnabled:true,dictionaryProject:'',expectedSpeakers:0,communityPython:'',communityModel:'',speakerCountMode:'maximum',postprocessConcurrency:'auto',transcriptStyle:'clean',diarizationEnabled:true,aiProvider:'openai',aiModel:'',localLlmUrl:DEFAULT_LOCAL_LLM_URL,localLlmModel:'',aiAutoSummary:true,voiceProfilesEnabled:false,voiceAutoThreshold:'',voiceAutoMargin:'',summaryFolder:'',recordingRetentionDays:0,recordingRetentionConfirmedDays:0,deleteRecordingAfterProcessing:false};
 export default class LocalMeeting extends Plugin {
   settings:Settings={...DEFAULT,aiSkills:{...DEFAULT_AI_SKILLS},aiPresets:normalizeAIPresets(DEFAULT_AI_PRESETS)};
   meeting?:Meeting;
@@ -100,7 +100,7 @@ export default class LocalMeeting extends Plugin {
   private overlayReview!:HTMLElement;
   private overlayDrag?:ReturnType<typeof attachOverlayDrag>;
   private popup!:HTMLElement;
-  private recordingMeetingId?:string;private deletingMeetingId?:string;
+  private recordingMeetingId?:string;private deletingMeetingId?:string;private retentionRunning=false;private retentionNoticeShown=false;
   private noteRefresh?:ReturnType<typeof setTimeout>;
   private persistTimer?:number;private checkpointTimer?:ReturnType<typeof setTimeout>;private candidatesStore?:CorrectionCandidates;private candidatesRoot='';private displayTrace=new PreviewDisplayTrace();
   async onload(){
@@ -119,6 +119,7 @@ export default class LocalMeeting extends Plugin {
     if(typeof this.settings.localLlmModel!=='string')this.settings.localLlmModel='';
     if(typeof this.settings.voiceAutoThreshold!=='string')this.settings.voiceAutoThreshold='';if(typeof this.settings.voiceAutoMargin!=='string')this.settings.voiceAutoMargin='';
     try{this.settings.recordingRetentionDays=normalizeRetentionDays(saved?.recordingRetentionDays??0);}catch{this.settings.recordingRetentionDays=0;}
+    try{this.settings.recordingRetentionConfirmedDays=normalizeRetentionDays(saved?.recordingRetentionConfirmedDays??0);}catch{this.settings.recordingRetentionConfirmedDays=0;}
     this.settings.deleteRecordingAfterProcessing=saved?.deleteRecordingAfterProcessing===true;
     this.postprocessQueue=new PostProcessQueue({
       policy:()=>resolvePostprocessPolicy(this.settings.postprocessConcurrency,totalmem()),
@@ -184,6 +185,7 @@ export default class LocalMeeting extends Plugin {
     this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.refresh();this.activeSyncChain=this.activeSyncChain.then(()=>this.syncMeetingToActiveFile()).catch(e=>this.logError('active-sync',e,undefined,'warn'));}));
     this.registerEvent(this.app.workspace.on('layout-change',()=>this.refresh()));
     this.app.workspace.onLayoutReady(()=>{this.writes=this.writes.then(async()=>{await this.migrateCurrentNote();await this.notifyIncompleteSessions();await this.maintainRecordingStorage();}).catch(error=>this.showError(String(error)));void this.checkBundleNotice();});
+    this.registerInterval(window.setInterval(()=>{void this.applyRecordingRetention().catch(error=>this.logError('recording-retention',error,undefined,'warn'));},24*60*60*1000));
     this.status=this.addStatusBarItem();this.createOverlay();this.refresh();
     this.registerEvent(this.app.workspace.on('editor-change',(editor,info)=>{
       const meeting=this.meeting;if(!meeting||info.file?.path!==meeting.note)return;
@@ -324,7 +326,18 @@ export default class LocalMeeting extends Plugin {
     const shell=desktopShell();shell.showItemInFolder(recording);
   }
 
-  async setRecordingRetentionDays(value:unknown){this.settings.recordingRetentionDays=normalizeRetentionDays(value);await this.saveData(this.settings);}
+  async setRecordingRetentionDays(value:unknown):Promise<boolean>{
+    const days=normalizeRetentionDays(value),priorDays=this.settings.recordingRetentionDays,priorConfirmed=this.settings.recordingRetentionConfirmedDays;
+    if(days===priorDays&&priorConfirmed===days)return true;
+    if(days>0){
+      const preview=await this.previewRecordingRetention(days);
+      if(preview.count>0&&!await this.confirmRecordingRetention(days,preview))return false;
+    }
+    this.settings.recordingRetentionDays=days;
+    this.settings.recordingRetentionConfirmedDays=days;
+    try{await this.saveData(this.settings);this.retentionNoticeShown=false;return true;}
+    catch(error){this.settings.recordingRetentionDays=priorDays;this.settings.recordingRetentionConfirmedDays=priorConfirmed;throw error;}
+  }
   async setDeleteRecordingAfterProcessing(enabled:boolean){this.settings.deleteRecordingAfterProcessing=enabled===true;await this.saveData(this.settings);}
 
   private async maintainRecordingStorage(){
@@ -334,10 +347,9 @@ export default class LocalMeeting extends Plugin {
     try{await this.applyRecordingRetention();}catch(error){this.logError('recording-retention',error,undefined,'warn');}
   }
 
-  private async applyRecordingRetention(){
-    const days=normalizeRetentionDays(this.settings.recordingRetentionDays);
-    if(days<=0||!this.registry)return;
-    const candidates=[];
+  private async retentionCandidates():Promise<{id:string;directory:string;startedMs:number}[]>{
+    const candidates:{id:string;directory:string;startedMs:number}[]=[];
+    if(!this.registry)return candidates;
     for(const [id,entry] of Object.entries(this.registry.entries())){
       if(this.postprocessQueue?.isSessionQueued(id)||(this.bridge&&this.meeting?.id===id))continue;
       try{
@@ -345,19 +357,68 @@ export default class LocalMeeting extends Plugin {
         if(saved.id!==id||typeof saved.started!=='string')continue;
         if(saved.presentation&&saved.presentation!=='document')continue;
         if(saved.pipelineVersion===3&&saved.diarizationEnabled!==false&&!saved.speakerPassId)continue;
+        if(this.hasUnreviewedAudioReview(saved as Meeting))continue;
         candidates.push({id,directory:entry.directory,startedMs:Date.parse(saved.started)});
       }catch{/* Missing or damaged sessions are never deleted automatically. */}
     }
-    let deleted=0;
-    for(const session of selectExpiredSessions(candidates,Date.now(),days)){
+    return candidates;
+  }
+
+  async previewRecordingRetention(value:unknown):Promise<{count:number;bytes:number}>{
+    const days=normalizeRetentionDays(value);
+    if(days<=0||!this.registry)return {count:0,bytes:0};
+    let count=0,bytes=0;
+    for(const session of selectExpiredSessions(await this.retentionCandidates(),Date.now(),days)){
       if(basename(session.directory)!==session.id)continue;
-      try{if(await removeRecordingAudio(dirname(session.directory),session.id))deleted++;}catch(error){this.logError('recording-retention',error,{sessionId:session.id},'warn');}
+      try{const stats=await recordingAudioStats(dirname(session.directory),session.id);if(stats.files){count++;bytes+=stats.bytes;}}catch{/* Missing or damaged sessions are not counted. */}
     }
-    if(deleted)new Notice(i18nTf`보관 기간이 지난 녹음 ${deleted}건을 삭제했습니다. 회의록과 전사 기록은 유지됩니다.`,10000);
+    return {count,bytes};
+  }
+
+  private confirmRecordingRetention(days:number,preview:{count:number;bytes:number}):Promise<boolean>{
+    return new Promise(resolve=>{
+      const modal=new Modal(this.app);let settled=false;
+      const finish=(value:boolean)=>{if(settled)return;settled=true;resolve(value);modal.close();};
+      modal.setTitle(i18nT('녹음 자동 삭제 확인'));
+      modal.contentEl.createEl('p',{text:i18nTf`보관 기간을 ${days}일로 설정하면 다음 정리 때 완료된 회의 ${preview.count}개의 녹음 파일(약 ${formatBytes(preview.bytes)})이 macOS 휴지통으로 이동합니다. 지금 바로 삭제하지는 않습니다.`});
+      const actions=modal.contentEl.createDiv({cls:'lm-form-actions'});
+      actions.createEl('button',{text:i18nT('취소')}).addEventListener('click',()=>finish(false));
+      actions.createEl('button',{text:i18nT('설정 저장'),cls:'mod-warning'}).addEventListener('click',()=>finish(true));
+      modal.onClose=()=>{if(!settled){settled=true;resolve(false);}};
+      modal.open();
+    });
+  }
+
+  private async applyRecordingRetention(){
+    const days=normalizeRetentionDays(this.settings.recordingRetentionDays);
+    if(days<=0||!this.registry)return;
+    if(this.settings.recordingRetentionConfirmedDays!==days){
+      if(!this.retentionNoticeShown){this.retentionNoticeShown=true;new Notice(i18nT('녹음 자동 삭제 기간이 아직 확인되지 않았습니다. 설정에서 기간을 다시 저장해 주세요.'),10000);}
+      return;
+    }
+    if(this.retentionRunning)return;
+    this.retentionRunning=true;
+    try{
+      let deleted=0;
+      for(const session of selectExpiredSessions(await this.retentionCandidates(),Date.now(),days)){
+        if(basename(session.directory)!==session.id)continue;
+        try{if(await removeRecordingAudio(dirname(session.directory),session.id,path=>desktopShell().trashItem(path)))deleted++;}catch(error){this.logError('recording-retention',error,{sessionId:session.id},'warn');}
+      }
+      if(deleted)new Notice(i18nTf`보관 기간이 지난 녹음 ${deleted}건을 macOS 휴지통으로 이동했습니다. 회의록과 전사 기록은 유지됩니다.`,10000);
+    }finally{this.retentionRunning=false;}
+  }
+
+  private hasUnreviewedAudioReview(m:Meeting):boolean{
+    if(m.inputErrorRanges?.length)return true;
+    if(m.missedCandidates?.some(candidate=>candidate.state==='candidate'))return true;
+    if(m.segments?.some(segment=>segment.retranscription?.state==='candidate'))return true;
+    // Rescan artifacts may contain candidates that have not been loaded into the meeting yet.
+    return Boolean(m.retranscriptionFiles?.length&&m.missedCandidates===undefined);
   }
 
   private async cleanupRecordingAfterProcessing(m:Meeting):Promise<boolean>{
     if(!this.settings.deleteRecordingAfterProcessing)return false;
+    if(this.hasUnreviewedAudioReview(m))return false;
     if(this.bridge&&this.recordingMeetingId===m.id)return false;
     if(!m.presentation||m.presentation!=='document')return false;
     if(m.diarizationEnabled!==false&&!m.speakerPassId)return false;
@@ -383,14 +444,19 @@ export default class LocalMeeting extends Plugin {
     const directory=this.registry?await this.registry.directory(m.id):m.directory;
     const session=await recordingSessionDirectory(dirname(directory),m.id);
     const file=this.app.vault.getAbstractFileByPath(m.note);
-    const tasks:Promise<unknown>[]=[desktopShell().trashItem(session)];
-    if(file instanceof TFile)tasks.push(this.app.fileManager.trashFile(file));
+    let noteError:string|undefined;
     this.deletingMeetingId=m.id;
-    try{await Promise.all(tasks);}finally{this.deletingMeetingId=undefined;}
+    try{
+      // Trash the recording first. If this fails, the note is still intact.
+      await desktopShell().trashItem(session);
+      this.meeting=undefined;this.recordingMeetingId=undefined;
+      if(file instanceof TFile)await this.app.fileManager.trashFile(file).catch(error=>{noteError=error instanceof Error?error.message:String(error);});
+    }finally{this.deletingMeetingId=undefined;}
     await this.registry?.forget(m.id);
     this.ledgers.delete(directory);
     if(this.settings.lastSession===directory){this.settings.lastSession='';await this.saveData(this.settings);}
-    this.meeting=undefined;this.recordingMeetingId=undefined;this.refresh(true);
+    this.refresh(true);
+    if(noteError)throw new Error(i18nTf`녹음 폴더는 휴지통으로 이동했지만 회의록 삭제에 실패했습니다: ${noteError}`);
   }
 
   openDeleteMeetingDialog(){

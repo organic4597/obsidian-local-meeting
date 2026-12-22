@@ -34,7 +34,7 @@ export interface MeetingSettingsHost extends Plugin, AIHost {
     recordingRetentionDays:number;
     deleteRecordingAfterProcessing:boolean;
   };
-  setRecordingRetentionDays(value:unknown):Promise<void>;
+  setRecordingRetentionDays(value:unknown):Promise<boolean>;
   setDeleteRecordingAfterProcessing(enabled:boolean):Promise<void>;
   connectLocalRuntime():Promise<string[]>;
   openSupportInstall():void;
@@ -73,7 +73,7 @@ export class MeetingSettings extends PluginSettingTab {
       {type:'group',heading:i18nT('저장 위치'),items:[
         {name:i18nT('회의록 기본 폴더'),desc:i18nT('폴더를 단계별로 선택하거나 Tab으로 완성하세요. 새 회의 원문과 AI 정리는 YYYY-MM-DD 폴더에 저장합니다.'),render:folder('meetingFolder')},
         {name:i18nT('회의 오디오 저장 폴더'),desc:i18nT('새 회의부터 적용합니다. 기존 녹음과 회의록의 연결은 유지됩니다.'),render:setting=>{setting.addText(t=>t.setValue(p.settings.storage).onChange(async value=>{const prior=p.settings.storage;p.settings.storage=value.trim();try{await p.saveData(p.settings);}catch(error){p.settings.storage=prior;new Notice(String(error));}}));}},
-        {name:i18nT('녹음 자동 삭제 기간'),desc:i18nT('앱을 시작할 때 이 기간이 지난 완료 회의의 녹음 파일만 삭제합니다. 회의록·전사·AI 정리는 유지됩니다. 0일은 자동 삭제 안 함입니다.'),render:setting=>{
+        {name:i18nT('녹음 자동 삭제 기간'),desc:i18nT('앱 시작 때와 실행 중 하루 한 번, 이 기간이 지난 완료 회의의 녹음 파일만 macOS 휴지통으로 이동합니다. 회의록·전사·AI 정리는 유지됩니다. 처음 설정할 때 삭제 예정 건수를 확인합니다. 0일은 자동 삭제 안 함입니다.'),render:setting=>{
           setting.addText(input=>{
             input.inputEl.type='number';input.inputEl.min='0';input.inputEl.max='3650';input.inputEl.step='1';
             input.setValue(String(p.settings.recordingRetentionDays));

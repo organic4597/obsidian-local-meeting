@@ -28,6 +28,7 @@ class Capture:
         self.thread=None
         self.failed_block=None
         self.stop_lock=threading.Lock()
+        self.diagnostics_lock=threading.Lock()
         self.recording=None
         self.input_error_limit=5
         self.input_error_window=10.0
@@ -35,20 +36,26 @@ class Capture:
         self._callback_samples=0
         self.diagnostics={'device':t('준비 중'),'sampleRate':rate,'channels':1,'rmsDbfs':-120,'peakDbfs':-120,'clippedSamples':0,'samples':0,'inputErrors':0,'lastInputError':'','inputErrorRanges':[]}
 
+    def update_diagnostics(self, **changes):
+        with self.diagnostics_lock:
+            self.diagnostics={**self.diagnostics,**changes}
+
     def callback(self, data, frames, timing, status):
         if status:
             now=time.monotonic()
-            count=self.diagnostics.get('inputErrors',0)+1
             text=str(status)
-            start_ms=round(self._callback_samples*1000/self.rate)
-            end_ms=round((self._callback_samples+max(0,int(frames)))*1000/self.rate)
-            ranges=list(self.diagnostics.get('inputErrorRanges',[]))
-            if len(ranges)<50:
-                ranges.append({'startMs':start_ms,'endMs':end_ms,'status':text[:120]})
-            self.diagnostics={**self.diagnostics,'inputErrors':count,'lastInputError':text[:300],'inputErrorRanges':ranges}
-            self._input_error_times=[at for at in self._input_error_times if now-at<=self.input_error_window]
-            self._input_error_times.append(now)
-            if len(self._input_error_times)>=self.input_error_limit:
+            with self.diagnostics_lock:
+                count=self.diagnostics.get('inputErrors',0)+1
+                start_ms=round(self._callback_samples*1000/self.rate)
+                end_ms=round((self._callback_samples+max(0,int(frames)))*1000/self.rate)
+                ranges=list(self.diagnostics.get('inputErrorRanges',[]))
+                if len(ranges)<50:
+                    ranges.append({'startMs':start_ms,'endMs':end_ms,'status':text[:120]})
+                self.diagnostics={**self.diagnostics,'inputErrors':count,'lastInputError':text[:300],'inputErrorRanges':ranges}
+                self._input_error_times=[at for at in self._input_error_times if now-at<=self.input_error_window]
+                self._input_error_times.append(now)
+                repeated=len(self._input_error_times)>=self.input_error_limit
+            if repeated:
                 self.error=t('짧은 시간에 오디오 입력 오류가 반복되어 녹음을 중지했습니다: {status}',status=text)
                 self.stop_event.set()
         self._callback_samples+=max(0,int(frames))
@@ -71,7 +78,7 @@ class Capture:
         self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
         try:
             device=sd.query_devices(self.device,'input')
-            self.diagnostics['device']=str(device['name'])
+            self.update_diagnostics(device=str(device['name']))
             self.stream=sd.RawInputStream(samplerate=self.rate,blocksize=self.rate//10,
                 channels=1,dtype='int16',device=self.device,callback=self.callback)
             self.stream.start()
@@ -82,7 +89,7 @@ class Capture:
         self.thread.start()
 
     def import_wav(self, path, realtime=False):
-        self.diagnostics['device']=t('로컬 WAV 파일')
+        self.update_diagnostics(device=t('로컬 WAV 파일'))
         with wave.open(str(Path(path).resolve()),'rb') as source:
             if (source.getnchannels(),source.getsampwidth(),source.getframerate()) != (1,2,self.rate):
                 raise ValueError(t('입력 WAV는 16kHz mono PCM16 형식이어야 합니다.'))
@@ -151,9 +158,10 @@ class Capture:
         if not samples:return
         peak=max(abs(v) for v in samples)/32768
         rms=math.sqrt(sum(v*v for v in samples)/len(samples))/32768
-        self.diagnostics={**self.diagnostics,'peakDbfs':round(20*math.log10(max(peak,1e-6)),1),
-            'rmsDbfs':round(20*math.log10(max(rms,1e-6)),1),'samples':self.diagnostics['samples']+len(samples),
-            'captureWallTimeMs':round(time.time()*1000),'clippedSamples':self.diagnostics['clippedSamples']+sum(abs(v)>=32760 for v in samples)}
+        with self.diagnostics_lock:
+            self.diagnostics={**self.diagnostics,'peakDbfs':round(20*math.log10(max(peak,1e-6)),1),
+                'rmsDbfs':round(20*math.log10(max(rms,1e-6)),1),'samples':self.diagnostics['samples']+len(samples),
+                'captureWallTimeMs':round(time.time()*1000),'clippedSamples':self.diagnostics['clippedSamples']+sum(abs(v)>=32760 for v in samples)}
 
     def stop(self):
         with self.stop_lock:

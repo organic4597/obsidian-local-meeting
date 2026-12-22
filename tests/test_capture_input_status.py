@@ -1,5 +1,7 @@
+import queue
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -51,6 +53,27 @@ class CaptureInputStatusTests(unittest.TestCase):
         self.assertFalse(cap.stop_event.is_set())
         self.assertIsNone(cap.error)
         self.assertEqual(cap.diagnostics['inputErrors'], 5)
+
+    def test_diagnostics_updates_do_not_lose_status_counts_across_threads(self):
+        cap = Capture(self.root, lambda _: None)
+        cap.input_error_limit = 10 ** 9
+        count = 20000
+        cap.blocks = queue.Queue(maxsize=count)
+        block = self.block()
+
+        def statuses():
+            for _ in range(count):
+                cap.callback(block, 160, None, 'input overflow')
+
+        def measures():
+            for _ in range(count):
+                cap.measure(block)
+
+        first = threading.Thread(target=statuses)
+        second = threading.Thread(target=measures)
+        first.start(); second.start(); first.join(); second.join()
+        self.assertEqual(cap.diagnostics['inputErrors'], count)
+        self.assertEqual(cap.diagnostics['samples'], count * 160)
 
 
 if __name__ == '__main__':
