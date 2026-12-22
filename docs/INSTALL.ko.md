@@ -2,7 +2,7 @@
 
 [처음으로](../README.md) · [최신 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/latest) · [개인정보와 권한](PRIVACY.ko.md)
 
-[English](INSTALL.en.md) · **0.23.0**
+[English](INSTALL.en.md) · **0.24.0**
 
 녹음, 전사, 필기와 검토는 모두 Obsidian에서 합니다. 처음 한 번 설치 도구가 플러그인용 Python과 음성 모델을 준비합니다. 이미 플러그인을 켰다면 2단계부터 진행하세요.
 

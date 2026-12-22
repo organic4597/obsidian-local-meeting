@@ -1,8 +1,8 @@
 # 구현 상태와 설치 검증
 
-[0.23.0 설치 화면](INSTALL.ko.md) · Obsidian 1.15.1의 별도 보관함에서 공개판 설치·활성화 후 개발 빌드로 전환했다. 전사 전용 엔진을 설치 스크립트로 준비하고 연결 확인부터 회의록 패널 열기까지 확인했다. DMG와 ZIP 패키징을 검증했다.
+[0.24.0 설치 화면](INSTALL.ko.md) · Obsidian 1.15.1의 별도 보관함에서 공개판 설치·활성화 후 개발 빌드로 전환했다. 전사 전용 엔진을 설치 스크립트로 준비하고 연결 확인부터 회의록 패널 열기까지 확인했다. DMG와 ZIP 패키징을 검증했다.
 
-[0.23.0 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.23.0) · [아키텍처](ARCHITECTURE.ko.md) · [로드맵](../road_map.md)
+[0.24.0 릴리스](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.24.0) · [아키텍처](ARCHITECTURE.ko.md) · [로드맵](../road_map.md)
 
 한글과 이모지를 한 바이트씩 출력하는 회귀 테스트를 추가했다. 설치용·업데이트용 ZIP과 DMG의 체크섬을 확인하고 배포 파일별 빌드 출처 증명을 생성한다.
 

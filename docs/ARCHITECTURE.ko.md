@@ -1,4 +1,4 @@
-# Local Meeting 0.23.0 구조와 신뢰 경계
+# Local Meeting 0.24.0 구조와 신뢰 경계
 
 Obsidian 플러그인이 회의와 노트 편집을 관리한다. Mac의 워커가 녹음과 추론을 맡는다. 설치기는 실행 환경과 모델을 준비할 때만 사용한다.
 
@@ -31,5 +31,5 @@ flowchart TB
 받은 파일의 출처는 해당 폴더에서 GitHub CLI로 확인할 수 있다.
 
 ```sh
-gh attestation verify local-meeting-support-0.23.0-macos-arm64.zip --repo organic4597/obsidian-local-meeting
+gh attestation verify local-meeting-support-0.24.0-macos-arm64.zip --repo organic4597/obsidian-local-meeting
 ```

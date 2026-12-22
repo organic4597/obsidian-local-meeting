@@ -16,7 +16,7 @@ Record and transcribe Korean meetings in Obsidian on your Apple Silicon Mac.
 
 ## Install
 
-**0.23.0** · [Screenshot guide](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.en.md)
+**0.24.0** · [Screenshot guide](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.en.md)
 
 ### 1. Enable the plugin
 
