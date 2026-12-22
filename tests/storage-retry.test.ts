@@ -75,6 +75,13 @@ test('stage display distinguishes actively running, queued, and interrupted stag
  ]).tone,'idle');
 }));
 
+test('registry forgets an explicitly deleted session without changing other entries',async()=>temp(async root=>{
+ const m=await meeting(root),r=new SessionRegistry(join(root,'registry.json'));
+ await r.register(m);assert.ok(r.entries()[id]);
+ await r.forget(id);assert.equal(r.entries()[id],undefined);
+ const next=new SessionRegistry(join(root,'registry.json'));await next.load();assert.equal(next.entries()[id],undefined);
+}));
+
 test('SessionRegistry.findByNote resolves source, summary, and renamed note paths to the owning session',async()=>temp(async root=>{
  const m=await meeting(root),r=new SessionRegistry(join(root,'registry.json'));
  await r.register(m);

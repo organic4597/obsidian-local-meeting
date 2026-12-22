@@ -1,5 +1,6 @@
 """One continuously updated WAV per meeting; bounded-memory legacy recovery."""
 import os
+os.umask(0o077)
 import struct
 import wave
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 class ContinuousWav:
     def __init__(self,path,rate=16000):
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
-        self.file=open(self.path,'xb');self.audio=wave.open(self.file,'wb');self.frames=0
+        self.file=open(self.path,'xb');os.chmod(self.path,0o600);self.audio=wave.open(self.file,'wb');self.frames=0
         self.audio.setnchannels(1);self.audio.setsampwidth(2);self.audio.setframerate(rate)
         self.audio.writeframes(b'');self.flush()
     def append(self,pcm):
@@ -24,6 +25,7 @@ class ContinuousWav:
 def repair_header(path):
     """Only repair the fixed PCM header created by this writer, never audio data."""
     path=Path(path)
+    os.chmod(path,0o600)
     with open(path,'r+b') as file:
         header=file.read(44)
         if len(header)!=44 or header[:4]!=b'RIFF' or header[8:12]!=b'WAVE' or header[12:16]!=b'fmt ' or header[36:40]!=b'data' or struct.unpack_from('<IHHI',header,16)!=(16,1,1,16000):

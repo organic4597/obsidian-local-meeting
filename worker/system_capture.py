@@ -30,7 +30,7 @@ class SystemCapture(Capture):
         if watch_app_pid is not None and (isinstance(watch_app_pid,bool) or not isinstance(watch_app_pid,int) or watch_app_pid<=0):raise ValueError(t('선택한 앱의 프로세스를 확인해 주세요.'))
         self.helper=str(Path(helper).resolve());self.app_pids=pids or None;self.app_pid=pids[0] if len(pids)==1 else None;self.watch_app_pid=watch_app_pid;self.proc=None;self.reader=None;self.stderr_thread=None;self.source_writer=None
         self.ready=threading.Event();self.stderr=[];self.ending=False
-        self.diagnostics={**self.diagnostics,'deviceSwitches':0,'lastDeviceSwitch':'','sourceSeparated':False}
+        self.update_diagnostics(deviceSwitches=0,lastDeviceSwitch='',sourceSeparated=False)
     def start(self):
         # Load filtering libraries before the real-time callback begins; importing
         # them concurrently with the ASR model can otherwise exhaust the audio buffer.
@@ -44,7 +44,7 @@ class SystemCapture(Capture):
         self.recording=ContinuousWav(self.root/'recording.wav',self.rate)
         try:
             self.source_writer=SourceAudioWriter(self.root,self.rate)
-            self.diagnostics['sourceSeparated']=True
+            self.update_diagnostics(sourceSeparated=True)
             if self.app_pids:
                 args=[self.helper,'--pids',','.join(str(pid) for pid in self.app_pids)]
                 if self.watch_app_pid is not None:args+=['--watch-app-pid',str(self.watch_app_pid)]
@@ -60,7 +60,7 @@ class SystemCapture(Capture):
             if self.error or self.proc.poll() is not None:
                 self._finish_process()
                 raise RuntimeError(self.error or t('시스템 오디오 캡처를 시작하지 못했습니다.'))
-            self.diagnostics['device']=t('기본 마이크 + {device}',device=t('선택한 앱 오디오') if self.app_pids else t('전체 시스템 오디오'))
+            self.update_diagnostics(device=t('기본 마이크 + {device}',device=t('선택한 앱 오디오') if self.app_pids else t('전체 시스템 오디오')))
         except BaseException:
             if self.source_writer:
                 try:self.source_writer.abort()
@@ -75,7 +75,8 @@ class SystemCapture(Capture):
             line=raw.decode('utf-8','replace').strip()
             if line=='READY 48000 2': self.ready.set()
             elif line.startswith('SWITCHED '):
-                self.diagnostics={**self.diagnostics,'deviceSwitches':int(self.diagnostics.get('deviceSwitches',0))+1,'lastDeviceSwitch':line[9:].strip()}
+                with self.diagnostics_lock:
+                    self.diagnostics={**self.diagnostics,'deviceSwitches':int(self.diagnostics.get('deviceSwitches',0))+1,'lastDeviceSwitch':line[9:].strip()}
             elif line:self.stderr.append(line)
         self.ready.set()
     def _read(self):

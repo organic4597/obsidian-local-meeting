@@ -47,7 +47,7 @@ When recording an online meeting, choose the app playing the other participants 
 
 ## Storage and privacy
 
-Notes and summaries live in the vault. The plugin stores each meeting as one `recording.wav` outside the vault, alongside separate recovery data. Deleting a note does not delete the recording or optional local voice profiles.
+Notes and summaries live in the vault. The plugin stores each meeting as one `recording.wav` outside the vault, alongside separate recovery data, in owner-only session folders and files. Deleting a note does not delete the recording or optional local voice profiles. Settings can delete recordings after a confirmed retention period or after successful transcription/summarization; automatic deletion moves audio to the macOS Trash, and a command can delete the current meeting note and recording together.
 
 OpenAI sign-in uses `auth.openai.com`. Manual or automatic summaries can send notes, speaker names, transcript text and timestamps to `api.openai.com`. Audio and voice features stay local. Credentials use Obsidian SecretStorage. Alternatively, localhost-only Ollama/MLX-LM summarization sends summary text only to your Mac's local server; remote endpoints and OpenAI credentials are not accepted. The plugin has no usage tracking. Calendar access uses EventKit and follows your Mac’s sync settings.
 
