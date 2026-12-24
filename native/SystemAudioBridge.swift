@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import CoreAudio
 import AppKit
 import Darwin
@@ -57,6 +58,8 @@ let helperLanguage = normalizedLocale(argumentValue("--language"))
 let helperLocaleDirectories = argumentValues("--locale-dir")
 let localeStrings = loadLocaleStrings(directories: helperLocaleDirectories, locale: helperLanguage)
 let englishStrings: [String: String] = [
+    "마이크 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "Microphone permission is required. Allow Local Meeting Audio in System Settings → Privacy & Security → Microphone, then try again.",
+    "시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "System audio recording permission is required. Allow Obsidian or Local Meeting Audio in System Settings → Privacy & Security → System Audio Recording Only, then try again.",
     "알 수 없는 앱": "Unknown app",
     "선택한 앱의 오디오를 찾을 수 없습니다": "Could not find audio for the selected app.",
     "오디오 기록이 입력을 따라가지 못했습니다": "Audio recording could not keep up with the input.",
@@ -96,18 +99,27 @@ func deviceString(_ object: AudioObjectID, _ selector: AudioObjectPropertySelect
     guard (try? scalar(object, selector, &raw)) != nil else { return nil }
     return raw?.takeUnretainedValue() as String?
 }
-func outputProcessIds() throws -> [pid_t] {
+func processBundleId(_ object: AudioObjectID) -> String? {
+    var raw: Unmanaged<CFString>? = nil
+    guard (try? scalar(object, kAudioProcessPropertyBundleID, &raw)) != nil else { return nil }
+    return raw?.takeUnretainedValue() as String?
+}
+func outputProcesses() throws -> [(pid: pid_t, bundleId: String?)] {
     var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     var size: UInt32 = 0
     try check(AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size), "process size")
     var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
     if ids.isEmpty { return [] }
     try ids.withUnsafeMutableBytes { b in try check(AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, b.baseAddress!), "process list") }
-    return ids.compactMap { id in
+    var result: [(pid: pid_t, bundleId: String?)] = []
+    var seen = Set<pid_t>()
+    for id in ids {
         var pid: pid_t = 0, running: UInt32 = 0
-        guard (try? scalar(id, kAudioProcessPropertyPID, &pid)) != nil, (try? scalar(id, kAudioProcessPropertyIsRunningOutput, &running)) != nil, running != 0, pid > 0 else { return nil }
-        return pid
+        guard (try? scalar(id, kAudioProcessPropertyPID, &pid)) != nil, (try? scalar(id, kAudioProcessPropertyIsRunningOutput, &running)) != nil, running != 0, pid > 0 else { continue }
+        guard seen.insert(pid).inserted else { continue }
+        result.append((pid: pid, bundleId: processBundleId(id)))
     }
+    return result
 }
 func parentPid(_ pid: pid_t) -> pid_t? {
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
@@ -120,28 +132,118 @@ func parentPid(_ pid: pid_t) -> pid_t? {
     let ppid = info.kp_eproc.e_ppid
     return ppid > 0 && ppid != pid ? ppid : nil
 }
-func regularHostApp(for app: NSRunningApplication?) -> NSRunningApplication? {
-    guard let app else { return nil }
-    var current: NSRunningApplication? = app
+func executablePath(_ pid: pid_t) -> String? {
+    var buffer = [CChar](repeating: 0, count: 4096)
+    let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+    guard length > 0 else { return nil }
+    return String(cString: buffer)
+}
+func infoPlistValue(_ bundle: URL, _ key: String) -> String? {
+    let url = bundle.appendingPathComponent("Contents/Info.plist")
+    guard let data = try? Data(contentsOf: url),
+          let object = try? PropertyListSerialization.propertyList(from: data, format: nil),
+          let dictionary = object as? [String: Any],
+          let value = dictionary[key] as? String,
+          !value.isEmpty else { return nil }
+    return value
+}
+func bundleInfo(inExecutablePath path: String) -> (identifiers: [String], displayName: String?) {
+    var identifiers: [String] = []
+    var displayName: String? = nil
+    var url = URL(fileURLWithPath: path)
+    for _ in 0..<16 {
+        if url.pathExtension.lowercased() == "app" {
+            if let identifier = infoPlistValue(url, "CFBundleIdentifier") { identifiers.append(identifier) }
+            if displayName == nil {
+                displayName = infoPlistValue(url, "CFBundleDisplayName") ?? infoPlistValue(url, "CFBundleName")
+            }
+        }
+        let parent = url.deletingLastPathComponent()
+        if parent.path == url.path || parent.path == "/" { break }
+        url = parent
+    }
+    return (identifiers, displayName)
+}
+func regularHostApp(pid: pid_t, bundleId: String?, executablePath: String?, regularApps: [NSRunningApplication]) -> NSRunningApplication? {
+    var current: pid_t? = pid
     var visited = Set<pid_t>()
-    for _ in 0..<12 {
-        guard let candidate = current else { break }
-        let pid = candidate.processIdentifier
-        if visited.contains(pid) { break }
-        visited.insert(pid)
-        if candidate.activationPolicy == .regular && !candidate.isTerminated { return candidate }
-        guard let ppid = parentPid(pid) else { break }
-        current = NSRunningApplication(processIdentifier: ppid)
+    for _ in 0..<16 {
+        guard let candidate = current, candidate > 0, visited.insert(candidate).inserted else { break }
+        if let app = NSRunningApplication(processIdentifier: candidate), app.activationPolicy == .regular, !app.isTerminated {
+            return app
+        }
+        current = parentPid(candidate)
+    }
+    var identifiers: [String] = []
+    if let bundleId, !bundleId.isEmpty { identifiers.append(bundleId) }
+    if let executablePath { identifiers.append(contentsOf: bundleInfo(inExecutablePath: executablePath).identifiers) }
+    for identifier in identifiers {
+        if let app = regularApps.first(where: { candidate in
+            guard let candidateBundle = candidate.bundleIdentifier, !candidateBundle.isEmpty else { return false }
+            return candidateBundle == identifier || identifier.hasPrefix(candidateBundle + ".")
+        }) { return app }
+    }
+    if identifiers.contains(where: { $0.hasPrefix("com.apple.WebKit") }) || (executablePath?.contains("WebKit.framework") ?? false) {
+        if let safari = regularApps.first(where: { $0.bundleIdentifier == "com.apple.Safari" }) { return safari }
     }
     return nil
 }
-func bundleHostApp(for app: NSRunningApplication?) -> NSRunningApplication? {
-    guard let bundle = app?.bundleIdentifier, !bundle.isEmpty else { return nil }
-    let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
-    return regular.filter { candidate in
-        guard let candidateBundle = candidate.bundleIdentifier, !candidateBundle.isEmpty else { return false }
-        return bundle == candidateBundle || bundle.hasPrefix(candidateBundle + ".")
-    }.max { ($0.bundleIdentifier?.count ?? 0) < ($1.bundleIdentifier?.count ?? 0) }
+func processDisplayName(app: NSRunningApplication?, bundleId: String?, executablePath: String?) -> String {
+    if let name = app?.localizedName, !name.isEmpty { return name }
+    if let executablePath {
+        if let name = bundleInfo(inExecutablePath: executablePath).displayName, !name.isEmpty { return name }
+        let file = URL(fileURLWithPath: executablePath).lastPathComponent
+        if !file.isEmpty { return file }
+    }
+    if let bundleId, !bundleId.isEmpty { return bundleId }
+    return tr("알 수 없는 앱")
+}
+func screenCaptureAllowed(request: Bool) -> Bool {
+    if CGPreflightScreenCaptureAccess() { return true }
+    return request ? CGRequestScreenCaptureAccess() : false
+}
+final class PermissionResult {
+    private let lock = NSLock()
+    private var finished = false
+    private var granted = false
+    func complete(_ ok: Bool) {
+        lock.lock()
+        if !finished { finished = true; granted = ok }
+        lock.unlock()
+    }
+    func wait(seconds: Double) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            lock.lock(); let done = finished, result = granted; lock.unlock()
+            if done { return result }
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        lock.lock(); let done = finished, result = granted; lock.unlock()
+        return done && result
+    }
+}
+func microphoneAllowed(request: Bool) -> Bool {
+    let status = AVCaptureDevice.authorizationStatus(for: .audio)
+    if status == .authorized { return true }
+    guard status == .notDetermined, request else { return false }
+    let result = PermissionResult()
+    AVCaptureDevice.requestAccess(for: .audio) { ok in result.complete(ok) }
+    return result.wait(seconds: 30)
+}
+func audioCaptureAllowed(request: Bool) -> Bool? {
+    typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Bool
+    typealias Request = @convention(c) (CFString, CFDictionary?, @convention(block) (Bool) -> Void) -> Void
+    guard let handle = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_NOW) else { return nil }
+    defer { dlclose(handle) }
+    guard let preflightSymbol = dlsym(handle, "TCCAccessPreflight") else { return nil }
+    let preflight = unsafeBitCast(preflightSymbol, to: Preflight.self)
+    let service = "kTCCServiceAudioCapture" as CFString
+    if preflight(service, nil) { return true }
+    guard request, let requestSymbol = dlsym(handle, "TCCAccessRequest") else { return false }
+    let requestFn = unsafeBitCast(requestSymbol, to: Request.self)
+    let result = PermissionResult()
+    requestFn(service, nil) { ok in result.complete(ok) }
+    return result.wait(seconds: 60)
 }
 func cacheDirectory() -> URL {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("local-meeting-audio", isDirectory: true)
@@ -191,10 +293,10 @@ final class SyncResult<T> {
 let maxListThumbnails = 12
 let maxListThumbnailSeconds = 2.0
 let maxThumbnailWaitSeconds = 0.35
-func shareableWindows() -> [SCWindow] {
-    guard CGPreflightScreenCaptureAccess() else { return [] }
+func shareableWindows(allowed: Bool) -> [SCWindow] {
+    guard allowed else { return [] }
     let contentBox = SyncResult<SCShareableContent>()
-    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, _ in
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
         contentBox.complete(content)
     }
     guard let content = contentBox.wait(seconds: 1.0) else { return [] }
@@ -236,7 +338,7 @@ func windowsForPids(_ windows: [SCWindow], _ pids: Set<pid_t>, key: String, thum
     }
     return result
 }
-func audioApps() throws -> [[String: Any]] {
+func audioApps(screenAllowed: Bool) throws -> [[String: Any]] {
     struct Group {
         var name: String
         var bundleId: String?
@@ -246,14 +348,17 @@ func audioApps() throws -> [[String: Any]] {
     }
     var groups: [String: Group] = [:]
     let regularApps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
-    for pid in try outputProcessIds() {
+    for process in try outputProcesses() {
+        let pid = process.pid
         let app = NSRunningApplication(processIdentifier: pid)
-        let host = regularHostApp(for: app) ?? bundleHostApp(for: app) ?? regularApps.first { $0.bundleIdentifier != nil && $0.bundleIdentifier == app?.bundleIdentifier }
+        let path = executablePath(pid)
+        let bundleId = app?.bundleIdentifier ?? process.bundleId
+        let host = regularHostApp(pid: pid, bundleId: bundleId, executablePath: path, regularApps: regularApps)
         let key: String
         if let host {
             key = "pid:\(host.processIdentifier)"
-        } else if let bundle = app?.bundleIdentifier, !bundle.isEmpty {
-            key = "bundle:\(bundle)"
+        } else if let bundleId, !bundleId.isEmpty {
+            key = "bundle:\(bundleId)"
         } else {
             key = "pid:\(pid)"
         }
@@ -261,14 +366,14 @@ func audioApps() throws -> [[String: Any]] {
             if !existing.pids.contains(pid) && existing.pids.count < 64 { existing.pids.append(pid) }
             groups[key] = existing
         } else {
-            let bundleId = host?.bundleIdentifier ?? app?.bundleIdentifier
-            let name = host?.localizedName ?? app?.localizedName ?? bundleId ?? tr("알 수 없는 앱")
-            groups[key] = Group(name: name, bundleId: bundleId, appPid: host?.processIdentifier, icon: host?.icon ?? app?.icon, pids: [pid])
+            let resolvedBundle = host?.bundleIdentifier ?? bundleId
+            let name = host?.localizedName ?? processDisplayName(app: app, bundleId: bundleId, executablePath: path)
+            groups[key] = Group(name: name, bundleId: resolvedBundle, appPid: host?.processIdentifier, icon: host?.icon ?? app?.icon, pids: [pid])
         }
     }
     if groups.isEmpty { return [] }
     let directory = cacheDirectory()
-    let shareable = shareableWindows()
+    let shareable = shareableWindows(allowed: screenAllowed)
     var thumbnailBudget = maxListThumbnails
     let thumbnailDeadline = Date().addingTimeInterval(maxListThumbnailSeconds)
     var result: [[String: Any]] = []
@@ -449,6 +554,12 @@ func runAggregate(_ tapUUID: String, _ writer: DispatchQueue, _ state: State, _ 
     return shouldReconnect
 }
 func capture(_ pids: [pid_t]?, watchAppPid: pid_t? = nil) throws {
+    guard microphoneAllowed(request: false) else {
+        throw NSError(domain: tr("마이크 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Local Meeting Audio를 허용한 뒤 다시 시도하세요."), code: 1)
+    }
+    if let allowed = audioCaptureAllowed(request: false), !allowed {
+        throw NSError(domain: tr("시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요."), code: 1)
+    }
     if let watchAppPid {
         guard let app = NSRunningApplication(processIdentifier: watchAppPid), !app.isTerminated else {
             throw NSError(domain: tr("선택한 앱이 종료되어 녹음을 중지했습니다."), code: 1)
@@ -538,8 +649,35 @@ func watchAppPid(_ args: [String]) throws -> pid_t? {
 }
 do {
     let args = CommandLine.arguments
-    if args.contains("--list") {
-        let data = try JSONSerialization.data(withJSONObject: try audioApps())
+    if args.contains("--permissions") {
+        let requestAudio = args.contains("--request-audio")
+        let requestMic = args.contains("--request-mic")
+        let requestScreen = args.contains("--request-screen")
+        var payload: [String: Any] = [
+            "screenCaptureAllowed": screenCaptureAllowed(request: requestScreen),
+            "microphoneAllowed": microphoneAllowed(request: requestMic),
+        ]
+        if let audio = audioCaptureAllowed(request: requestAudio) { payload["audioCaptureAllowed"] = audio }
+        else { payload["audioCaptureAllowed"] = NSNull() }
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        FileHandle.standardOutput.write(data)
+    } else if args.contains("--list") {
+        let screen = screenCaptureAllowed(request: args.contains("--request-screen"))
+        let apps = try audioApps(screenAllowed: screen)
+        let data: Data
+        if args.contains("--structured") {
+            let mic = microphoneAllowed(request: false)
+            let audio = audioCaptureAllowed(request: false)
+            let payload: [String: Any] = [
+                "apps": apps,
+                "screenCaptureAllowed": screen,
+                "microphoneAllowed": mic,
+                "audioCaptureAllowed": audio.map { $0 as Any } ?? NSNull(),
+            ]
+            data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        } else {
+            data = try JSONSerialization.data(withJSONObject: apps)
+        }
         FileHandle.standardOutput.write(data)
     } else if args.contains("--global") {
         try capture(nil)

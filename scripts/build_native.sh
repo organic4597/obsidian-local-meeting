@@ -7,6 +7,6 @@ swiftc -target "$(uname -m)-apple-macosx15.0" native/CalendarBridge.swift -o dis
 mkdir -p 'dist/native/Local Meeting Audio.app/Contents/MacOS' 'dist/native/Local Meeting Audio.app/Contents/Resources'
 cp native/AudioInfo.plist 'dist/native/Local Meeting Audio.app/Contents/Info.plist'
 cp -R native/en.lproj native/ko.lproj 'dist/native/Local Meeting Audio.app/Contents/Resources/'
-swiftc -target "$(uname -m)-apple-macosx14.2" native/SystemAudioBridge.swift -o 'dist/native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio' -framework CoreAudio -framework AppKit -framework ScreenCaptureKit
+swiftc -target "$(uname -m)-apple-macosx14.2" native/SystemAudioBridge.swift -o 'dist/native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio' -framework CoreAudio -framework AppKit -framework ScreenCaptureKit -framework AVFoundation
 codesign --force --deep --sign - 'dist/native/Local Meeting Audio.app'
 sh "$(dirname "$0")/build_installer_app.sh"

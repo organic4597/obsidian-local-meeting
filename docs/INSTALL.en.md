@@ -45,3 +45,13 @@ If the wizard does not connect automatically, click the connection check button.
 The panel opens in standby. Get consent before starting a recording.
 
 ![Ready to record in Obsidian](images/install/ready.png)
+
+## Permissions for system and app audio
+
+**Microphone + entire system audio** and **Microphone + choose app…** check the required macOS permissions when you select them. If a required permission is missing, the setup window and app picker show a warning with a button that opens the matching **System Settings → Privacy & Security** pane.
+
+- **System Audio Recording Only**: allow **Local Meeting Audio** or **Obsidian** to capture browser, meeting, or lecture audio.
+- **Microphone**: allow microphone capture for the meeting.
+- **Screen & System Audio Recording** (optional): show window titles and previews in the app picker. Apps playing audio appear in the list; use **Refresh** to reload the list.
+
+After changing permissions, quit and reopen Obsidian if the change does not take effect immediately.

@@ -5,7 +5,8 @@ import {t as i18nT} from './i18n';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {desktopShell} from './desktop-shell';
 import {jsonObject} from './json-value';
-import {AudioOption,normalizeAudioOptions} from './audio-apps';
+import {AudioList,AudioOption,normalizeAudioList} from './audio-apps';
+import {AudioPermissions,blockingPermissions,normalizeAudioPermissions,permissionSettingsURL,permissionWarningText} from './audio-permissions';
 import {supportFile,supportStatus} from './support-files';
 import {BUNDLE_RELEASES_URL,BundleManifest,BundleStatus,bundleMessage,fetchBundleManifest,formatBytes,readInstalledBundle,resolveBundleStatus} from './asr-bundle';
 import {openInstallWizard} from './install-wizard';
@@ -594,6 +595,28 @@ export default class LocalMeeting extends Plugin {
     return [...new Set(dirs)];
   }
   private localeDirectory(){const dirs=this.localeDirectories();return dirs.find(dir=>existsSync(join(dir,`${this.settings.locale}.json`)))??dirs[0];}
+  private localeHelperArgs(){const dir=this.localeDirectory();return dir?['--locale-dir',dir]:[];}
+  private async requestAudioPermissions(helper:string,mode:'microphone'|'system'|'app'):Promise<AudioPermissions|null>{
+    try{
+      const args=['--permissions','--language',this.settings.locale];
+      if(mode==='microphone')args.push('--request-mic');
+      else args.push('--request-audio','--request-mic');
+      args.push(...this.localeHelperArgs());
+      const {code,stdout}=await processSupervisor.run({command:helper,args,timeoutMs:120000,maxStdoutBytes:65536});
+      if(code!==0)return null;
+      return normalizeAudioPermissions(JSON.parse(stdout));
+    }catch{return null;}
+  }
+  private async listAudioOptions(helper:string,requestScreen:boolean):Promise<AudioList>{
+    try{
+      const args=['--list','--structured','--language',this.settings.locale];
+      if(requestScreen)args.push('--request-screen');
+      args.push(...this.localeHelperArgs());
+      const {code,stdout}=await processSupervisor.run({command:helper,args,timeoutMs:120000,maxStdoutBytes:4*1024*1024});
+      if(code===0)return normalizeAudioList(JSON.parse(stdout));
+    }catch{/* Missing optional metadata is handled by the caller. */}
+    return {apps:[],permissions:null};
+  }
   private supportFile(relative:string){const adapter=this.app.vault.adapter as FileSystemAdapter;return supportFile(join(adapter.getBasePath(),this.manifest.dir!),homedir(),this.manifest.version,relative,true);}
   get localSupportStatus(){const adapter=this.app.vault.adapter as FileSystemAdapter;return supportStatus(join(adapter.getBasePath(),this.manifest.dir!),homedir(),this.manifest.version,SUPPORT_REQUIRED);}
   get localSupportMissing(){return this.localSupportStatus.state!=='ok';}
@@ -694,10 +717,16 @@ export default class LocalMeeting extends Plugin {
     let note=inputWav?this.app.workspace.getActiveFile():null;
     if(inputWav&&(!(note instanceof TFile)||note.extension!=='md')) throw new Error(i18nT('회의를 기록할 Markdown 노트를 먼저 여세요.'));
     const audioHelper=this.supportFile('native/Local Meeting Audio.app/Contents/MacOS/LocalMeetingAudio');
-    const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);let audioOptions:AudioOption[]=[];
+    const [darwinMajor=0,darwinMinor=0]=osRelease().split('.').map(Number);const audioAvailable=process.platform==='darwin'&&(darwinMajor>23||darwinMajor===23&&darwinMinor>=2)&&existsSync(audioHelper);
     if(!inputWav&&this.settings.pendingStartDirectory){await this.openPendingStart();return;}
-    if(!inputWav&&audioAvailable)try{const {code,stdout}=await processSupervisor.run({command:audioHelper,args:['--list','--language',this.settings.locale,...(this.localeDirectory()?['--locale-dir',this.localeDirectory()!]:[])],timeoutMs:15000,maxStdoutBytes:4*1024*1024});if(code===0)audioOptions=normalizeAudioOptions(JSON.parse(stdout));}catch{/* Missing optional metadata is handled by the caller. */}
-    const participantLimit=inputWav?{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,remoteCount:0,remoteMode:'maximum' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable);
+    const audioHost=audioAvailable?{
+      loadAudioList:(requestPermission:boolean)=>this.listAudioOptions(audioHelper,requestPermission),
+      requestPermissions:(mode:'microphone'|'system'|'app')=>this.requestAudioPermissions(audioHelper,mode),
+      openPermissionSettings:(key:Parameters<typeof permissionSettingsURL>[0])=>{void desktopShell().openExternal(permissionSettingsURL(key)).catch(()=>new Notice(i18nT('시스템 설정에서 개인정보 보호 및 보안을 여세요.')));},
+    }:null;
+    let audioOptions:AudioOption[]=[];
+    if(!inputWav&&audioAvailable)audioOptions=(await this.listAudioOptions(audioHelper,false)).apps;
+    const participantLimit=inputWav?{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,audio:'microphone' as const,remoteCount:0,remoteMode:'maximum' as const,voiceProfiles:false,liveSpeakers:false,folder:''}:await MeetingSetupModal.ask(this.app,{diarizationEnabled:this.settings.diarizationEnabled,count:this.settings.expectedSpeakers,mode:this.settings.speakerCountMode,voiceProfiles:this.settings.voiceProfilesEnabled,folder:this.settings.meetingFolder},audioOptions,audioAvailable,audioHost);
     if(!participantLimit)return;
     const diarizationEnabled=participantLimit.diarizationEnabled!==false;
     if(diarizationEnabled&&!this.settings.diarizationEnabled){
@@ -705,9 +734,25 @@ export default class LocalMeeting extends Plugin {
       if(diarizationMissing.length)throw new Error(i18nT('화자 구분을 켜려면 화자 분석 엔진이 필요합니다. 화자 구분을 끄고 시작하거나 설정에서 엔진을 연결해 주세요. 필요한 항목: ')+diarizationMissing.map(key=>runtimeLabels(this.settings.locale)[key]).join(' · '));
     }
     if(participantLimit.audio!=='microphone'&&this.settings.device.trim())throw new Error(i18nT('시스템 오디오는 현재 기본 마이크에서만 지원합니다. 설정의 입력 장치 번호를 비워 주세요.'));
+    if(!inputWav&&audioAvailable&&participantLimit.audio!=='microphone'){
+      const permissions=await this.requestAudioPermissions(audioHelper,participantLimit.audio);
+      const blocking=blockingPermissions(participantLimit.audio,permissions);
+      if(blocking.length)throw new Error(permissionWarningText(blocking));
+    }
     if(participantLimit.audio==='app'){
       const pids=participantLimit.audioPids;
       if(!participantLimit.audioApp||!pids?.length||pids.some(pid=>!Number.isSafeInteger(pid)||pid<=0))throw new Error(i18nT('녹음할 앱을 다시 선택하세요.'));
+      const fresh=await this.listAudioOptions(audioHelper,false);
+      const selected=participantLimit.audioApp;
+      const match=fresh.apps.find(option=>
+        (selected.bundleId&&option.bundleId===selected.bundleId)||
+        (selected.appPid&&option.appPid===selected.appPid)||
+        selected.pids.some(pid=>option.pids.includes(pid)));
+      if(match){
+        participantLimit.audioPids=[...match.pids];
+        participantLimit.audioPid=match.pids[0];
+        participantLimit.audioApp=match;
+      }
     }
     this.sessionAudio=participantLimit.audio==='microphone'?undefined:{helper:audioHelper,...(participantLimit.audio==='app'?{pids:[...(participantLimit.audioPids??[])],...(participantLimit.audioApp?.appPid?{watchAppPid:participantLimit.audioApp.appPid}:{})}:{})};
     const sourceSeparated=participantLimit.audio!=='microphone';

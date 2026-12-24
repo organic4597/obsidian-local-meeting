@@ -1661,7 +1661,20 @@
     "설정 저장": "Save settings",
     "녹음 자동 삭제 기간이 아직 확인되지 않았습니다. 설정에서 기간을 다시 저장해 주세요.": "The recording retention period has not been confirmed yet. Save the period again in Settings.",
     "보관 기간이 지난 녹음 {0}건을 macOS 휴지통으로 이동했습니다. 회의록과 전사 기록은 유지됩니다.": "Moved {0} recording(s) past the retention period to the macOS Trash. Meeting notes and transcripts were kept.",
-    "녹음 폴더는 휴지통으로 이동했지만 회의록 삭제에 실패했습니다: {0}": "The recording folder moved to the Trash, but deleting the meeting note failed: {0}"
+    "녹음 폴더는 휴지통으로 이동했지만 회의록 삭제에 실패했습니다: {0}": "The recording folder moved to the Trash, but deleting the meeting note failed: {0}",
+    "시스템 오디오 녹음": "System audio recording",
+    "화면 기록": "Screen recording",
+    "다시 확인": "Check again",
+    "권한 확인 중…": "Checking permissions…",
+    "앱 목록을 불러오는 중…": "Loading app list…",
+    "화면 기록 권한이 없으면 창 제목과 미리보기가 표시되지 않습니다.": "Without screen recording permission, window titles and previews are not displayed.",
+    "시스템 오디오 녹음 권한 설정": "Open System Audio Recording permission settings",
+    "마이크 권한 설정": "Open Microphone permission settings",
+    "화면 기록 권한 설정": "Open Screen Recording permission settings",
+    "권한을 허용한 뒤 다시 시도해 주세요.": "Allow the required permissions, then try again.",
+    "소리를 재생 중인 앱이 없습니다. 소리를 재생한 뒤 새로고침하세요.": "No app is currently playing sound. Play audio, then refresh.",
+    "선택한 앱에서 지금 소리를 재생 중이지 않습니다. 앱에서 소리를 재생한 뒤 다시 녹음을 시작하세요.": "The selected app is not playing sound right now. Play audio in the app, then start recording again.",
+    "필요한 권한이 없습니다: {permissions}. 시스템 설정에서 Local Meeting Audio 또는 Obsidian을 허용한 뒤 다시 확인하세요. 변경이 바로 적용되지 않으면 Obsidian을 완전히 종료했다가 다시 실행하세요.": "Missing permissions: {permissions}. Allow Local Meeting Audio or Obsidian in System Settings, then check again. If the change does not apply immediately, quit and reopen Obsidian."
   },
   "worker": {
     "회의가 없습니다.": "No meeting is loaded.",
@@ -1845,6 +1858,8 @@
     "일정 제목과 유효한 고유 ID가 필요합니다.": "An event title and a valid unique ID are required.",
     "이 플러그인에서 만든 일정만 갱신할 수 있습니다.": "Only events created by this plugin can be updated.",
     "잘못된 요청": "Invalid request.",
-    "수정 가능한 캘린더가 아닙니다.": "This calendar cannot be modified."
+    "수정 가능한 캘린더가 아닙니다.": "This calendar cannot be modified.",
+    "마이크 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "Microphone permission is required. Allow Local Meeting Audio in System Settings → Privacy & Security → Microphone, then try again.",
+    "시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "System audio recording permission is required. Allow Obsidian or Local Meeting Audio in System Settings → Privacy & Security → System Audio Recording Only, then try again."
   }
 }

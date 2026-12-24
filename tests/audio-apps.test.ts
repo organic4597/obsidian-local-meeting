@@ -42,3 +42,19 @@ test('uses bundle id fallback and ignores non-object or oversized fields',()=>{
   assert.equal(result[1]!.pids.length,64);
   assert.equal(result[1]!.id,`app:${Array.from({length:64},(_,i)=>i+1).join('.')}`);
 });
+
+test('normalizes audio list objects with permission flags and keeps legacy arrays',async()=>{
+  const {normalizeAudioList}=await import('../src/audio-apps');
+  const current=normalizeAudioList({
+    apps:[{name:'Google Chrome',bundleId:'com.google.Chrome',pids:[10]}],
+    screenCaptureAllowed:false,
+    audioCaptureAllowed:true,
+    microphoneAllowed:true,
+  });
+  assert.equal(current.apps[0]!.name,'Google Chrome');
+  assert.deepEqual(current.permissions,{screenCaptureAllowed:false,audioCaptureAllowed:true,microphoneAllowed:true});
+  const legacy=normalizeAudioList([{name:'Discord',pids:[20]}]);
+  assert.equal(legacy.apps[0]!.name,'Discord');
+  assert.equal(legacy.permissions,null);
+  assert.deepEqual(normalizeAudioList('bad'),{apps:[],permissions:null});
+});

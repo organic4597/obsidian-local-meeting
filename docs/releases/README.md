@@ -6,7 +6,7 @@ Git 커밋 및 검증 기록을 기준으로 소급 작성했습니다. [GitHub 
 
 0.16.0부터는 GitHub Release를 원본으로 링크합니다.
 
-- [0.24.2](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.24.2) — 녹음 시작 시 warm ASR 연결 인자 불일치 수정
+- [0.24.2](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.24.2) — warm ASR 연결 수정, Chrome/Safari 앱 오디오 인식, 녹음 권한 경고·설정 바로가기
 - [0.24.1](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.24.1) — 통합 설치기 토큰 키보드 붙여넣기와 DMG/ZIP 격리 실행 수정
 - [0.24.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.24.0) — 녹음 보존 안전장치, 보관·삭제 정책, 외부 URI·로그 개인정보 보호
 - [0.23.0](https://github.com/organic4597/obsidian-local-meeting/releases/tag/0.23.0) — 통합 설치기와 Obsidian 온보딩, P2 스트리밍 후보·검증

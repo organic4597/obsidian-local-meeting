@@ -2,13 +2,19 @@ import {tf as i18nTf} from './i18n';
 import {t as i18nT} from './i18n';
 import {addFolderInput,VaultFolderSuggest} from './folder-suggest';
 import {meetingFolder} from './meeting-files';
-import {AudioOption} from './audio-apps';
-import {AudioAppPickerModal} from './audio-app-picker';
+import {AudioList,AudioOption} from './audio-apps';
+import {AudioAppPickerModal,AudioPickerHost} from './audio-app-picker';
+import {AudioPermissionKey,AudioPermissions,blockingPermissions,mergeAudioPermissions,missingPermissions,permissionSettingsLabel,permissionWarningText} from './audio-permissions';
 import {App,Modal,Setting} from 'obsidian';
 export type {AudioOption} from './audio-apps';
 export interface ParticipantLimit {count:number;mode:'maximum'|'exact';}
 export interface MeetingSetup extends ParticipantLimit {diarizationEnabled:boolean;audio:'microphone'|'system'|'app';audioApp?:AudioOption;audioPids?:number[];audioPid?:number;remoteCount:number;remoteMode:'maximum'|'exact';voiceProfiles:boolean;liveSpeakers:boolean;folder:string;}
 export interface SpeakerCountLabels {name:string;desc:string;modeName:string;modeDesc:string;}
+export interface MeetingSetupAudioHost {
+  loadAudioList:(requestPermission:boolean)=>Promise<AudioList>;
+  requestPermissions:(mode:MeetingSetup['audio'])=>Promise<AudioPermissions|null>;
+  openPermissionSettings:(key:AudioPermissionKey)=>void;
+}
 export function speakerCountLabels(audio:MeetingSetup['audio']):SpeakerCountLabels {
  const source=audio!=='microphone';
  return {
@@ -27,9 +33,127 @@ export function validateParticipantCounts(value:ParticipantCounts):string|null {
 }
 export class MeetingSetupModal extends Modal {
  private settled=false;
+ private closed=false;
+ private submitting=false;
  private folderSuggest?:VaultFolderSuggest;
- constructor(app:App,private value:MeetingSetup,private options:AudioOption[],private audioAvailable:boolean,private done:(value:MeetingSetup|null)=>void){super(app);}
+ private audioWarningEl?:HTMLElement;
+ private permissions:AudioPermissions|null=null;
+ private permissionAttempted=false;
+ private checkingPermissions=false;
+ private permissionCheck:Promise<void>|null=null;
+ constructor(app:App,private value:MeetingSetup,private options:AudioOption[],private audioAvailable:boolean,private audioHost:MeetingSetupAudioHost|null,private done:(value:MeetingSetup|null)=>void){super(app);}
+ private checkPermissions():Promise<void>{
+  if(!this.audioHost)return Promise.resolve();
+  if(this.permissionCheck)return this.permissionCheck;
+  this.checkingPermissions=true;
+  this.renderPermissionWarning();
+  this.permissionCheck=(async()=>{
+   try{
+    const next=await this.audioHost?.requestPermissions(this.value.audio)??null;
+    if(next&&!this.closed){this.permissions=next;this.permissionAttempted=true;}
+   }catch{/* Permission errors are shown through the warning panel. */}
+   finally{
+    this.checkingPermissions=false;
+    this.permissionCheck=null;
+    if(!this.closed)this.renderPermissionWarning();
+   }
+  })();
+  return this.permissionCheck;
+ }
+ private renderPermissionWarning(){
+  const host=this.audioWarningEl;
+  if(!host)return;
+  host.empty();host.hidden=true;
+  if(!this.audioHost)return;
+  if(this.checkingPermissions){
+   host.hidden=false;
+   host.createDiv({cls:'lm-permission-warning',text:i18nT('권한 확인 중…')});
+   return;
+  }
+  if(!this.permissionAttempted||!this.permissions)return;
+  const missing=missingPermissions(this.value.audio,this.permissions);
+  if(!missing.length)return;
+  host.hidden=false;
+  const box=host.createDiv({cls:'lm-permission-warning'});
+  box.createEl('p',{text:permissionWarningText(missing)});
+  const actions=box.createDiv({cls:'lm-permission-actions'});
+  for(const key of missing)actions.createEl('button',{type:'button',text:permissionSettingsLabel(key)}).addEventListener('click',()=>this.audioHost?.openPermissionSettings(key));
+  actions.createEl('button',{type:'button',text:i18nT('다시 확인')}).addEventListener('click',()=>{void this.checkPermissions();});
+ }
+ private async chooseApp(audioSelect:HTMLSelectElement|undefined,describe:()=>void,updateCounts:()=>void){
+  const previousAudio=this.value.audio,previousApp=this.value.audioApp,previousPids=this.value.audioPids,previousPid=this.value.audioPid;
+  this.value.audio='app';
+  await this.checkPermissions();
+  if(this.closed)return;
+  let list:AudioList={apps:this.options,permissions:null};
+  if(this.audioHost){
+   list=await this.audioHost.loadAudioList(true);
+   if(this.closed)return;
+   this.options=list.apps;
+   this.permissions=mergeAudioPermissions(this.permissions,list.permissions);
+   this.permissionAttempted=true;
+   this.renderPermissionWarning();
+  }
+  const pickerHost:AudioPickerHost|null=this.audioHost?{
+   listAudio:(requestPermission)=>this.audioHost!.loadAudioList(requestPermission),
+   openPermissionSettings:(key)=>this.audioHost!.openPermissionSettings(key),
+  }:null;
+  new AudioAppPickerModal(this.app,list,pickerHost,option=>{
+   if(option){
+    this.value.audio='app';
+    this.value.audioApp=option;
+    this.value.audioPids=[...option.pids];
+    this.value.audioPid=option.pids[0];
+    if(audioSelect)audioSelect.value='app';
+   }else if(previousAudio!=='app'){
+    if(audioSelect)audioSelect.value=previousAudio;
+    this.value.audio=previousAudio;
+    this.value.audioApp=undefined;
+    this.value.audioPids=undefined;
+    this.value.audioPid=undefined;
+   }else{
+    if(audioSelect)audioSelect.value=previousAudio;
+    this.value.audio=previousAudio;
+    this.value.audioApp=previousApp;
+    this.value.audioPids=previousPids;
+    this.value.audioPid=previousPid;
+   }
+   describe();updateCounts();this.renderPermissionWarning();
+  }).open();
+ }
+ private async submit(error:HTMLElement){
+  if(this.submitting||this.closed)return;
+  this.submitting=true;
+  try{
+   if(this.audioHost&&this.audioAvailable&&this.value.audio!=='microphone'){
+    await this.checkPermissions();
+    const blocking=this.permissionAttempted?blockingPermissions(this.value.audio,this.permissions):[];
+    if(blocking.length){
+     error.setText(i18nT('권한을 허용한 뒤 다시 시도해 주세요.'));
+     this.renderPermissionWarning();
+     this.audioWarningEl?.scrollIntoView({block:'nearest'});
+     return;
+    }
+   }
+   try{this.value.folder=meetingFolder(this.value.folder);}catch(e){error.setText(String(e).replace(/^Error: /,''));return;}
+   const countError=validateParticipantCounts(this.value);
+   if(countError){error.setText(countError);return;}
+   if(this.value.audio==='app'&&(!this.value.audioApp||!this.value.audioPids?.length)){error.setText(i18nT('녹음할 앱을 선택해 주세요.'));return;}
+   this.settled=true;
+   const selectedApp=this.value.audio==='app'?this.value.audioApp:undefined;
+   this.done({
+    ...this.value,
+    audioApp:selectedApp,
+    audioPids:selectedApp?[...(this.value.audioPids??[])]:undefined,
+    audioPid:selectedApp?this.value.audioPids?.[0]:undefined,
+    liveSpeakers:this.value.diarizationEnabled&&this.value.liveSpeakers,
+    voiceProfiles:this.value.diarizationEnabled&&this.value.voiceProfiles,
+   });
+   this.close();
+  }finally{this.submitting=false;}
+ }
  onOpen(){
+  this.closed=false;
   this.setTitle(i18nT('새 회의'));this.modalEl.addClass('lm-setup-modal');
   this.contentEl.createEl('p',{text:i18nT('전사는 하단 패널에 표시됩니다. 본문에는 자유롭게 필기하세요. 화자 구분을 끄면 녹음 종료 즉시 전사를 확정하고 요약할 수 있습니다.'),cls:'lm-hint'});
   this.folderSuggest=addFolderInput(new Setting(this.contentEl).setName(i18nT('회의록 기본 폴더')).setDesc(i18nT('선택 폴더 아래 YYYY-MM-DD/MM-DD.md로 저장합니다. 시작 시각과 회의 정보도 기록합니다.')),this.app,this.value.folder,v=>this.value.folder=v);
@@ -83,26 +207,7 @@ export class MeetingSetupModal extends Modal {
     d.setValue(this.value.audio).onChange(v=>{
      const next=v as MeetingSetup['audio'];
      if(next==='app'){
-      const previous=this.value.audio;
-      new AudioAppPickerModal(this.app,this.options,option=>{
-       if(option){
-        this.value.audio='app';
-        this.value.audioApp=option;
-        this.value.audioPids=[...option.pids];
-        this.value.audioPid=option.pids[0];
-        if(audioSelect)audioSelect.value='app';
-       }else if(previous!=='app'){
-        if(audioSelect)audioSelect.value=previous;
-        this.value.audio=previous;
-        this.value.audioApp=undefined;
-        this.value.audioPids=undefined;
-        this.value.audioPid=undefined;
-       }else if(!this.value.audioApp){
-        if(audioSelect)audioSelect.value='microphone';
-        this.value.audio='microphone';
-       }
-       describeAudioSelection();updateCountLabels();
-      }).open();
+      void this.chooseApp(audioSelect,describeAudioSelection,updateCountLabels);
       return;
      }
      this.value.audio=next;
@@ -110,9 +215,13 @@ export class MeetingSetupModal extends Modal {
      this.value.audioPids=undefined;
      this.value.audioPid=undefined;
      describeAudioSelection();updateCountLabels();
+     if(next==='system')void this.checkPermissions();
+     else this.renderPermissionWarning();
     });
    });
    void audio;
+   this.audioWarningEl=this.contentEl.createDiv({cls:'lm-permission-container'});
+   this.renderPermissionWarning();
    audioSelectionEl=this.contentEl.createEl('p',{cls:'lm-hint lm-audio-selection'});
    describeAudioSelection();
    this.contentEl.createEl('p',{text:i18nT('스피커 재생음이 마이크에 다시 들어가지 않도록 헤드폰 사용을 권장합니다. 시스템 오디오에는 macOS 권한이 필요합니다.'),cls:'lm-hint'});
@@ -123,24 +232,8 @@ export class MeetingSetupModal extends Modal {
   this.contentEl.createEl('p',{text:i18nT('상한은 인원 수를 억지로 맞추지 않습니다. 고정값도 사람별 구분 정확도를 보장하지는 않습니다.'),cls:'lm-hint'});
   const error=this.contentEl.createDiv({cls:'lm-form-error'}),footer=this.contentEl.createDiv({cls:'lm-form-actions'});
   footer.createEl('button',{text:i18nT('취소')}).addEventListener('click',()=>this.close());
-  footer.createEl('button',{text:i18nT('녹음 시작'),cls:'mod-cta'}).addEventListener('click',()=>{
-   try{this.value.folder=meetingFolder(this.value.folder);}catch(e){error.setText(String(e).replace(/^Error: /,''));return;}
-   const countError=validateParticipantCounts(this.value);
-   if(countError){error.setText(countError);return;}
-   if(this.value.audio==='app'&&(!this.value.audioApp||!this.value.audioPids?.length)){error.setText(i18nT('녹음할 앱을 선택해 주세요.'));return;}
-   this.settled=true;
-   const selectedApp=this.value.audio==='app'?this.value.audioApp:undefined;
-   this.done({
-    ...this.value,
-    audioApp:selectedApp,
-    audioPids:selectedApp?[...(this.value.audioPids??[])]:undefined,
-    audioPid:selectedApp?this.value.audioPids?.[0]:undefined,
-    liveSpeakers:this.value.diarizationEnabled&&this.value.liveSpeakers,
-    voiceProfiles:this.value.diarizationEnabled&&this.value.voiceProfiles,
-   });
-   this.close();
-  });
+  footer.createEl('button',{text:i18nT('녹음 시작'),cls:'mod-cta'}).addEventListener('click',()=>{void this.submit(error);});
  }
- onClose(){this.folderSuggest?.close();if(!this.settled)this.done(null);}
- static ask(app:App,value:ParticipantLimit & {diarizationEnabled?:boolean;voiceProfiles?:boolean;liveSpeakers?:boolean;folder?:string},options:AudioOption[]=[],audioAvailable=false){return new Promise<MeetingSetup|null>(resolve=>new MeetingSetupModal(app,{...value,diarizationEnabled:value.diarizationEnabled!==false,audio:'microphone',folder:value.folder??'',remoteCount:0,remoteMode:'maximum',voiceProfiles:!!value.voiceProfiles,liveSpeakers:value.liveSpeakers!==false},options,audioAvailable,resolve).open());}
+ onClose(){this.closed=true;this.folderSuggest?.close();if(!this.settled)this.done(null);}
+ static ask(app:App,value:ParticipantLimit & {diarizationEnabled?:boolean;voiceProfiles?:boolean;liveSpeakers?:boolean;folder?:string},options:AudioOption[]=[],audioAvailable=false,audioHost:MeetingSetupAudioHost|null=null){return new Promise<MeetingSetup|null>(resolve=>new MeetingSetupModal(app,{...value,diarizationEnabled:value.diarizationEnabled!==false,audio:'microphone',folder:value.folder??'',remoteCount:0,remoteMode:'maximum',voiceProfiles:!!value.voiceProfiles,liveSpeakers:value.liveSpeakers!==false},options,audioAvailable,audioHost,resolve).open());}
 }

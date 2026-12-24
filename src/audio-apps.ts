@@ -1,5 +1,7 @@
 import {isObject} from './json-value';
+import {AudioPermissions,normalizeAudioPermissions} from './audio-permissions';
 
+export interface AudioList {apps:AudioOption[];permissions:AudioPermissions|null;}
 export interface AudioWindow {title:string;thumbnailPath?:string}
 export interface AudioOption {
   id:string;
@@ -73,4 +75,11 @@ export function normalizeAudioOptions(value:unknown):AudioOption[]{
     });
   }
   return result;
+}
+
+/** Accept both the legacy app array and the newer list object with permission status. */
+export function normalizeAudioList(value:unknown):AudioList{
+  if(Array.isArray(value))return {apps:normalizeAudioOptions(value),permissions:null};
+  if(!isObject(value))return {apps:[],permissions:null};
+  return {apps:normalizeAudioOptions(value.apps),permissions:normalizeAudioPermissions(value)};
 }

@@ -190,6 +190,46 @@ class NativeLocalizationTests(unittest.TestCase):
             self.assertEqual(korean.returncode, 1)
             self.assertEqual(json.loads(korean.stdout)['error'], '잘못된 요청')
 
+    def test_swift_audio_helper_resolves_host_apps_and_permissions(self):
+        audio = (ROOT / 'native/SystemAudioBridge.swift').read_text()
+        for snippet in [
+            'proc_pidpath',
+            'kAudioProcessPropertyBundleID',
+            'TCCAccessPreflight',
+            'TCCAccessRequest',
+            'kTCCServiceAudioCapture',
+            'CGRequestScreenCaptureAccess',
+            'AVCaptureDevice.requestAccess',
+            'regularHostApp(pid:',
+            'onScreenWindowsOnly: false',
+            '"--permissions"',
+            '"--request-screen"',
+        ]:
+            self.assertIn(snippet, audio)
+        script = (ROOT / 'scripts/build_native.sh').read_text()
+        self.assertIn('-framework AVFoundation', script)
+
+    @unittest.skipUnless(AUDIO_HELPER.exists(), 'run scripts/build_native.sh first')
+    def test_audio_permissions_and_list_modes_return_structured_status(self):
+        permissions = run_helper(AUDIO_HELPER, '--permissions', '--language', 'en')
+        self.assertEqual(permissions.returncode, 0, permissions.stderr)
+        status = json.loads(permissions.stdout)
+        self.assertIsInstance(status.get('screenCaptureAllowed'), bool)
+        self.assertIsInstance(status.get('microphoneAllowed'), bool)
+        self.assertTrue(status.get('audioCaptureAllowed') is None or isinstance(status.get('audioCaptureAllowed'), bool))
+
+        listed = run_helper(AUDIO_HELPER, '--list', '--structured', '--language', 'en')
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        payload = json.loads(listed.stdout)
+        self.assertIsInstance(payload.get('apps'), list)
+        self.assertIsInstance(payload.get('screenCaptureAllowed'), bool)
+        self.assertIsInstance(payload.get('microphoneAllowed'), bool)
+        self.assertTrue(payload.get('audioCaptureAllowed') is None or isinstance(payload.get('audioCaptureAllowed'), bool))
+
+        legacy = run_helper(AUDIO_HELPER, '--list', '--language', 'en')
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        self.assertIsInstance(json.loads(legacy.stdout), list)
+
     def test_build_script_builds_english_calendar_and_copies_lproj(self):
         script = (ROOT / 'scripts/build_native.sh').read_text()
         self.assertIn('calendar-bridge-en', script)
