@@ -117,7 +117,9 @@ class WarmBackend:
         return self.local.transcribe(audio, **options)
 
 
-def connect(address, model, mode):
+def connect(address, model, mode='clean', *, transcript_mode=None):
+    if transcript_mode is not None:
+        mode = transcript_mode
     folder = Path(address).parent.stat()
     if folder.st_uid != os.getuid() or folder.st_mode & 0o077:
         raise PermissionError('Expected private engine directory')

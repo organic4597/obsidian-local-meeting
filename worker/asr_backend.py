@@ -107,7 +107,9 @@ def load_asr_backend(model_path, *, transcript_mode='clean'):
     if address:
         from warm_asr import connect
         try:
-            return connect(address, model_path, transcript_mode=transcript_mode)
-        except OSError:
+            # Keep the positional call compatible with older warm_asr.py in
+            # reused support trees; warm_asr.connect also accepts the keyword.
+            return connect(address, model_path, transcript_mode)
+        except (OSError, TypeError):
             pass
     return CohereTranscribe2Backend(model_path, transcript_mode=transcript_mode)

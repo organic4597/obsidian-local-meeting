@@ -1,6 +1,9 @@
 import json
+import os
+import socket
 import sys
 import tempfile
+import threading
 import types
 import unittest
 import wave
@@ -14,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'worker'))
 import asr_backend
 import post_alignment
 import text_worker
+import warm_asr
 from streaming_phrase import GrowingPhrase
 
 
@@ -31,6 +35,40 @@ class FakeCohereModel:
 
 
 class AsrBackendTests(unittest.TestCase):
+    def test_load_asr_backend_uses_warm_engine_with_transcript_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model = root / 'model'
+            model.mkdir()
+            (model / 'config.json').write_text(json.dumps({'model_type': 'cohere_asr_v2'}))
+            private = root / 'private'
+            private.mkdir()
+            private.chmod(0o700)
+            address = str(private / 'asr')
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(address)
+            server.listen(1)
+            accepted = []
+
+            def accept_one():
+                conn, _ = server.accept()
+                accepted.append(conn)
+                conn.sendall(b'1')
+
+            thread = threading.Thread(target=accept_one, daemon=True)
+            thread.start()
+            try:
+                with patch.dict(os.environ, {'LOCAL_MEETING_WARM_ASR': address}):
+                    backend = asr_backend.load_asr_backend(str(model), transcript_mode='verbatim')
+                self.assertIsInstance(backend, warm_asr.WarmBackend)
+                self.assertEqual(backend.mode, 'verbatim')
+                backend.close()
+            finally:
+                server.close()
+                for conn in accepted:
+                    conn.close()
+                thread.join(timeout=2)
+
     def test_detect_model_type_requires_cohere_and_rejects_other_models(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
