@@ -5,6 +5,20 @@
   ],
   "entries": [
     {
+      "pluginVersion": "0.24.1",
+      "engineContract": 1,
+      "recipeId": "macos-arm64-py311-transcribe2-community1-r1",
+      "asr": {
+        "repo": "mlx-community/cohere-transcribe-2.0-8bit",
+        "revision": "062c60e1cbad7fdb2591235b569fb8ba6b709f8b"
+      },
+      "diarization": {
+        "repo": "pyannote/speaker-diarization-community-1",
+        "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+      },
+      "minMacOS": "14.2"
+    },
+    {
       "pluginVersion": "0.24.0",
       "engineContract": 1,
       "recipeId": "macos-arm64-py311-transcribe2-community1-r1",
