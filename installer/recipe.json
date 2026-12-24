@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "macos-arm64-py311-transcribe2-community1-r1",
-  "bundleVersion": "1.1.0",
+  "bundleVersion": "1.1.1",
   "asrBackend": "cohere_asr_v2",
   "python": "3.11.14",
   "uv": {
@@ -15,7 +15,14 @@
     "sha256": "9459720ed13f70b70d1a21db3fb0dff83ab73e0e19b49731d4accb065480d281"
   },
   "models": {
-    "community": {"repo": "pyannote/speaker-diarization-community-1", "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"},
-    "asr": {"repo": "mlx-community/cohere-transcribe-2.0-8bit", "revision": "062c60e1cbad7fdb2591235b569fb8ba6b709f8b", "prequantized": true}
+    "community": {
+      "repo": "pyannote/speaker-diarization-community-1",
+      "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+    },
+    "asr": {
+      "repo": "mlx-community/cohere-transcribe-2.0-8bit",
+      "revision": "062c60e1cbad7fdb2591235b569fb8ba6b709f8b",
+      "prequantized": true
+    }
   }
 }
