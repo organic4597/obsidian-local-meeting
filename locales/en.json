@@ -1860,6 +1860,6 @@
     "잘못된 요청": "Invalid request.",
     "수정 가능한 캘린더가 아닙니다.": "This calendar cannot be modified.",
     "마이크 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "Microphone permission is required. Allow Local Meeting Audio in System Settings → Privacy & Security → Microphone, then try again.",
-    "시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "System audio recording permission is required. Allow Obsidian or Local Meeting Audio in System Settings → Privacy & Security → System Audio Recording Only, then try again."
+    "시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만 또는 화면 및 시스템 오디오 녹음에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "System audio recording permission is required. Allow Obsidian or Local Meeting Audio in System Settings → Privacy & Security → System Audio Recording Only or Screen & System Audio Recording, then try again."
   }
 }

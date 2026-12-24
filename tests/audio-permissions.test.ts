@@ -34,6 +34,9 @@ test('distinguishes required recording permissions from optional screen preview 
   assert.deepEqual(blockingPermissions('app',permissions),['systemAudio','microphone']);
   assert.deepEqual(missingPermissions('app',{screenCaptureAllowed:false,audioCaptureAllowed:true,microphoneAllowed:true}),['screen']);
   assert.deepEqual(blockingPermissions('app',{screenCaptureAllowed:false,audioCaptureAllowed:true,microphoneAllowed:true}),[]);
+  // Screen & System Audio Recording permission also authorizes system audio capture.
+  assert.deepEqual(missingPermissions('app',{screenCaptureAllowed:true,audioCaptureAllowed:false,microphoneAllowed:true}),[]);
+  assert.deepEqual(blockingPermissions('system',{screenCaptureAllowed:true,audioCaptureAllowed:false,microphoneAllowed:true}),[]);
   assert.deepEqual(missingPermissions('system',null),[]);
 });
 

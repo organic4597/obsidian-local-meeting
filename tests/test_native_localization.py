@@ -195,6 +195,7 @@ class NativeLocalizationTests(unittest.TestCase):
         for snippet in [
             'proc_pidpath',
             'kAudioProcessPropertyBundleID',
+            'systemAudioAllowed(',
             'TCCAccessPreflight',
             'TCCAccessRequest',
             'kTCCServiceAudioCapture',

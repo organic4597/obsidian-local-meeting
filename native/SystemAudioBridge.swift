@@ -59,7 +59,7 @@ let helperLocaleDirectories = argumentValues("--locale-dir")
 let localeStrings = loadLocaleStrings(directories: helperLocaleDirectories, locale: helperLanguage)
 let englishStrings: [String: String] = [
     "마이크 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "Microphone permission is required. Allow Local Meeting Audio in System Settings → Privacy & Security → Microphone, then try again.",
-    "시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "System audio recording permission is required. Allow Obsidian or Local Meeting Audio in System Settings → Privacy & Security → System Audio Recording Only, then try again.",
+    "시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만 또는 화면 및 시스템 오디오 녹음에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요.": "System audio recording permission is required. Allow Obsidian or Local Meeting Audio in System Settings → Privacy & Security → System Audio Recording Only or Screen & System Audio Recording, then try again.",
     "알 수 없는 앱": "Unknown app",
     "선택한 앱의 오디오를 찾을 수 없습니다": "Could not find audio for the selected app.",
     "오디오 기록이 입력을 따라가지 못했습니다": "Audio recording could not keep up with the input.",
@@ -244,6 +244,11 @@ func audioCaptureAllowed(request: Bool) -> Bool? {
     let result = PermissionResult()
     requestFn(service, nil) { ok in result.complete(ok) }
     return result.wait(seconds: 60)
+}
+func systemAudioAllowed(request: Bool) -> Bool? {
+    // "Screen & System Audio Recording" also grants system audio capture.
+    if screenCaptureAllowed(request: request) { return true }
+    return audioCaptureAllowed(request: request)
 }
 func cacheDirectory() -> URL {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("local-meeting-audio", isDirectory: true)
@@ -557,8 +562,8 @@ func capture(_ pids: [pid_t]?, watchAppPid: pid_t? = nil) throws {
     guard microphoneAllowed(request: false) else {
         throw NSError(domain: tr("마이크 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Local Meeting Audio를 허용한 뒤 다시 시도하세요."), code: 1)
     }
-    if let allowed = audioCaptureAllowed(request: false), !allowed {
-        throw NSError(domain: tr("시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요."), code: 1)
+    if systemAudioAllowed(request: false) == false {
+        throw NSError(domain: tr("시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 → 개인정보 보호 및 보안 → 시스템 오디오 녹음만 또는 화면 및 시스템 오디오 녹음에서 Obsidian 또는 Local Meeting Audio를 허용한 뒤 다시 시도하세요."), code: 1)
     }
     if let watchAppPid {
         guard let app = NSRunningApplication(processIdentifier: watchAppPid), !app.isTerminated else {
@@ -657,7 +662,7 @@ do {
             "screenCaptureAllowed": screenCaptureAllowed(request: requestScreen),
             "microphoneAllowed": microphoneAllowed(request: requestMic),
         ]
-        if let audio = audioCaptureAllowed(request: requestAudio) { payload["audioCaptureAllowed"] = audio }
+        if let audio = systemAudioAllowed(request: requestAudio) { payload["audioCaptureAllowed"] = audio }
         else { payload["audioCaptureAllowed"] = NSNull() }
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         FileHandle.standardOutput.write(data)
@@ -667,7 +672,7 @@ do {
         let data: Data
         if args.contains("--structured") {
             let mic = microphoneAllowed(request: false)
-            let audio = audioCaptureAllowed(request: false)
+            let audio = systemAudioAllowed(request: false)
             let payload: [String: Any] = [
                 "apps": apps,
                 "screenCaptureAllowed": screen,

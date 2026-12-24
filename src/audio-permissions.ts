@@ -45,7 +45,12 @@ export function relevantPermissions(mode:AudioMode):{required:AudioPermissionKey
 
 export function permissionAllowed(permissions:AudioPermissions|null,key:AudioPermissionKey):boolean|null{
   if(!permissions)return null;
-  if(key==='systemAudio')return permissions.audioCaptureAllowed;
+  if(key==='systemAudio'){
+    // macOS "Screen & System Audio Recording" permission also grants system audio.
+    if(permissions.audioCaptureAllowed===true||permissions.screenCaptureAllowed===true)return true;
+    if(permissions.audioCaptureAllowed===false||permissions.screenCaptureAllowed===false)return false;
+    return null;
+  }
   if(key==='microphone')return permissions.microphoneAllowed;
   return permissions.screenCaptureAllowed;
 }
