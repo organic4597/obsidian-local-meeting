@@ -16,6 +16,63 @@ private let isKorean: Bool = {
 
 private func L(_ en: String, _ ko: String) -> String { isKorean ? ko : en }
 
+private func installerFileNames() -> [String] {
+    ["Install Local Meeting Support.command", "Update Local Meeting Support.command", "UPDATE-ONLY"]
+}
+
+private func containsInstallerFiles(_ directory: URL) -> Bool {
+    let fm = FileManager.default
+    return installerFileNames().contains { fm.fileExists(atPath: directory.appendingPathComponent($0).path) }
+}
+
+// App Translocation is private SPI, so resolve it dynamically and keep fallbacks.
+// The installer is distributed outside the App Store; the public fallback is the
+// mounted volume / user-selected folder below.
+private func originalBundleDirectory(for appURL: URL) -> URL? {
+    guard appURL.path.contains("/AppTranslocation/") else { return nil }
+    typealias OriginalPath = @convention(c) (CFURL, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFURL>?
+    guard let handle = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW) else { return nil }
+    defer { dlclose(handle) }
+    guard let symbol = dlsym(handle, "SecTranslocateCreateOriginalPathForURL") else { return nil }
+    let function = unsafeBitCast(symbol, to: OriginalPath.self)
+    var error: Unmanaged<CFError>?
+    guard let result = function(appURL as CFURL, &error) else { return nil }
+    return (result.takeRetainedValue() as URL).deletingLastPathComponent()
+}
+
+private func resolveBundleDirectory(appURL: URL) -> URL {
+    let fm = FileManager.default
+    let appDir = appURL.deletingLastPathComponent()
+    var candidates: [URL] = []
+    if let original = originalBundleDirectory(for: appURL) { candidates.append(original) }
+    candidates.append(appDir)
+    if let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) {
+        candidates.append(contentsOf: volumes)
+    }
+    for candidate in candidates where containsInstallerFiles(candidate) { return candidate }
+    return appDir
+}
+
+private func availableFreeGB() -> Double {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let keys: Set<URLResourceKey> = [
+        .volumeAvailableCapacityForImportantUsageKey,
+        .volumeAvailableCapacityForOpportunisticUsageKey,
+        .volumeAvailableCapacityKey,
+    ]
+    guard let values = try? home.resourceValues(forKeys: keys) else { return -1 }
+    if let bytes = values.volumeAvailableCapacityForImportantUsage, bytes > 0 {
+        return Double(bytes) / 1_073_741_824.0
+    }
+    if let bytes = values.volumeAvailableCapacityForOpportunisticUsage, bytes > 0 {
+        return Double(bytes) / 1_073_741_824.0
+    }
+    if let bytes = values.volumeAvailableCapacity, bytes > 0 {
+        return Double(bytes) / 1_073_741_824.0
+    }
+    return -1
+}
+
 private let communityModelURL = URL(string: "https://huggingface.co/pyannote/speaker-diarization-community-1")!
 private let hfTokensURL = URL(string: "https://huggingface.co/settings/tokens")!
 private let obsidianURL = URL(string: "obsidian://")!
@@ -62,9 +119,9 @@ final class InstallerModel: ObservableObject {
     @Published var logLines: [String] = []
     @Published var existing: ExistingInstall? = nil
 
-    let bundleDir: URL
+    @Published var bundleDir: URL
     let targetRoot: URL
-    let isUpdateOnly: Bool
+    @Published var isUpdateOnly: Bool
     let isAppleSilicon: Bool
     let macOSMajor: Int
     let freeGB: Double
@@ -73,10 +130,11 @@ final class InstallerModel: ObservableObject {
 
     init() {
         let appURL = Bundle.main.bundleURL.standardizedFileURL
-        self.bundleDir = appURL.deletingLastPathComponent()
+        let resolvedBundle = resolveBundleDirectory(appURL: appURL)
+        self.bundleDir = resolvedBundle
         self.targetRoot = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/obsidian-local-meeting/runtime", isDirectory: true)
-        self.isUpdateOnly = FileManager.default.fileExists(atPath: bundleDir.appendingPathComponent("UPDATE-ONLY").path)
+        self.isUpdateOnly = FileManager.default.fileExists(atPath: resolvedBundle.appendingPathComponent("UPDATE-ONLY").path)
         var sysinfo = utsname()
         uname(&sysinfo)
         let machine = withUnsafePointer(to: &sysinfo.machine) {
@@ -84,9 +142,7 @@ final class InstallerModel: ObservableObject {
         }
         self.isAppleSilicon = (machine == "arm64")
         self.macOSMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        let homeURL = FileManager.default.homeDirectoryForCurrentUser
-        let vals = try? homeURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        self.freeGB = Double(vals?.volumeAvailableCapacityForImportantUsage ?? 0) / 1_073_741_824.0
+        self.freeGB = availableFreeGB()
         self.existing = Self.detectExisting(at: targetRoot)
         if let ex = existing, ex.mode == "full" {
             self.mode = .full
@@ -121,10 +177,32 @@ final class InstallerModel: ObservableObject {
         FileManager.default.fileExists(atPath: scriptURL.path)
     }
 
+    var storageKnown: Bool { freeGB >= 0 }
+    var spaceOK: Bool {
+        isUpdateOnly || existing != nil || !storageKnown || freeGB >= (mode.requiredGB - 0.5)
+    }
+
     var canStart: Bool {
         guard phase != .running, isAppleSilicon, macOSMajor >= 15, scriptExists else { return false }
-        if !isUpdateOnly && freeGB < (mode.requiredGB - 0.5) && existing == nil { return false }
-        return true
+        return spaceOK
+    }
+
+    func locateBundle() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: "/Volumes")
+        panel.prompt = L("Select", "선택")
+        panel.message = L(
+            "Select the folder that contains Install Local Meeting Support.command or Update Local Meeting Support.command.",
+            "Install Local Meeting Support.command 또는 Update Local Meeting Support.command 파일이 있는 폴더를 선택하세요."
+        )
+        if panel.runModal() == .OK, let url = panel.url {
+            bundleDir = url
+            isUpdateOnly = FileManager.default.fileExists(atPath: url.appendingPathComponent("UPDATE-ONLY").path)
+        }
     }
 
     var primaryActionTitle: String {
@@ -335,6 +413,9 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
+                    if !model.scriptExists {
+                        Button(L("Locate Installer…", "설치 파일 위치 선택")) { model.locateBundle() }
+                    }
                     Button(model.primaryActionTitle) { model.start() }
                         .buttonStyle(.borderedProminent)
                         .disabled(!model.canStart)
@@ -351,8 +432,13 @@ struct ContentView: View {
         HStack(spacing: 8) {
             badge(ok: model.isAppleSilicon, text: model.isAppleSilicon ? "Apple Silicon" : L("Intel unsupported", "Intel 미지원"))
             badge(ok: model.macOSMajor >= 15, text: "macOS \(model.macOSMajor)")
-            let spaceOk = model.isUpdateOnly || model.existing != nil || model.freeGB >= model.mode.requiredGB
-            badge(ok: spaceOk, text: spaceOk ? L("Storage ready", "저장 공간 충분") : String(format: L("%.1f GB free", "여유 %.1f GB"), model.freeGB))
+            let spaceOk = model.spaceOK
+            let spaceText = !model.storageKnown
+                ? L("Storage check unavailable", "저장 공간 확인 불가")
+                : spaceOk
+                    ? L("Storage ready", "저장 공간 충분")
+                    : String(format: L("%.1f GB free", "여유 %.1f GB"), model.freeGB)
+            badge(ok: spaceOk, text: spaceText)
             if let ex = model.existing {
                 badge(ok: true, text: ex.mode == "full"
                       ? L("Installed: Full", "설치됨: 화자 포함")
@@ -413,6 +499,11 @@ struct ContentView: View {
                         }
                         Button(L("2. Create Read Token", "2. 읽기 토큰 발급 열기")) {
                             NSWorkspace.shared.open(hfTokensURL)
+                        }
+                        Button(L("Paste", "붙여넣기")) {
+                            if let text = NSPasteboard.general.string(forType: .string) {
+                                model.hfToken = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
                         }
                     }
                     .controlSize(.small)
@@ -492,7 +583,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    private func installMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        appItem.submenu = appMenu
+        appMenu.addItem(withTitle: L("Quit Local Meeting Installer", "Local Meeting 설치기 종료"),
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let editMenu = NSMenu(title: L("Edit", "편집"))
+        editItem.submenu = editMenu
+        editMenu.addItem(withTitle: L("Undo", "실행 취소"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: L("Redo", "다시 실행"), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: L("Cut", "오려두기"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L("Copy", "복사"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L("Paste", "붙여넣기"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L("Select All", "전체 선택"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        NSApp.mainMenu = main
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
         let model = InstallerModel()
         self.model = model
         let win = NSWindow(

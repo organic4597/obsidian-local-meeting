@@ -293,6 +293,24 @@ class ReleaseE3ArtifactsTests(unittest.TestCase):
                 info = z.getinfo('Local Meeting Installer.app/Contents/MacOS/LocalMeetingInstaller')
                 self.assertTrue((info.external_attr >> 16) & 0o111)
 
+    def test_installer_gui_handles_translocation_keyboard_paste_and_storage_fallback(self):
+        swift_src = (ROOT / 'native/LocalMeetingInstaller.swift').read_text()
+        # A quarantined DMG/ZIP can run the app from an App Translocation path;
+        # the app must still find the sibling installer script.
+        self.assertIn('SecTranslocateCreateOriginalPathForURL', swift_src)
+        self.assertIn('resolveBundleDirectory', swift_src)
+        self.assertIn('func locateBundle()', swift_src)
+        # The hand-built NSApplication has no default Edit menu, so Cmd+V
+        # must be wired explicitly for the token field.
+        self.assertIn('NSApp.mainMenu = main', swift_src)
+        self.assertIn('#selector(NSText.paste(_:))', swift_src)
+        self.assertIn('NSPasteboard.general.string', swift_src)
+        # Storage probing must not hard-disable installation when the
+        # important-usage capacity key is unavailable.
+        self.assertIn('volumeAvailableCapacityForOpportunisticUsage', swift_src)
+        self.assertIn('volumeAvailableCapacityKey', swift_src)
+        self.assertIn('storageKnown', swift_src)
+
     def test_package_fails_when_installer_app_missing(self):
         app_path = ROOT / 'dist/installer/Local Meeting Installer.app'
         if not app_path.is_dir():
