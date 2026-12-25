@@ -8,6 +8,7 @@ class PauseHistory:
     def __init__(self,root,name='pause-hints.u8'):
         self.path=Path(root)/name
         self._band_sos=None;self._band_zi=None;self._band_end=0
+        self._band_levels=[]
     def add(self,pcm,start_seconds,quiet_dbfs=-50,speech_band=False):
         # Conservative energy endpoint: quiet frames below the threshold. No claim of
         # neural VAD; the diarizer still supplies speech and speaker evidence.
@@ -27,6 +28,13 @@ class PauseHistory:
             self._band_end=start_frame+len(pcm)
         samples=samples[:frames*width].reshape(frames,width)
         rms=np.sqrt(np.mean(samples**2,axis=1))
+        if speech_band and quiet_dbfs is None:
+            # Track the microphone noise floor so quiet speech is not discarded
+            # just because it is only a few dB above room noise.
+            levels=20*np.log10(np.maximum(rms,1e-9))
+            self._band_levels=list(np.concatenate([np.asarray(self._band_levels,dtype=np.float32),levels.astype(np.float32)])[-12000:])
+            floor=float(np.percentile(self._band_levels,30))
+            quiet_dbfs=max(-52.0,min(-36.0,floor+8.0))
         quiet=(rms<10**(quiet_dbfs/20)).astype(np.uint8)
         with self.path.open('r+b' if self.path.exists() else 'w+b') as f:
             f.seek(round(start_seconds/self.step));f.write(quiet.tobytes())

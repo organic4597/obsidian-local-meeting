@@ -29,6 +29,12 @@ def source_cursors(saved,fallback=0):
     if not seen:return {name:float(fallback) for name in cursors}
     return cursors
 
+def microphone_asr_audio(pcm):
+    import numpy as np
+    # Quiet built-in microphones can sit far below system audio. Soft-limit gain
+    # improves ASR without clipping peaks or changing the saved source WAV.
+    return np.tanh(np.asarray(pcm,dtype=np.float32)*4.0).astype(np.float32)
+
 def live_speakers_enabled(config,*,done,resume,input_wav,realtime):
     if config.get('sourceSeparated') is True:return False
     return bool(config.get('diarizationEnabled',True) is not False and config.get('liveSpeakers') and not done and not resume and (not input_wav or realtime))
@@ -130,7 +136,7 @@ def run(args,emit):
             if streaming and not session.supports_streaming:raise RuntimeError(t('설치된 STT 라이브러리에 스트리밍 API가 없습니다. 실행 환경을 업데이트해 주세요.'))
             if source_streams:
                 cursors=source_cursors(saved,0)
-                streams={name:{'cursor':cursors[name],'phrase':None,'prefix':'m_' if name=='microphone' else 's_','hints':PauseHistory(root,'pause-hints-'+name+'.u8'),'quiet_dbfs':-42 if name=='microphone' else -50,'speech_band':name=='microphone'} for name in ('microphone','system')}
+                streams={name:{'cursor':cursors[name],'phrase':None,'prefix':'m_' if name=='microphone' else 's_','hints':PauseHistory(root,'pause-hints-'+name+'.u8'),'quiet_dbfs':None if name=='microphone' else -50,'speech_band':name=='microphone'} for name in ('microphone','system')}
             emit({'type':'ready','session':root.name})
             while True:
                 while not inbox.empty():
@@ -201,6 +207,7 @@ def run(args,emit):
                                         with contextlib.redirect_stdout(sys.stderr):
                                             if target>phrase.until+1e-5:
                                                 part=read_source_pcm(root,name,phrase.until,target)
+                                                if name=='microphone':part=microphone_asr_audio(part)
                                                 if closed:phrase.append(part,target)
                                                 else:raw=phrase.feed(part,target)
                                             else:raw=phrase.last_text
@@ -209,6 +216,7 @@ def run(args,emit):
                                         b=target
                                     else:
                                         pcm=read_source_pcm(root,name,a,b)
+                                        if name=='microphone':pcm=microphone_asr_audio(pcm)
                                         with contextlib.redirect_stdout(sys.stderr):
                                             result=session.transcribe((pcm,16000),language=asr_language,context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
                                         raw=result.text.strip();native_words=list(getattr(result,'words',[]) or [])
@@ -229,7 +237,8 @@ def run(args,emit):
                                         except ValueError:
                                             alignment={'text':text,'words':[],'reviewRequired':True}
                                     segment={'id':seg_id,'start':round(a*1000),'end':round(b*1000),'text':text,'rawText':raw,'speaker':'pending','speakerState':'unknown','source':name,'reviewReasons':[],'asrSuppression':rejected,'suppressedRawText':suppressed,'streamRewrites':phrase.rewrites if phrase else 0,'textState':'stable' if closed else 'provisional','dictionaryRevision':dictionary['revision'],'suggestions':changes}
-                                    value=revisions.put(segment,alignment)
+                                    known=revisions.db.execute('SELECT 1 FROM utterances WHERE id=?',(seg_id,)).fetchone()
+                                    value=revisions.put(segment,alignment) if text.strip() or known else None
                                     if closed:entry['savedMs']=round(monotonic_ms()-origin,2)
                                     if value:emit({'type':'segment','session':root.name,'segment':value})
                                     if not closed:did_work=True;continue

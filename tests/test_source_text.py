@@ -100,7 +100,7 @@ class FakeSourceCapture:
             for index in range(4):
                 system = (np.sin(np.linspace(0, 440 * 2 * np.pi, 16000)) * 0.2 * 32767).astype('<i2').tobytes()
                 if index == 1:
-                    mic = (np.sin(np.linspace(0, 300 * 2 * np.pi, 16000)) * 0.06 * 32767).astype('<i2').tobytes()
+                    mic = (np.sin(np.linspace(0, 300 * 2 * np.pi, 16000)) * 0.01 * 32767).astype('<i2').tobytes()
                 else:
                     mic = bytes(32000)
                 self.writer.append(mic, system)

@@ -48,6 +48,23 @@ def _turns_from_output(output,prefix,source,duration):
         turns.append(turn)
     return turns
 
+def _transcript_spans(root,source):
+    path=root/'transcript.json'
+    if not path.exists():return None
+    try:segments=json.loads(path.read_text()).get('segments',[])
+    except (OSError,ValueError,TypeError):return None
+    if not any(s.get('source')==source for s in segments if isinstance(s,dict)):return None
+    return [(int(s['start']),int(s['end'])) for s in segments if isinstance(s,dict) and s.get('source')==source and str(s.get('text','')).strip()]
+
+def _clip_turns(turns,spans):
+    clipped=[]
+    for turn in turns:
+        for start,end in spans:
+            a=max(turn['start'],start);b=min(turn['end'],end)
+            if b-a>=120:clipped.append({**turn,'start':a,'end':b})
+    clipped.sort(key=lambda t:(t['start'],t['end'],t['speaker']))
+    return clipped
+
 def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_count=0,remote_mode='maximum',locale_dirs=None):
     if locale_dirs:configure(locale_dirs)
     root=Path(root);model=Path(model).resolve()
@@ -113,6 +130,8 @@ def run(root,model,count=0,mode='maximum',emit=print,output_root=None,remote_cou
             stage=time.monotonic();mic_pcm,mic_duration=read_mono_wav(root/'sources'/'microphone.wav');timings['tracks']['microphone']={'readSeconds':round(time.monotonic()-stage,4)}
             stage=time.monotonic();mic_output=_infer(pipeline,mic_pcm,mic_options);timings['tracks']['microphone']['inferenceSeconds']=round(time.monotonic()-stage,4)
             del mic_pcm;mic_turns=_turns_from_output(mic_output,'local_','microphone',mic_duration)
+            spans=_transcript_spans(root,'microphone')
+            if spans is not None:mic_turns=_clip_turns(mic_turns,spans)
             gc.collect();getattr(torch.mps,'empty_cache',lambda:None)()
             stage=time.monotonic();sys_pcm,sys_duration=read_mono_wav(root/'sources'/'system.wav');timings['tracks']['system']={'readSeconds':round(time.monotonic()-stage,4)}
             stage=time.monotonic();sys_output=_infer(pipeline,sys_pcm,remote_options);timings['tracks']['system']['inferenceSeconds']=round(time.monotonic()-stage,4)
