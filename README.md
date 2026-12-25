@@ -16,7 +16,7 @@ Apple Silicon Mac에서 한국어 회의를 녹음하고 Obsidian에 실시간�
 
 ## 처음 설치하기
 
-**0.24.2** · [화면으로 보는 설치 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md)
+**0.24.3** · [화면으로 보는 설치 방법](https://github.com/organic4597/obsidian-local-meeting/blob/main/docs/INSTALL.ko.md)
 
 ### 1. 플러그인 켜기
 

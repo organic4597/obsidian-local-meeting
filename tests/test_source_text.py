@@ -50,6 +50,45 @@ class SourceTextHelpers(unittest.TestCase):
         self.assertEqual(source_cursors(saved), {'microphone': 2.5, 'system': 5.0})
         self.assertEqual(source_cursors([], 1.5), {'microphone': 1.5, 'system': 1.5})
 
+    def test_adaptive_microphone_threshold_keeps_quiet_speech(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hints = PauseHistory(Path(tmp), 'adaptive.u8')
+            silence = np.zeros(16000, dtype=np.float32)
+            quiet_tone = (np.sin(np.linspace(0, 300 * 2 * np.pi, 16000)) * 0.01).astype(np.float32)
+            hints.add(silence, 0, quiet_dbfs=None, speech_band=True)
+            hints.add(quiet_tone, 1, quiet_dbfs=None, speech_band=True)
+            pauses = hints.pauses(0, 2, minimum=.5)
+            self.assertTrue(any(a < .5 and b <= 1.01 for a, b in pauses))
+            self.assertFalse(any(a >= 1 for a, b in pauses))
+
+    def test_microphone_soft_gain_boosts_quiet_audio_without_exceeding_full_scale(self):
+        from text_worker import microphone_asr_audio
+        quiet = (np.sin(np.linspace(0, 300 * 2 * np.pi, 16000)) * 0.01).astype(np.float32)
+        boosted = microphone_asr_audio(quiet)
+        self.assertGreater(float(np.sqrt(np.mean(boosted ** 2))), float(np.sqrt(np.mean(quiet ** 2))) * 2.5)
+        self.assertLessEqual(float(np.max(np.abs(boosted))), 1.0)
+
+    def test_phantom_microphone_turns_are_clipped_to_microphone_transcript_spans(self):
+        from community_diarize import _clip_turns, _transcript_spans
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'transcript.json').write_text(json.dumps({'segments': [
+                {'source': 'microphone', 'start': 1000, 'end': 2000, 'text': '로컬 발화'},
+                {'source': 'microphone', 'start': 3000, 'end': 4000, 'text': ''},
+                {'source': 'system', 'start': 0, 'end': 5000, 'text': '온라인 발화'},
+            ]}))
+            spans = _transcript_spans(root, 'microphone')
+            self.assertEqual(spans, [(1000, 2000)])
+            turns = [
+                {'start': 0, 'end': 5000, 'speaker': 'local_SPEAKER_00', 'source': 'microphone'},
+                {'start': 1500, 'end': 1800, 'speaker': 'local_SPEAKER_01', 'source': 'microphone'},
+            ]
+            clipped = _clip_turns(turns, spans)
+            self.assertTrue(clipped)
+            self.assertTrue(all(t['start'] >= 1000 and t['end'] <= 2000 for t in clipped))
+            (root / 'transcript.json').write_text(json.dumps({'segments': [{'start': 0, 'end': 1000, 'text': 'legacy'}]}))
+            self.assertIsNone(_transcript_spans(root, 'microphone'))
+
     def test_plan_finds_speech_after_a_long_initial_silence_on_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             hints = PauseHistory(Path(tmp))

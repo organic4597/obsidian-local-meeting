@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "macos-arm64-py311-transcribe2-community1-r1",
-  "bundleVersion": "1.1.1",
+  "bundleVersion": "1.1.2",
   "asrBackend": "cohere_asr_v2",
   "python": "3.11.14",
   "uv": {
