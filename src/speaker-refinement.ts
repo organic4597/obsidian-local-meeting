@@ -3,6 +3,23 @@ import {Meeting,SpeakerRefinement,SpeakerTurn} from './model';
 import {getLocale,t,tLocale} from './i18n';
 
 const known=(id:string)=>!['unknown','overlap','pending'].includes(id);
+export function turnSource(turn:SpeakerTurn):'microphone'|'system'|undefined {
+ if(turn.source)return turn.source;
+ const normalized=turn.speaker.replace(/^auto_/,'');
+ return normalized.startsWith('local_')?'microphone':normalized.startsWith('remote_')?'system':undefined;
+}
+/** A microphone-rescued segment only considers local turns. Mixed segments dominated by online speech ignore shorter local interjections; equal overlap keeps the conservative overlap rule. */
+export function activeSourceTurns(turns:SpeakerTurn[],start:number,end:number,source?:'microphone'|'system',preferSystem=false){
+ const active=turns.filter(t=>t.start<end&&t.end>start);
+ if(source)return active.filter(t=>turnSource(t)===source);
+ const system=active.filter(t=>turnSource(t)==='system');
+ if(!system.length)return active;
+ if(preferSystem)return system;
+ const other=active.filter(t=>turnSource(t)!=='system');
+ if(!other.length)return system;
+ const overlap=(list:SpeakerTurn[])=>list.reduce((sum,t)=>sum+Math.min(end,t.end)-Math.max(start,t.start),0);
+ return overlap(system)>overlap(other)?system:active;
+}
 /** Exclusive time is identity evidence; simultaneous activity never votes for one person. */
 function evidence(turns:SpeakerTurn[],start:number,end:number){
  const relevant=turns.filter(t=>t.start<end&&t.end>start),points=[...new Set([start,end,...relevant.flatMap(t=>[Math.max(start,t.start),Math.min(end,t.end)])])].sort((a,b)=>a-b);
@@ -31,7 +48,7 @@ export function refineSpeakers(meeting:Meeting,pass:SpeakerRefinement,expected=0
   return turn;
  });
  const clusters=[...new Set(turns.map(t=>t.speaker))].sort(),old=[...new Set(meeting.segments.map(s=>s.speaker).filter(id=>known(id)&&!isUnconfirmedSpeaker(meeting,id)))].sort((a,b)=>meeting.segments.filter(s=>s.speaker===b).reduce((n,s)=>n+(s.end-s.start)*(s.speakerLocked?10:1),0)-meeting.segments.filter(s=>s.speaker===a).reduce((n,s)=>n+(s.end-s.start)*(s.speakerLocked?10:1),0)).slice(0,32);
- const spans=new Map(meeting.segments.map(s=>[s.id,evidence(turns,s.start,s.end)]));
+ const spans=new Map(meeting.segments.map(s=>[s.id,evidence(activeSourceTurns(turns,s.start,s.end,s.source),s.start,s.end)]));
  const sourceOf=(speaker:string)=>{
   const normalized=speaker.replace(/^auto_/,'');
   return normalized.startsWith('local_')?'microphone':normalized.startsWith('remote_')?'system':turns.find(t=>t.speaker===speaker)?.source;

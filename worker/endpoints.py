@@ -5,15 +5,29 @@ import numpy as np
 
 class PauseHistory:
     step=.02
-    def __init__(self,root):
-        self.path=Path(root)/'pause-hints.u8'
-    def add(self,pcm,start_seconds):
-        # Conservative energy endpoint: quiet frames below -50 dBFS. No claim of
+    def __init__(self,root,name='pause-hints.u8'):
+        self.path=Path(root)/name
+        self._band_sos=None;self._band_zi=None;self._band_end=0
+    def add(self,pcm,start_seconds,quiet_dbfs=-50,speech_band=False):
+        # Conservative energy endpoint: quiet frames below the threshold. No claim of
         # neural VAD; the diarizer still supplies speech and speaker evidence.
         width=320;frames=len(pcm)//width
         if not frames:return
-        rms=np.sqrt(np.mean(pcm[:frames*width].reshape(frames,width)**2,axis=1))
-        quiet=(rms<10**(-50/20)).astype(np.uint8)
+        samples=np.asarray(pcm,dtype=np.float32)
+        if speech_band:
+            from scipy.signal import butter,sosfilt
+            start_frame=round(start_seconds*16000)
+            if self._band_sos is None:
+                self._band_sos=butter(4,[150,5000],btype='bandpass',fs=16000,output='sos')
+                self._band_zi=np.zeros((self._band_sos.shape[0],2))
+                self._band_end=start_frame
+            if start_frame!=self._band_end:
+                self._band_zi=np.zeros_like(self._band_zi)
+            samples,self._band_zi=sosfilt(self._band_sos,samples,zi=self._band_zi)
+            self._band_end=start_frame+len(pcm)
+        samples=samples[:frames*width].reshape(frames,width)
+        rms=np.sqrt(np.mean(samples**2,axis=1))
+        quiet=(rms<10**(quiet_dbfs/20)).astype(np.uint8)
         with self.path.open('r+b' if self.path.exists() else 'w+b') as f:
             f.seek(round(start_seconds/self.step));f.write(quiet.tobytes())
     def pauses(self,start,end,minimum=.9):
@@ -28,7 +42,7 @@ class PauseHistory:
         Quiet detection only plans work; the continuous source WAV is never trimmed.
         """
         if available-start<=.02:return None
-        lo=max(0,math.floor(start/self.step));hi=math.floor(min(available,start+max_seconds+silence+1)/self.step)
+        lo=max(0,math.floor(start/self.step));hi=math.floor(available/self.step)
         with self.path.open('rb') as f:f.seek(lo);quiet=np.frombuffer(f.read(max(0,hi-lo)),np.uint8)
         speech=np.flatnonzero(quiet==0)
         if not len(speech):

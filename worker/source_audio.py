@@ -111,3 +111,34 @@ def source_digest(root):
         with path.open('rb') as file:
             for block in iter(lambda:file.read(1024*1024),b''):digest.update(block)
     return digest.hexdigest()
+
+
+def _source_path(root, source):
+    if source not in SOURCE_NAMES:
+        raise ValueError('Unknown source audio track')
+    return Path(root) / 'sources' / f'{source}.wav'
+
+
+def source_frames(root, source):
+    """Frames currently durable in a continuously written source WAV."""
+    try:
+        size = _source_path(root, source).stat().st_size
+    except OSError:
+        return 0
+    return max(0, (size - 44) // 2)
+
+
+def read_source_pcm(root, source, start, end):
+    """Read one source timeline range without waiting for the whole WAV to close."""
+    import numpy as np
+    path = _source_path(root, source)
+    first = round(start * 16000)
+    last = round(end * 16000)
+    if last <= first:
+        return np.zeros(0, dtype=np.float32)
+    with path.open('rb') as file:
+        file.seek(44 + 2 * first)
+        data = file.read(2 * (last - first))
+    if len(data) != 2 * (last - first):
+        raise ValueError('Incomplete source audio range')
+    return np.frombuffer(data, dtype='<i2').astype(np.float32) / 32768

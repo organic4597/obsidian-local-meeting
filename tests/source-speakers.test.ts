@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {speakerName,segmentText,Meeting,SpeakerRefinement,parseEvent} from '../src/model';
 import {refineSpeakers} from '../src/speaker-refinement';
+import {splitAlignedSpeakers} from '../src/aligned-speakers';
 
 function meeting():Meeting{
   return {id:'m',note:'n',directory:'d',started:'',speakers:{},segments:[{id:'s1',start:0,end:1000,text:'로컬',speaker:'unknown'},{id:'s2',start:1000,end:2000,text:'온라인',speaker:'unknown'}],rendered:{},paragraphPauseMs:2500,pipelineVersion:3,transcriptMode:'text-only',presentation:'ghost'} as unknown as Meeting;
@@ -112,4 +113,70 @@ test('English speaker fallback names and segment text',()=>{
   assert.equal(speakerName({speaker:'overlap'} as any,{},'en'),'Overlapping speech');
   assert.equal(speakerName({speaker:'pending'} as any,{},'en'),'Pending speaker');
   assert.equal(segmentText({id:'s',start:0,end:1,text:'Hello',speaker:'local_1'},{},false,true,'en'),'Local 1: Hello');
+});
+
+test('microphone rescue segment stays local when online audio overlaps',()=>{
+  const m=meeting();
+  m.segments=[
+    {id:'remote',start:0,end:2000,text:'온라인 발화',speaker:'unknown'},
+    {id:'local',start:0,end:1000,text:'로컬 발화',speaker:'unknown',source:'microphone'},
+  ];
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[
+    {start:0,end:1000,speaker:'local_SPEAKER_00',source:'microphone'},
+    {start:0,end:2000,speaker:'remote_SPEAKER_00',source:'system'},
+  ],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0} as SpeakerRefinement;
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'auto_remote_SPEAKER_00');
+  assert.equal(m.segments[1]!.speaker,'auto_local_SPEAKER_00');
+  assert.equal(m.speakers[m.segments[0]!.speaker],'온라인 1');
+  assert.equal(m.speakers[m.segments[1]!.speaker],'로컬 1');
+});
+
+test('source-tagged microphone segments ignore overlapping online turns',()=>{
+  const m=meeting();
+  m.segments=[{id:'both',start:0,end:2000,text:'로컬 발화',speaker:'unknown',source:'microphone'}];
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[
+    {start:0,end:2000,speaker:'local_SPEAKER_00',source:'microphone'},
+    {start:0,end:2000,speaker:'remote_SPEAKER_00',source:'system'},
+  ],detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0} as SpeakerRefinement;
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'auto_local_SPEAKER_00');
+});
+
+test('word alignment splits mixed text by source for online and local turns',()=>{
+  const m=meeting();
+  m.segments=[{id:'s1',start:0,end:2000,text:'온라인 발화',speaker:'pending'}];
+  m.rendered={s1:'온라인 발화'};
+  const doc='온라인 발화';
+  m.anchors={s1:{from:0,to:doc.length}};
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[
+    {start:1000,end:2000,speaker:'local_SPEAKER_00',source:'microphone'},
+    {start:0,end:1000,speaker:'remote_SPEAKER_00',source:'system'},
+  ],alignments:{s1:{text:'온라인 발화',words:[{from:0,to:3,start:0,end:900},{from:4,to:6,start:1000,end:1900}]}},detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0} as SpeakerRefinement;
+  splitAlignedSpeakers(m,pass,doc);
+  assert.equal(m.segments.length,2);
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'auto_remote_SPEAKER_00');
+  assert.equal(m.segments[1]!.speaker,'auto_local_SPEAKER_00');
+});
+
+test('word alignment keeps online attribution while a local interjection overlaps',()=>{
+  const m=meeting();
+  m.segments=[{id:'s1',start:0,end:2000,text:'온라인 발화',speaker:'pending'}];
+  m.rendered={s1:'온라인 발화'};
+  const doc='온라인 발화';
+  m.anchors={s1:{from:0,to:doc.length}};
+  const pass={type:'speaker_refinement',session:'m',passId:'p',preset:'community-1-mps',turns:[
+    {start:300,end:700,speaker:'local_SPEAKER_00',source:'microphone'},
+    {start:0,end:2000,speaker:'remote_SPEAKER_00',source:'system'},
+  ],alignments:{s1:{text:'온라인 발화',words:[{from:0,to:3,start:0,end:900},{from:4,to:6,start:1000,end:1900}]}},detectedSpeakers:2,detectedLocalSpeakers:1,detectedRemoteSpeakers:1,processingSeconds:0} as SpeakerRefinement;
+  splitAlignedSpeakers(m,pass,doc);
+  refineSpeakers(m,pass,1);
+  assert.equal(m.segments[0]!.speaker,'auto_remote_SPEAKER_00');
+});
+
+test('segment source is validated by the event parser',()=>{
+  const base={id:'m_000000016000',start:1000,end:2000,text:'로컬',speaker:'pending',source:'microphone'};
+  assert.equal(parseEvent(JSON.stringify({type:'segment',segment:base})).type,'segment');
+  assert.throws(()=>parseEvent(JSON.stringify({type:'segment',segment:{...base,source:'other'}})));
 });

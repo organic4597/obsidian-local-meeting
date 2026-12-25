@@ -17,6 +17,18 @@ except ImportError:
 def committed_cursor(saved,cursor):
     return max(float(cursor),max((s['end']/1000 for s in saved if s.get('textState')=='stable'),default=0))
 
+def source_cursors(saved,fallback=0):
+    cursors={'microphone':float(fallback),'system':float(fallback)}
+    seen=False
+    for s in saved:
+        source=s.get('source')
+        if source in cursors:
+            seen=True
+            if s.get('textState')=='stable':
+                cursors[source]=max(cursors[source],s.get('end',0)/1000)
+    if not seen:return {name:float(fallback) for name in cursors}
+    return cursors
+
 def live_speakers_enabled(config,*,done,resume,input_wav,realtime):
     if config.get('sourceSeparated') is True:return False
     return bool(config.get('diarizationEnabled',True) is not False and config.get('liveSpeakers') and not done and not resume and (not input_wav or realtime))
@@ -64,7 +76,8 @@ def run(args,emit):
         app_pids=parse_app_pids(getattr(args,'system_audio_pids',None))
         cap=SystemCapture(root,audio.put,helper=args.system_audio_helper,app_pids=app_pids,app_pid=getattr(args,'system_audio_pid',None),watch_app_pid=getattr(args,'system_audio_watch_app_pid',None),device=args.device,seconds=1 if streaming else args.chunk_seconds,locale_dir=locale_directories(),language=language)
     else:cap=Capture(root,audio.put,device=args.device,seconds=1 if streaming else args.chunk_seconds)
-    hints=PauseHistory(root)
+    source_streams=config.get('sourceSeparated') is True and bool(getattr(args,'system_audio_helper',None)) and not args.resume and not args.input_wav
+    hints=None if source_streams else PauseHistory(root);streams=None
     realtime=getattr(args,'realtime_input',False);stopped=args.resume or bool(args.input_wav) and not realtime;session=None;failed=False;times=[];arrivals={};fed=set();cursor=committed_cursor(saved,revisions.get('cursor',0));pending_dictionary=None;live=None
     available=max((r[3]/1000 for r in rows),default=0)
     diarization_enabled=config.get('diarizationEnabled',True) is not False
@@ -112,8 +125,12 @@ def run(args,emit):
             phases['modelReadyMs']=round(monotonic_ms()-origin,2)
             config={**config,'asrModelType':session.model_type,'nativeWordTimestamps':session.supports_native_word_timestamps};write_atomic(config_path,config)
             from pcm import read_pcm,slice_recording
+            from source_audio import read_source_pcm,source_frames
             context=''
             if streaming and not session.supports_streaming:raise RuntimeError(t('설치된 STT 라이브러리에 스트리밍 API가 없습니다. 실행 환경을 업데이트해 주세요.'))
+            if source_streams:
+                cursors=source_cursors(saved,0)
+                streams={name:{'cursor':cursors[name],'phrase':None,'prefix':'m_' if name=='microphone' else 's_','hints':PauseHistory(root,'pause-hints-'+name+'.u8'),'quiet_dbfs':-42 if name=='microphone' else -50,'speech_band':name=='microphone'} for name in ('microphone','system')}
             emit({'type':'ready','session':root.name})
             while True:
                 while not inbox.empty():
@@ -126,7 +143,10 @@ def run(args,emit):
                         if isinstance(ident,str):revisions.set('suspectIds',list(dict.fromkeys([*ids,ident]))[-500:])
                     elif c['type']=='resend':
                         for s in revisions.all():emit({'type':'segment','session':root.name,'segment':s})
-                    elif c['type']=='retry':failed=False;phrase=None;store.retry()
+                    elif c['type']=='retry':
+                        failed=False;phrase=None;store.retry()
+                        if streams:
+                            for state in streams.values():state['phrase']=None
                     elif c['type']=='dictionary':
                         d=c['snapshot'];pending_dictionary=(snapshot([validate_term(t) for t in d.get('terms',[])],d.get('project',''),root.name,d.get('enabled',True)),available)
                 if cap.stop_event.is_set() and not stopped:cap.stop();stopped=True
@@ -134,11 +154,106 @@ def run(args,emit):
                     if cap.error:raise RuntimeError(cap.error)
                     stopped=True
                 while not audio.empty():
-                    item=audio.get();store.add(item['path'],item['start'],item['end']);arrivals[item['path']]=monotonic_ms()
+                    item=audio.get();store.add(item['path'],item['start'],item['end']);arrivals[item['path']]=monotonic_ms();available=max(available,item['end']/1000)
                 rows=store.pending_rows()
                 if rows:
                     available=max(available,rows[-1][3]/1000)
                 fed.intersection_update(r[1] for r in rows)
+                if source_streams:
+                    for r in rows:
+                        if r[1] not in fed:
+                            if any(source_frames(root,name)<round(r[3]/1000*16000) for name in streams):continue
+                            for name,state in streams.items():
+                                chunk=read_source_pcm(root,name,r[2]/1000,r[3]/1000)
+                                state['hints'].add(chunk,r[2]/1000,quiet_dbfs=state['quiet_dbfs'],speech_band=state['speech_band'])
+                                if phases['firstVoicedMs'] is None:
+                                    from asr_guard import audible
+                                    if audible(chunk):phases['firstVoicedMs']=round(monotonic_ms()-origin,2);phases['firstVoicedAudioMs']=round(r[2],2)
+                            fed.add(r[1])
+                    horizon=min(available,min(source_frames(root,name) for name in streams)/16000)
+                    did_work=False
+                    for name,state in streams.items():
+                        if failed:break
+                        while not failed and state['cursor']<horizon-.02:
+                            plan=state['hints'].plan(state['cursor'],horizon,stopped)
+                            if not plan:break
+                            a,b,consumed,closed=plan
+                            if not closed and not streaming:break
+                            if max(consumed,b)<=state['cursor']+1e-6:break
+                            if pending_dictionary and a>=pending_dictionary[1]-.01:
+                                dictionary=pending_dictionary[0];pending_dictionary=None;context='';config['dictionary']=dictionary;write_atomic(config_path,config);write_atomic(root/'dictionary-snapshot.json',dictionary);emit({'type':'config_applied','session':root.name,'revision':dictionary['revision'],'afterSample':round(a*16000)})
+                            if b-a>=.18:
+                                began=time.monotonic();wait_started=min((arrivals.get(r[1],began*1000) for r in rows if r[2]/1000<b and r[3]/1000>a),default=began*1000)
+                                try:
+                                    from asr_guard import audible
+                                    chunk=read_source_pcm(root,name,a,b)
+                                    if state['phrase'] is None and not audible(chunk):
+                                        state['cursor']=max(consumed,b);did_work=True;continue
+                                    native_words=[];phrase=state['phrase']
+                                    if streaming:
+                                        from streaming_phrase import GrowingPhrase
+                                        if phrase is None:
+                                            phrase=GrowingPhrase(session,a,transcript_mode=transcript_mode,language=language,scheduler=config.get('previewScheduler','p1'))
+                                            state['phrase']=phrase
+                                        a=phrase.start
+                                        target=phrase.target(b,closed)
+                                        if target is None:break
+                                        with contextlib.redirect_stdout(sys.stderr):
+                                            if target>phrase.until+1e-5:
+                                                part=read_source_pcm(root,name,phrase.until,target)
+                                                if closed:phrase.append(part,target)
+                                                else:raw=phrase.feed(part,target)
+                                            else:raw=phrase.last_text
+                                            if closed:
+                                                raw=phrase.finish();native_words=list(getattr(phrase,'last_words',[]) or [])
+                                        b=target
+                                    else:
+                                        pcm=read_source_pcm(root,name,a,b)
+                                        with contextlib.redirect_stdout(sys.stderr):
+                                            result=session.transcribe((pcm,16000),language=asr_language,context=context,max_new_tokens=min(512,max(24,math.ceil((b-a)*40))),word_timestamps=bool(closed and session.supports_native_word_timestamps),transcript_mode=transcript_mode)
+                                        raw=result.text.strip();native_words=list(getattr(result,'words',[]) or [])
+                                    from asr_guard import audible,hint_echo
+                                    rejected='dictionary-echo' if hint_echo(raw,dictionary) else 'near-silence' if not audible(read_source_pcm(root,name,a,b)) else ''
+                                    suppressed=raw if rejected else ''
+                                    if rejected:raw='';native_words=[]
+                                    text,changes=postprocess(raw,dictionary)
+                                    seg_id=f"{state['prefix']}{round(a*16000):012d}"
+                                    entry={'source':name,'seconds':round(b-a,3),'processingSeconds':round(monotonic_ms()/1000-began,4),'provisional':not closed,'kind':'provisional' if not closed else 'final','utteranceId':seg_id,'audioStartMs':round(a*1000),'audioEndMs':round(b*1000),'waitMs':round(max(0.0,began*1000-wait_started),2),'startedMs':round(began*1000-origin,2),'finishedMs':round(monotonic_ms()-origin,2)}
+                                    times.append(entry)
+                                    alignment=None
+                                    if closed and session.supports_native_word_timestamps and text.strip():
+                                        from post_alignment import offsets as map_word_offsets
+                                        try:
+                                            mapped=map_word_offsets(text,native_words,round(a*1000),round(b*1000)) if native_words else []
+                                            alignment={'text':text,'words':mapped} if mapped else {'text':text,'words':[],'reviewRequired':True}
+                                        except ValueError:
+                                            alignment={'text':text,'words':[],'reviewRequired':True}
+                                    segment={'id':seg_id,'start':round(a*1000),'end':round(b*1000),'text':text,'rawText':raw,'speaker':'pending','speakerState':'unknown','source':name,'reviewReasons':[],'asrSuppression':rejected,'suppressedRawText':suppressed,'streamRewrites':phrase.rewrites if phrase else 0,'textState':'stable' if closed else 'provisional','dictionaryRevision':dictionary['revision'],'suggestions':changes}
+                                    value=revisions.put(segment,alignment)
+                                    if closed:entry['savedMs']=round(monotonic_ms()-origin,2)
+                                    if value:emit({'type':'segment','session':root.name,'segment':value})
+                                    if not closed:did_work=True;continue
+                                    state['phrase']=None
+                                except Exception as e:failed=True;emit({'type':'error','message':t('전사 실패. 원음은 보존됩니다: {error}',error=e)});break
+                            state['cursor']=max(consumed,b);did_work=True
+                    if not failed:
+                        min_cursor=min(s['cursor'] for s in streams.values())
+                        if rows and rows[0][3]<=min_cursor*1000+.001:
+                            store.complete_through(min_cursor*1000+.001)
+                        if stopped:
+                            for state in streams.values():
+                                if 0<horizon-state['cursor']<=.02:state['cursor']=horizon
+                            min_cursor=min(s['cursor'] for s in streams.values())
+                        revisions.set('cursor',min_cursor)
+                        revisions.set('sourceCursors',{name:s['cursor'] for name,s in streams.items()})
+                        if stopped:store.complete_through(horizon*1000+1)
+                    emit({'type':'status',**store.status(),'state':t('남은 텍스트 전사 중') if stopped else t('녹음 중 · 텍스트 전사'),'pendingAudioSeconds':round(max(0,horizon-min(s['cursor'] for s in streams.values())),2),'diagnostics':{**cap.diagnostics,'updatePolicy':'streaming-1s' if streaming else 'endpoint-only','diarizationRealtime':False,'sourceTracks':list(streams)}})
+                    if stopped and (failed or all(s['cursor']>=horizon-.02 for s in streams.values())):break
+                    if stopped and not did_work:raise RuntimeError(t('남은 전사 범위를 확인하지 못했습니다. 원음을 보존합니다.'))
+                    if not did_work:
+                        try:inbox.put(inbox.get(timeout=.2))
+                        except queue.Empty:pass
+                    continue
                 for r in rows:
                     if r[1] not in fed:
                         chunk=read_pcm(root/r[1]);hints.add(chunk,r[2]/1000);fed.add(r[1])

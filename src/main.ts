@@ -1021,7 +1021,7 @@ export default class LocalMeeting extends Plugin {
         const accepted=acceptRevision(meeting,event.segment),previous=index>=0?meeting.segments[index]:undefined;
         if(accepted){
           if(/^live_\d+$/.test(accepted.segment.speaker))meeting.speakers[accepted.segment.speaker]??=i18nT('잠정 화자 ')+accepted.segment.speaker.slice(5);
-          if(index>=0)meeting.segments[index]=accepted.segment;else meeting.segments.push(accepted.segment);
+          if(index>=0)meeting.segments[index]=accepted.segment;else{const at=meeting.segments.findIndex(s=>s.start>accepted.segment.start||(s.start===accepted.segment.start&&s.id>accepted.segment.id));if(at<0)meeting.segments.push(accepted.segment);else meeting.segments.splice(at,0,accepted.segment);}
           try{await this.renderSegments([event.segment.id],accepted.mode,false);}catch(e){if(!(e as {noteCommitted?:boolean}).noteCommitted){if(previous)meeting.segments[index]=previous;else meeting.segments=meeting.segments.filter(s=>s.id!==event.segment.id);}throw e;}
         }else if(this.persistFailed)await this.saveMeeting();
         if(event.segment.revision)this.bridge?.command({type:'ack',id:event.segment.id,revision:event.segment.revision});
