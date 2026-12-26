@@ -338,6 +338,47 @@ export interface InstalledProfileRuntime {
 - NPU lock은 `requirements-asr-windows-npu-intel.lock`과 `requirements-asr-windows-npu-amd.lock`으로 분리한다. Qualcomm lock은 x64에서 만들지 않는다. 검증되지 않은 벤더는 CPU 폴백만 제공한다.
 - NPU 모델 변환·양자화·컴파일은 설치기에서 수행하지 않는다. 검증된 ONNX/EPContext/컴파일 캐시를 모델 자산으로 배포하고, 사용자 PC에서는 로드와 무음 추론만 검사한다.
 
+### 5.6 CPU 전용·NVIDIA CUDA 프로파일 분리 구현
+
+CPU와 GPU를 서로 다른 제품이나 코드베이스로 나누지 않는다. 하나의 녹음·전사·화자 분석 파이프라인을 유지하고, 하드웨어 프로파일이 **백엔드·모델·연산 장치·설치 자산·검증 범위**만 결정한다. CPU 프로파일은 항상 설치되는 기본 경로이고, NVIDIA CUDA 환경에서는 CUDA 프로파일을 추가로 설치해 선택한다.
+
+#### 공통 계층과 프로파일 경계
+
+- `worker/asr_backend.py`의 백엔드 팩토리가 `backend`, `device`, `compute_type`, `providers`를 받는다. CPU는 `faster-whisper` + `device='cpu'`, `compute_type='int8'`, GPU는 같은 백엔드 클래스에 `device='cuda'`, `compute_type='int8_float16'` 또는 `float16`을 넘긴다. 백엔드 코드는 하나이고 런타임 설정만 다르다.
+- 모델 선택은 경로가 아니라 프로파일 키(`small`, `medium`, `large-v3` 등)로 한다. `installer/recipes/windows-x64.json`의 `hardwareProfiles.cpu`와 `hardwareProfiles.gpu-cuda`가 각각 모델 키, lock 파일, compute type, 예상 저장 공간, 검증 상태를 정의하고 실제 경로는 `local-runtime.json`에 기록한다.
+- `local-runtime.json`의 `installedProfiles`와 `profileRuntimes`에 CPU와 CUDA 런타임을 함께 기록한다. GPU 장치가 감지되지 않거나 CUDA DLL 로드가 실패해도 `profileRuntimes.cpu`로 바로 시작할 수 있어야 한다.
+- `pipeline.json`에는 요청한 프로파일과 실제 사용한 `asrBackend`, `asrModel`, `asrDevice`, `asrComputeType`, `hardwareProfile`, `hardwareTier`, `fallbackReason`을 기록한다. 재개·재전사·복구는 이 기록을 따르고, 모델이나 장치가 준비되지 않았을 때 임의로 다른 모델로 바꾸지 않는다.
+
+#### 프로파일별 설치 자산
+
+| 항목 | CPU 프로파일 | NVIDIA CUDA 프로파일 |
+| --- | --- | --- |
+| 설치 필요성 | 항상 기본 설치 | NVIDIA GPU + CC 7.0 + VRAM 확인 시 선택 설치 |
+| ASR 백엔드 | `faster-whisper` CPU `int8` | `faster-whisper` CUDA `int8_float16` 또는 `float16` |
+| ASR 모델 | 4코어/16GB 기준 `small`, 8코어/32GB 검증 후 `medium` | VRAM 4GB `small`, 6GB+ `large-v3` 후보, 실제 모델 로드·OOM 검증 후 확정 |
+| CUDA 라이브러리 | 없음 | CUDA 12용 cuBLAS·cuDNN 9 DLL을 lock한 버전으로 함께 설치·검증 |
+| 화자 분석 | pyannote CPU | 기본 CPU, 12GB+ 긴 오디오 검증 후 순차 CUDA 허용 |
+| 동시 처리 | RAM 32GB+에서 제한적 이전 회의 후처리 | 16GB+ 결합 피크 검증 전까지 GPU 작업 1개만 허용 |
+| 설치 크기·디스크 | CUDA 자산 없는 경량 패키지 | 모델·CUDA 자산 포함 별도 lock/아카이브 |
+
+- GPU 프로파일을 설치하더라도 **CPU 프로파일(최소 모델 포함)을 항상 함께 설치**한다. GPU 드라이버 교체·노트북 외장 GPU 분리·OOM 상황에서 사용자가 재설치 없이 계속 녹음·전사할 수 있어야 한다.
+- Windows ARM64는 1차 대상이 아니다. AMD/Intel GPU의 DirectML 경로는 CUDA 프로파일과 별개의 후속 PoC로 두고, Intel/AMD NPU는 40+ TOPS·Windows 11 24H2+·검증된 EP/모델이 모두 확인될 때만 실험 등급으로 켠다. Qualcomm QNN은 x64에서 제외한다.
+
+#### 감지·선택·폴백
+
+- 설치 전 `installer/hardware_probe.py`가 `nvidia-smi --query-gpu=name,uuid,memory.total,driver_version,compute_cap`과 CPU/RAM/디스크를 조사해 `hardware.json`을 만든다. `Win32_VideoController.AdapterRAM`은 4GiB 이상을 정확히 표현하지 못하므로 VRAM 판정에 단독 사용하지 않는다.
+- 드라이버·VRAM·Compute Capability를 확인할 수 없거나 `nvidia-smi`가 실패하면 GPU를 자동 선택하지 않고 CPU 후보만 설치한다. 설치 후 실제 CUDA 장치 생성·모델 로드·무음 추론 검증이 실패해도 설치는 중단하지 않고 활성 프로파일을 CPU로 낮추며 `fallbackReason`을 남긴다.
+- CUDA OOM·cuDNN/cuBLAS 로드 실패·드라이버 오류가 발생하면 진행 중인 GPU 작업을 중단하고 같은 요청을 CPU `int8` 모델로 한 번 재시도한다. 녹음 원본, 이미 확보한 전사·화자 결과, 복구용 큐는 보존한다.
+- 사용자는 설정에서 `자동(권장)`, `CPU만`, `NVIDIA GPU`를 고를 수 있다. 강제한 프로파일이 하드웨어·검증 조건을 만족하지 않으면 조용히 실행하지 않고 CPU 폴백 이유를 표시한다.
+- GPU와 CPU 프로파일을 오가도 녹음 세션과 원본 파일 형식은 같다. 전사 결과의 `asrModel`·`asrBackend` 차이는 `pipeline.json`과 단계 지문에 남겨 캐시가 다른 모델의 결과를 재사용하지 않게 한다.
+
+#### 검증 매트릭스와 CI
+
+- **CPU 자동 검증:** `windows-latest` GitHub-hosted 러너에서 플랫폼 경로·잠금·ACL·CPU `faster-whisper` 계약·설치기 dry-run·패키지 검증을 실행한다.
+- **GPU 별도 검증:** GitHub-hosted Windows 러너에는 NVIDIA GPU가 없으므로 self-hosted Windows GPU 러너 또는 실제 장비에서 CUDA/cuDNN DLL, 모델 로드, 무음 추론, 마이크 녹음 전사, VRAM 4/6/8/12/16GB 경계, OOM→CPU 폴백, 재시작 후 프로파일 복원을 검증한다. GPU 자동 테스트가 없는 PR은 GPU 릴리스 후보로 표시하지 않는다.
+- **공통 회귀:** 두 프로파일 모두에서 마이크 녹음, 원본 보존, 한국어/영어 전사, `recording.wav` 재생, 업데이트 후 런타임 재사용, 프로파일 불일치 시 경량 업데이트 거부를 검사한다.
+- 각 릴리스의 `windows-x64` 번들 manifest에는 CPU 패키지와 GPU 선택 자산의 이름·크기·SHA-256·CUDA/cuDNN 버전·모델 리비전을 분리해 기록한다.
+
 ## 6. 사용자 경험
 
 ### Windows 최초 설치

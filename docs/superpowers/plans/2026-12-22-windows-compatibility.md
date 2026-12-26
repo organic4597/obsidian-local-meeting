@@ -20,6 +20,45 @@
 - Task 1~3은 macOS에서 먼저 회귀를 확인하고, Windows CI는 Task 3부터 켠다. Task 7 이전에 설치기만 배포해 “전사 불가” 상태로 두지 않는다.
 
 
+### CPU 전용·NVIDIA CUDA 프로파일 분리 작업
+
+CPU 전용 환경과 NVIDIA GPU 환경은 별도 포크로 구현하지 않는다. Task 1~10의 공통 파이프라인 위에 아래 프로파일 작업과 검증을 추가한다. 상세 계약은 설계 문서 5.6절을 따른다.
+
+#### 1. 설치 recipe·자산 분리 (Task 4·5·6 확장)
+
+- [ ] `installer/recipes/windows-x64.json`에 `hardwareProfiles.cpu`와 `hardwareProfiles.gpu-cuda`를 둔다. 각 항목은 `asrBackend`, `asrModel`, `asrLock`, `asrComputeType`, `diarizationDevice`, `requiredMinRamGb`, `requiredMinVramMb`, `minComputeCapability`, `extraRuntime`(CUDA DLL 아카이브), `validation`을 명시한다.
+- [ ] CPU 자산은 `faster-whisper` CPU lock + 최소 ASR 모델이며 CUDA DLL을 포함하지 않는다. GPU 자산은 CUDA 12용 cuBLAS·cuDNN 9를 lock한 별도 `requirements-asr-windows-cuda.lock`과 검증된 모델을 포함한다.
+- [ ] GPU 프로파일 설치 시에도 CPU 프로파일과 최소 모델을 **항상 함께 설치**한다. 설치기는 CPU/CUDA 자산의 저장 공간을 각각 표시하고 중복 다운로드를 피한다.
+- [ ] 번들 manifest(`asr-diarization-bundle.json`)와 `SHA256SUMS.txt`에 CPU 패키지와 GPU 선택 자산을 분리 기록한다. 경량 업데이트는 설치된 프로파일·lock·CUDA DLL 버전이 같을 때만 허용하고, 프로파일 변경이 필요하면 전체 설치를 안내한다.
+
+#### 2. 하드웨어 감지·프로파일 선택 (Task 5 확장)
+
+- [ ] `worker/hardware.py`와 `installer/hardware_probe.py`가 `nvidia-smi`/NVML의 VRAM·UUID·드라이버·Compute Capability를 읽는다. 값이 없거나 실패하면 `vramBytes=null`로 두고 GPU 후보를 만들지 않는다.
+- [ ] `cpu`/`gpu-cuda` 후보와 GPU VRAM 등급(4GB `small`, 6GB+ `large-v3` 후보, 12GB+ 화자 분석 CUDA는 검증 후, 16GB+ 동시 처리는 결합 피크 검증 후)을 계산하고, 실제 모델 로드·무음 추론 검증이 실패하면 CPU로 낮춰 `fallbackReason`을 남긴다.
+- [ ] `local-runtime.json`에 `hardwareProfile`, `installedProfiles`, `profileRuntimes.cpu`/`profileRuntimes.gpu-cuda`, `hardwareTier`, `asrDevice`, `asrComputeType`, `lastFallbackReason`을 기록한다. `pipeline.json`에는 요청 프로파일과 실제 사용 장치·모델·폴백 사유를 기록한다.
+
+#### 3. ASR·화자 분석 프로파일 실행 (Task 7·9 확장)
+
+- [ ] `load_asr_backend(..., backend, device, compute_type, providers)`가 CPU와 CUDA를 같은 `FasterWhisperBackend` 계약으로 실행한다. CPU는 `int8`, CUDA는 `int8_float16`/`float16`을 사용하고 CUDA DLL은 `os.add_dll_directory()`와 `PATH`에 등록한다.
+- [ ] `pipeline.json`의 실제 장치·모델을 재개·재전사·복구에서 그대로 사용한다. CUDA OOM·DLL 로드 실패 시 CPU `int8`로 한 번 재시도하고, 녹음·원문·기존 전사 결과를 보존하며 자동 재시도 결과를 기록한다.
+- [ ] 화자 분석은 CPU를 기본으로 하고, CUDA 화자 분석은 12GB+ VRAM에서 긴 오디오 E2E를 통과한 빌드에서만 활성화한다. GPU ASR 작업과 화자 분석을 동시에 GPU에 올리지 않는다.
+- [ ] 설정 UI에 `자동(권장)`, `CPU만`, `NVIDIA GPU` 선택과 감지된 RAM/VRAM/디스크·현재 프로파일·폴백 이유를 표시한다. 하드웨어 조건이 맞지 않으면 강제 실행하지 않고 CPU 프로파일을 안내한다.
+- [ ] AMD/Intel GPU는 CUDA 프로파일로 취급하지 않는다. Intel/AMD NPU는 40+ TOPS·build 26100+·검증된 EP/모델이 모두 있을 때만 실험 등급으로 허용하고, Qualcomm NPU·Windows ARM64는 x64 1차 범위에서 제외한다.
+
+#### 4. 검증·CI·릴리스 게이트
+
+- [ ] CPU 경로는 `windows-latest` GitHub-hosted 러너에서 경로·잠금·ACL·백엔드 계약·설치기 dry-run·패키지·CPU 전사를 자동 검증한다.
+- [ ] GPU 경로는 self-hosted Windows GPU 러너 또는 실제 NVIDIA 장비에서 CUDA/cuDNN DLL 로드, 모델 로드, 무음 추론, 마이크 녹음 전사, VRAM 4/6/8/12/16GB 경계, OOM→CPU 폴백, 프로파일 재선택·재시작 복원을 검증한다. GitHub-hosted 러너에는 GPU가 없으므로 GPU 검증 기록이 없는 릴리스는 후보로 표시하지 않는다.
+- [ ] 두 프로파일 모두에서 마이크 녹음, 원본 보존, 한국어/영어 전사, `recording.wav` 재생, 업데이트·복구, 프로파일 불일치 시 경량 업데이트 거부를 회귀 검증한다.
+- [ ] 테스트 결과와 실제 장치·드라이버·CUDA/cuDNN 버전·RTF·CER·peak RSS/VRAM을 `docs/superpowers/evaluations/2026-12-22-windows-asr.md`에 기록한다.
+
+#### 완료 기준
+
+- CPU만 있는 Windows 10/11 x64에서 GPU DLL 없이 설치·마이크 녹음·전사·화자 분석이 동작한다.
+- NVIDIA GPU가 있는 Windows에서 CUDA 프로파일을 설치·선택하면 GPU 전사가 동작하고, GPU를 제거하거나 CUDA 초기화가 실패해도 같은 설치에서 CPU 폴백으로 녹음·전사가 계속된다.
+- macOS 기존 `npm run check`·패키지·DMG/ZIP 흐름은 변경 없이 통과한다.
+
+
 ## Global Constraints
 
 - 대상은 Windows 10 22H2(build 19045) 이상과 Windows 11 x64, Obsidian 1.13.0 이상이다. Windows ARM64는 제외한다.
